@@ -1,0 +1,227 @@
+"""Apex Dynamics Flight Dash - no-terminal launcher (run with pythonw via the desktop shortcut).
+
+1. makes sure the 5.0 switch (server.game.telemetry.enabled = 1 in the PTU user.cfg) is present, and logs whether
+   the PTU actually registered the local telemetry service
+2. shows the Apex splash
+3. starts the bridge hidden (log: bridge.log)
+4. opens the dash on the Xeneon Edge (X=0,Y=1440, 2560x720):
+   - native window (nativedash.py, PySide6 widgets) when PySide6 is installed in the venv: Windows never
+     activates it, so the game keeps focus and no focus hand-back is needed
+   - otherwise the Edge --app window, marked WS_EX_NOACTIVATE (+ the bridge's focus guard)
+   launcher.json "dash_window": "auto" (default) | "native" | "edge"
+   launcher.json "ore_ocr": true (default) starts the bridge with --ore-ocr: the read-only screen-capture reader
+     for the ore scan panel and the ping signature (needs requirements-ore.txt); false = bridge without it
+Nothing is added to Windows startup; no console windows.
+"""
+import json, os, socket, subprocess, sys, threading, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CFG = {"port": 8765, "ptu_dir": r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE",
+       "edge_x": 0, "edge_y": 1440, "edge_w": 2560, "edge_h": 720, "open_edge_window": True,
+       "dash_window": "auto", "native_topmost": True, "ore_ocr": True,
+       "edge_exe": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]}
+try:
+    CFG.update(json.loads((HERE / "launcher.json").read_text()))
+except Exception:
+    pass
+LOG = HERE / "launcher.log"
+
+
+def log(msg):
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+
+
+def ensure_telemetry():
+    """5.0: the only switch that matters is user.cfg in the PTU folder:
+           server.game.telemetry.enabled = 1
+       (GRPC_CLIENT_SERVER_ENABLED is the pre-5.0 / 4.10 switch; on 5.0 it does nothing, so it is not written.)
+       Note: CIG has the PTU local telemetry service switched off since 5.0.202.35026 (GameGlass: PTU = Disabled).
+       The setting is read, but the gRPC service is not registered until CIG turns it back on."""
+    cfg = Path(CFG["ptu_dir"]) / "user.cfg"
+    want = {"server.game.telemetry.enabled": "1"}
+    try:
+        text = cfg.read_text(encoding="utf-8", errors="ignore") if cfg.exists() else ""
+        lines = text.splitlines()
+        have = {l.split("=")[0].strip().lower() for l in lines if "=" in l and not l.strip().startswith((";", "#"))}
+        add = [f"{k} = {v}" for k, v in want.items() if k.lower() not in have]
+        if add and cfg.parent.exists():
+            cfg.write_text(text + ("" if text.endswith("\n") or not text else "\n") + "\n".join(add) + "\n", encoding="utf-8")
+            log(f"user.cfg: added {add}")
+        if check_telemetry_log():
+            log("PTU telemetry: GameTelemetryService registered in Game.log")
+        else:
+            log("PTU telemetry: not yet registered in Game.log (enable Game Telemetry under Settings > FOIP).")
+    except Exception as e:
+        log(f"user.cfg: {e}")
+
+
+def check_telemetry_log():
+    """Read-only: True if the current PTU Game.log registered the local telemetry service."""
+    try:
+        text = (Path(CFG["ptu_dir"]) / "Game.log").read_text(encoding="utf-8", errors="ignore")
+        return "GameTelemetryService' registered" in text or "Local services server is running" in text
+    except Exception:
+        return False
+
+
+def port_up(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def start_bridge():
+    if port_up(CFG["port"]):
+        log("bridge already running")
+        return
+    py = venv_pythonw()
+    out = open(HERE / "bridge.log", "a", encoding="utf-8")
+    cmd = [str(py), str(HERE / "bridge.py"), "--port", str(CFG["port"])]
+    if CFG.get("ptu_dir"):
+        cmd.extend(["--ptu-dir", str(CFG["ptu_dir"])])
+    if CFG.get("ore_ocr", True):
+        cmd.append("--ore-ocr")
+    subprocess.Popen(cmd, cwd=str(HERE),
+                     stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000)  # CREATE_NO_WINDOW
+    log("bridge started" + (" (--ore-ocr)" if CFG.get("ore_ocr", True) else ""))
+
+
+def open_edge_window():
+    exe = next((e for e in CFG["edge_exe"] if Path(e).exists()), None)
+    if not exe:
+        log("msedge.exe not found")
+        return
+    url = f"http://127.0.0.1:{CFG['port']}/?layout=edge&nosplash=1"
+    prof = HERE / "edge-profile"
+    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--no-first-run",
+                      f"--window-position={CFG['edge_x']},{CFG['edge_y']}",
+                      f"--window-size={CFG['edge_w']},{CFG['edge_h']}"])
+    threading.Thread(target=pin_window, daemon=True).start()
+
+
+def venv_pythonw() -> Path:
+    py = HERE / ".venv" / "Scripts" / "pythonw.exe"
+    return py if py.exists() else Path(sys.executable)
+
+
+def native_available() -> bool:
+    """True if PySide6 widgets import in the venv the dash runs with (checked without opening a console)."""
+    py = venv_pythonw()
+    try:
+        r = subprocess.run([str(py), "-c", "import PySide6.QtWidgets"], cwd=str(HERE), timeout=30,
+                           creationflags=0x08000000, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return r.returncode == 0
+    except Exception as e:
+        log(f"PySide6 check: {e}")
+        return False
+
+
+def choose_window() -> str:
+    want = str(CFG.get("dash_window", "auto")).lower()
+    if want == "edge":
+        return "edge"
+    if native_available():
+        return "native"
+    if want == "native":
+        log("native dash requested but PySide6 is not installed in .venv - using the Edge window")
+    return "edge"
+
+
+def open_native_window():
+    args = [str(venv_pythonw()), str(HERE / "nativedash.py"), "--port", str(CFG["port"]),
+            "--x", str(CFG["edge_x"]), "--y", str(CFG["edge_y"]), "--w", str(CFG["edge_w"]), "--h", str(CFG["edge_h"])]
+    if not CFG.get("native_topmost", True):
+        args.append("--no-topmost")
+    out = open(HERE / "nativedash.log", "a", encoding="utf-8")
+    subprocess.Popen(args, cwd=str(HERE), stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000)
+    log("native dash window started (PySide6, never activated)")
+
+
+def pin_window():
+    """Find the dash window, strip its caption, place it on the Edge display and set WS_EX_NOACTIVATE."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    GWL_STYLE, GWL_EXSTYLE = -16, -20
+    WS_CAPTION, WS_THICKFRAME = 0x00C00000, 0x00040000
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = 0x08000000, 0x00000080, 0x00040000
+    found = []
+
+    def cb(hwnd, _):
+        n = u.GetWindowTextLengthW(hwnd)
+        if n and u.IsWindowVisible(hwnd):
+            b = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(hwnd, b, n + 1)
+            if b.value.startswith("Apex Dynamics Flight Dash"):
+                found.append(hwnd)
+        return True
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    done = set()
+    end = time.time() + 30
+    while time.time() < end:
+        found.clear()
+        u.EnumWindows(proto(cb), 0)
+        for h in found:
+            st = u.GetWindowLongW(h, GWL_STYLE)
+            u.SetWindowLongW(h, GWL_STYLE, st & ~WS_CAPTION & ~WS_THICKFRAME)
+            ex = u.GetWindowLongW(h, GWL_EXSTYLE)
+            u.SetWindowLongW(h, GWL_EXSTYLE, (ex | WS_EX_NOACTIVATE | WS_EX_APPWINDOW) & ~WS_EX_TOOLWINDOW)
+            try:                                    # ...and on every child window (Chrome's render host, D3D)
+                import focusguard
+                focusguard.Win32().set_noactivate_tree(h)
+            except Exception as e:
+                log(f"child no-activate: {e}")
+            u.SetWindowPos(h, 0, CFG["edge_x"], CFG["edge_y"], CFG["edge_w"], CFG["edge_h"], 0x0010 | 0x0020 | 0x0004)
+            if h not in done:
+                log(f"pinned dash window {h} (no-activate)")
+                done.add(h)
+        time.sleep(1.0)
+
+
+def splash(seconds=3.0):
+    try:
+        import tkinter as tk
+        r = tk.Tk()
+        r.overrideredirect(True)
+        r.configure(bg="#04080d")
+        try:
+            r.iconbitmap(str(HERE / "apex.ico"))
+        except Exception:
+            pass
+        img = tk.PhotoImage(file=str(HERE / "splash.png"))
+        tk.Label(r, image=img, bg="#04080d", bd=0).pack()
+        tk.Label(r, text="starting bridge...", fg="#6d8aa5", bg="#04080d").pack(pady=6)
+        r.update_idletasks()
+        w, h = r.winfo_width(), r.winfo_height()
+        r.geometry(f"+{(r.winfo_screenwidth() - w) // 2}+{(r.winfo_screenheight() - h) // 2}")
+        r.attributes("-topmost", True)
+        r.after(int(seconds * 1000), r.destroy)
+        r.mainloop()
+    except Exception as e:
+        log(f"splash: {e}")
+
+
+def main():
+    log("launch")
+    ensure_telemetry()
+    start_bridge()
+    splash()
+    for _ in range(60):
+        if port_up(CFG["port"]):
+            break
+        time.sleep(0.5)
+    if CFG.get("open_edge_window", True):
+        if choose_window() == "native":
+            open_native_window()
+        else:
+            open_edge_window()
+            time.sleep(32)      # keep pinning the window while Edge settles
+
+
+if __name__ == "__main__":
+    main()

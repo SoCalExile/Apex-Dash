@@ -1,0 +1,12 @@
+{
+  "_comment": "Editable price table, aUEC per SCU of REFINED material. Ore value on the card = SCU x price, i.e. a rough upper bound before refinery yield, time and fees. Run `python oreocr.py --refresh-prices` to update from UEX.",
+  "_basis": "refined sell price per SCU (before refinery yield/fees)",
+  "_source": "UEX api.uexcorp.space/2.0/commodities_prices, median refined sell price per SCU across reporting terminals (game 4.10.3)",
+  "_as_of": "2026-11-27",
+  "prices": {
+    "Gold":     {"price": 27000, "terminals": 17},
+    "Bexalite": {"price": 29000, "terminals": 18},
+    "Borase":   {"price": 27000, "terminals": 27},
+    "Inert Materials": {"price": 0, "note": "worthless; UEX lists 4 aUEC"}
+  }
+}

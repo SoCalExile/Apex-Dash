@@ -1,0 +1,243 @@
+{
+ "_comment": "Editable. Radar scan signature of a cluster = base signature x number of items (1..max). A ping shows the cluster total, e.g. 7,170 = 2 x Gold. Mixed clusters aren't covered. category: SHIP = ship-mining rocks (shown as '2x Gold'); ROC / FPS / SALVAGE are shown only as 'Gems (ROC) x4', 'Gems (FPS) x3', 'Salvage x2' (no gem type or wreck name).",
+ "_source": "Ship rocks: SCMDB Scan Signature Identifier, https://scmdb.net/?sig=&channel=ptu (PTU; LIVE showed the same), read 2026-11-27. ROC 4,000 / FPS 3,000 / salvage 2,000 per item: SCMDB site code (GroundVehicle_Mineables 4000, FPS_Mineables 3000, Salvage_* 2000) and Jokers Gambit https://jokersgambit.org/mining (from the game files 4.10.3-LIVE.13165946 via the Star Citizen Wiki datamine): ROC gems 4,000 each in clusters of 10-25, hand-mining gems 3,000 each in clusters of 1-25, hull panels/scrap 2,000 each up to 15; single wrecks 1,700 (Avenger Titan), 1,850 (Ares), 2,000 (Redeemer), 2,400 (C2 Hercules), 3,000 (890 Jump); harvestables also 2,000. Read 2026-11-27. STARVEIN (https://starvein.app/en/signatures) lists the same 4,000 / 3,000 bases.",
+ "_as_of": "2026-11-27",
+ "near_tolerance": 0.1,
+ "types": [
+  {
+   "name": "Quantainium",
+   "base": 3170,
+   "max": 2,
+   "rarity": "legendary",
+   "category": "SHIP"
+  },
+  {
+   "name": "Stileron",
+   "base": 3185,
+   "max": 2,
+   "rarity": "legendary",
+   "category": "SHIP"
+  },
+  {
+   "name": "Savrilium",
+   "base": 3200,
+   "max": 2,
+   "rarity": "legendary",
+   "category": "SHIP"
+  },
+  {
+   "name": "Ouratite",
+   "base": 3370,
+   "max": 3,
+   "rarity": "epic",
+   "category": "SHIP"
+  },
+  {
+   "name": "Riccite",
+   "base": 3385,
+   "max": 3,
+   "rarity": "epic",
+   "category": "SHIP"
+  },
+  {
+   "name": "Lindinium",
+   "base": 3400,
+   "max": 3,
+   "rarity": "epic",
+   "category": "SHIP"
+  },
+  {
+   "name": "Beryl",
+   "base": 3540,
+   "max": 4,
+   "rarity": "rare",
+   "category": "SHIP"
+  },
+  {
+   "name": "Taranite",
+   "base": 3555,
+   "max": 4,
+   "rarity": "rare",
+   "category": "SHIP"
+  },
+  {
+   "name": "Borase",
+   "base": 3570,
+   "max": 4,
+   "rarity": "rare",
+   "category": "SHIP"
+  },
+  {
+   "name": "Gold",
+   "base": 3585,
+   "max": 4,
+   "rarity": "rare",
+   "category": "SHIP"
+  },
+  {
+   "name": "Bexalite",
+   "base": 3600,
+   "max": 4,
+   "rarity": "rare",
+   "category": "SHIP"
+  },
+  {
+   "name": "Laranite",
+   "base": 3825,
+   "max": 5,
+   "rarity": "uncommon",
+   "category": "SHIP"
+  },
+  {
+   "name": "Aslarite",
+   "base": 3840,
+   "max": 5,
+   "rarity": "uncommon",
+   "category": "SHIP"
+  },
+  {
+   "name": "Titanium",
+   "base": 3855,
+   "max": 5,
+   "rarity": "uncommon",
+   "category": "SHIP"
+  },
+  {
+   "name": "Tungsten",
+   "base": 3870,
+   "max": 5,
+   "rarity": "uncommon",
+   "category": "SHIP"
+  },
+  {
+   "name": "Agricium",
+   "base": 3885,
+   "max": 5,
+   "rarity": "uncommon",
+   "category": "SHIP"
+  },
+  {
+   "name": "Torite",
+   "base": 3900,
+   "max": 5,
+   "rarity": "uncommon",
+   "category": "SHIP"
+  },
+  {
+   "name": "Hephaestanite",
+   "base": 4180,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Tin",
+   "base": 4195,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Quartz",
+   "base": 4210,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Corundum",
+   "base": 4225,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Copper",
+   "base": 4240,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Silicon",
+   "base": 4255,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Iron",
+   "base": 4270,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Aluminium",
+   "base": 4285,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Ice",
+   "base": 4300,
+   "max": 6,
+   "rarity": "common",
+   "category": "SHIP"
+  },
+  {
+   "name": "Gems (ROC)",
+   "base": 4000,
+   "max": 25,
+   "rarity": "other",
+   "category": "ROC"
+  },
+  {
+   "name": "Gems (FPS)",
+   "base": 3000,
+   "max": 25,
+   "rarity": "other",
+   "category": "FPS"
+  },
+  {
+   "name": "Salvage",
+   "base": 2000,
+   "max": 15,
+   "rarity": "other",
+   "category": "SALVAGE"
+  },
+  {
+   "name": "Salvage",
+   "base": 1700,
+   "max": 1,
+   "rarity": "",
+   "category": "SALVAGE",
+   "note": "single wreck"
+  },
+  {
+   "name": "Salvage",
+   "base": 1850,
+   "max": 1,
+   "rarity": "",
+   "category": "SALVAGE",
+   "note": "single wreck"
+  },
+  {
+   "name": "Salvage",
+   "base": 2400,
+   "max": 1,
+   "rarity": "",
+   "category": "SALVAGE",
+   "note": "single wreck"
+  },
+  {
+   "name": "Salvage",
+   "base": 3000,
+   "max": 1,
+   "rarity": "",
+   "category": "SALVAGE",
+   "note": "single wreck"
+  }
+ ]
+}

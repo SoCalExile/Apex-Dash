@@ -1,0 +1,58 @@
+# ---- Python / virtual environment / caches ----
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- Logs & runtime state ----
+*.log
+edge-profile/
+*.pid
+*.lock
+native_dash.json
+dbg_ping/
+schema/*.proto
+!schema/sc_telemetry_5.0.proto
+
+# ---- Personal / local configuration (created on each PC) ----
+ore_config.json
+speedwall.json
+betty.json
+keybinds.json
+launcher.json
+power_presets.json
+mapping.json
+.env
+.env.*
+*secret*
+*passphrase*
+attributes.xml
+
+# ---- Development / test-only material ----
+dev/
+*.pre-*
+
+# ---- Build / package artifacts ----
+*.zip
+dist/
+build/
+
+# ---- OS / editor files ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+# ---- Local-only files on a working install ----
+tests/
+_try/
+dbg_*
+*.bak
+*.bak.*

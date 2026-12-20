@@ -1,0 +1,9 @@
+{
+  "_readme": "Copy to mapping.json (next to bridge.py) to override which feed field a widget uses. Values are regular expressions matched against the field names shown in the RAW panel (without .current/.max). Reload the tablet page after editing.",
+  "speed": "vehicle\\.flight_instruments\\.speed$",
+  "hydrogen": "hydrogen_fuel",
+  "quantum": "quantum_fuel",
+  "gear": "landing_gear",
+  "gear_action": "landing.?gear",
+  "health": "player\\.health$"
+}

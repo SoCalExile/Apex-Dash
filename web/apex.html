@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#04080f">
+<link rel="icon" href="/static/apex-a-180.png">
+<link rel="manifest" href="/manifest.json">
+<title>Apex Dynamics MFD v2</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#04080f;color:#cfe7ff;font-family:"Segoe UI",Roboto,Arial,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+:root{--line:#153a54;--card:#06111e;--muted:#6f9fc4;--cyan:#3fd8ff;--green:#3dff9a;--amber:#ffb62e;--red:#ff4a3c}
+#app{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;flex-direction:column;padding:6px;gap:6px}
+.top{flex:0 0 46px;display:flex;align-items:center;gap:8px;padding:0 8px;background:var(--card);border:1px solid var(--line);clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+.brand{font-weight:800;letter-spacing:.14em;color:#8fe3ff;font-size:15px;white-space:nowrap}
+.ship{font-weight:700;letter-spacing:.06em;color:#e8f4ff;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30vw;flex:0 1 auto;min-width:60px}
+.spacer{flex:1}
+.badge{font-size:13px;font-weight:700;letter-spacing:.08em;padding:3px 9px;border:1px solid #2a4a66;color:#8fd3ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw;flex:0 1 auto}
+.badge.live{color:#7dffbe;border-color:#1f7a52}.badge.bad{color:#ff9aa4;border-color:#7a2a34}
+.views{display:flex;gap:3px}
+.vb{min-width:52px;height:34px;font-size:12px;padding:0 6px}
+.vb.sel{background:#0d3a55;color:#e8fbff;border-color:#3fd8ff;box-shadow:0 0 8px rgba(63,216,255,.35) inset}
+.tbtn{height:34px;min-width:64px;font-size:12px}
+.main{flex:1;display:flex;gap:6px;min-height:0}
+.col{display:flex;flex-direction:column;gap:6px;min-height:0;min-width:0}
+#left{flex:0 0 21%}#center{flex:1 1 auto}#right{flex:0 0 24%}
+.card{background:var(--card);border:1px solid var(--line);position:relative;min-height:0}
+.h{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--muted);padding:5px 8px 2px;display:flex;justify-content:space-between;align-items:center}
+button{font-family:inherit;color:#c6e8ff;background:linear-gradient(#0c2236,#071625);border:1px solid #1f4a6b;font-weight:700;letter-spacing:.06em;cursor:pointer;padding:0;position:relative;clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)}
+button:active{filter:brightness(1.5)}
+button.on{color:#98ffca;border-color:#2fa36e;background:linear-gradient(#0d3a2a,#07241a)}
+button.cyan{color:#b8f6ff;border-color:#2f8fb3}
+button.off{color:#ff9aa4;border-color:#7a2a34}
+button.warn{color:#ffe19a;border-color:#8a6a22;background:linear-gradient(#3a2c0d,#241a07)}
+button.red{color:#ffd2d6;border-color:#a8323c;background:linear-gradient(#4a1218,#2a0a0e)}
+button .led{position:absolute;left:22%;right:22%;top:3px;height:3px;background:#1b3a52}
+button.lit .led{background:#3fd8ff;box-shadow:0 0 6px #3fd8ff}
+button.lit{color:#b8f6ff;border-color:#2f8fb3}
+.two{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
+.two .p{font-size:17px}.two .s{font-size:11px;letter-spacing:.18em;color:#8fd3ff;margin-top:2px}
+button.on .two .s{color:#c9ffe2}button.off .two .s{color:#ffc4ca}
+/* left */
+#left .presets{display:flex;gap:5px;padding:4px 6px 6px}
+#left .presets button{flex:1;height:58px;font-size:24px;font-weight:900}
+#left .presets button.act{border-color:#3fd8ff;color:#e8fbff;box-shadow:0 0 10px rgba(63,216,255,.4) inset}
+#left .presets .set{font-size:16px;letter-spacing:.14em}
+.pgrid{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(5,1fr);gap:5px;padding:0 6px 6px;min-height:0}
+.pgrid button{font-size:15px;min-height:0}
+.pfoot{display:flex;gap:5px;padding:0 6px 6px}
+.pfoot button{flex:1;height:50px;font-size:14px}
+/* center */
+.compass{flex:0 0 30px;position:relative;overflow:hidden}
+.compass canvas{width:100%;height:100%;display:block}
+.cbank{flex:0 0 74px;display:flex;flex-direction:column}
+.cbhead{display:flex;align-items:center;gap:6px;padding:3px 8px 0}
+.cbhead .t{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--muted);margin-right:auto}
+.pill{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:700;letter-spacing:.08em;padding:2px 8px;border:1px solid #1b3a52;color:#5f86a6;background:#050e18}
+.pill i{width:8px;height:8px;border-radius:50%;background:#23425a;display:inline-block}
+.pill.on{color:#b8f6ff;border-color:#2f8fb3}.pill.on i{background:#3fd8ff;box-shadow:0 0 6px #3fd8ff}
+.pill.off{color:#8aa6c0}
+.lamps{flex:1;display:grid;grid-template-columns:repeat(10,1fr);gap:4px;padding:3px 6px 5px}
+.lamp{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;letter-spacing:.08em;border:1px solid #16324a;color:#4f7594;background:#050e18}
+.lamp.nom{color:#9ff5c8;border-color:#23704f;background:#07241a}
+.lamp.minor{color:#ffe19a;border-color:#8a6a22;background:#2a2008}
+.lamp.major{color:#ffd2d6;border-color:#a8323c;background:#3a0e12}
+.lamp.flash{animation:blink .6s steps(2) infinite}
+@keyframes blink{50%{opacity:.35}}
+.ribbon{flex:0 0 72px;display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.rc{display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line)}
+.rc .l{font-size:11px;font-weight:800;letter-spacing:.14em;color:#8fb8d8}
+.rc .v{font-size:32px;font-weight:900;color:#e6f8ff;line-height:1.05;font-family:Consolas,"DejaVu Sans Mono",monospace;white-space:nowrap}
+.rc .v.mode{font-size:27px;color:#3fd8ff}
+.rc.amber{border-color:#8a6a22}.rc.amber .v{color:#ffc24a}
+.rc.red{border-color:#ff4a3c;box-shadow:0 0 10px rgba(255,74,60,.5)}.rc.red .v{color:#ff5a4c}
+.rc .v.grn{color:#4dff9e}
+.u{flex:1;display:flex;gap:6px;min-height:0}
+.uleg{flex:0 0 27%;display:flex;flex-direction:column}
+.uright{flex:0 0 24%}
+.umid{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0}
+canvas.fill{width:100%;height:100%;display:block;flex:1;min-height:0}
+.wpn{flex:1;display:flex;flex-direction:column;min-height:0}
+.whead{display:flex;align-items:center;gap:5px;padding:4px 8px}
+.whead .t{font-size:11px;font-weight:800;letter-spacing:.16em;color:var(--muted);margin-right:auto}
+.whead button{width:40px;height:28px;font-size:14px}
+.whead .pn{min-width:90px;text-align:center;font-weight:800;color:#ffb62e;letter-spacing:.1em;font-size:14px}
+.rack{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(30px,38px);align-content:start;gap:4px;padding:2px 6px;overflow:hidden;min-height:0}
+.gun{display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid #12304a;background:#050f1b;font-size:12px;min-width:0}
+.gun .n{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d6ecff}
+.gun.dim .n{color:#5f7f9a}
+.ledt{display:flex;align-items:center;gap:3px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#4d6b84}
+.ledt i{width:8px;height:8px;border-radius:50%;background:#1b3346;display:inline-block}
+.ledt.p i{background:#3fd8ff;box-shadow:0 0 6px #3fd8ff}.ledt.p{color:#9fe8ff}
+.ledt.r i{background:#3dff9a;box-shadow:0 0 6px #3dff9a}.ledt.r{color:#a6ffd0}
+.fc{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;padding:4px 6px 6px}
+.fc button{height:40px;font-size:12px}
+.nav{flex:0 0 40%;display:flex;flex-direction:column;padding:5px 8px;min-height:0}
+.qrow{display:flex;justify-content:space-between;font-size:12px;font-weight:800;letter-spacing:.12em;color:#ffb62e}
+.qdest{font-size:17px;font-weight:800;color:#e8f4ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qeta{display:flex;gap:14px;font-size:13px;color:#9fc6e6;font-family:Consolas,monospace}
+.qbar{height:7px;background:#0d2538;margin:4px 0}
+.qbar i{display:block;height:100%;background:#ffb62e;width:0}
+.loc{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#cfe7ff;margin-top:2px}
+.arm{font-size:10px;font-weight:800;letter-spacing:.1em;padding:2px 7px;border:1px solid #2fa36e;color:#7dffbe}
+.env{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:5px;min-height:0}
+.ec{display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid #12304a;background:#050f1b;min-height:0}
+.ec .l{font-size:10px;font-weight:800;letter-spacing:.12em;color:#7fa8c8}
+#app.V-ALL .ec .v{font-size:12px;letter-spacing:-.02em}
+#app.V-ALL .ec .l{font-size:9px;letter-spacing:.06em}
+#app.V-ALL .env{gap:3px}
+.ec .v{font-size:17px;font-weight:800;color:#dff4ff;font-family:Consolas,monospace;white-space:nowrap}
+.ec .v.ok{color:#4dff9e}.ec .v.bad{color:#ffb62e}
+.wall{flex:0 0 38px;display:flex;align-items:center;gap:6px}
+.wall button{height:100%;padding:0 14px;font-size:12px}
+.wall .wv{flex:1;display:flex;align-items:center;gap:8px;font-size:12px;color:#9fc6e6;padding:0 8px;height:100%}
+.wall input{flex:1}
+/* mining / fps */
+.mine,.fps{flex:1;display:none;gap:6px;min-height:0}
+.ore{flex:1;padding:8px 12px;overflow:auto;font-size:16px}
+.ore .big{font-size:28px;font-weight:900;color:#ffd27a;margin-bottom:6px}
+.kv{display:flex;justify-content:space-between;border-bottom:1px solid #0f2a40;padding:4px 0}
+.kv span:first-child{color:#7fa8c8;letter-spacing:.1em;font-size:13px}
+.verdict{font-size:22px;font-weight:900;margin-top:8px}
+.mgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:8px}
+.mgrid button{height:70px;font-size:16px}
+.fpsgrid{flex:1;display:grid;grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr;gap:8px;padding:8px}
+.fpsgrid button{font-size:18px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px;flex:1}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid #12304a;background:#050f1b}
+.tile .l{font-size:12px;letter-spacing:.14em;color:#7fa8c8;font-weight:800}
+.tile .v{font-size:34px;font-weight:900;font-family:Consolas,monospace}
+.banner{padding:14px;text-align:center;font-size:24px;font-weight:900;letter-spacing:.14em}
+/* views */
+#app.V-LEFT #center,#app.V-LEFT #right,#app.V-LEFT .mine,#app.V-LEFT .fps{display:none}
+#app.V-LEFT #left{flex:1}
+#app.V-RIGHT #center,#app.V-RIGHT #left,#app.V-RIGHT .mine,#app.V-RIGHT .fps{display:none}
+#app.V-RIGHT #right{flex:1}
+#app.V-CENTER #left,#app.V-CENTER #right,#app.V-CENTER .mine,#app.V-CENTER .fps{display:none}
+#app.V-MINING .main,#app.V-FPS .main{display:none}
+#app.V-MINING .mine{display:flex}
+#app.V-FPS .fps{display:flex;flex-direction:column}
+/* single-panel big targets */
+#app.V-LEFT .pgrid button{font-size:24px}#app.V-LEFT .two .p{font-size:30px}#app.V-LEFT .two .s{font-size:16px}
+#app.V-LEFT .presets button{height:96px;font-size:40px}#app.V-LEFT .pfoot button{height:84px;font-size:22px}
+#app.V-RIGHT button{font-size:22px}
+#app.V-CENTER .rc .v{font-size:44px}#app.V-CENTER .gun{font-size:15px}#app.V-CENTER .fc button{height:54px;font-size:15px}
+#app.V-CENTER .ec .v{font-size:24px}
+#app.V-ALL .uleg{flex-basis:30%}
+#app.V-ALL .uright{flex-basis:22%}
+#fr{position:absolute;display:none;z-index:5;align-items:center;justify-content:center;flex-direction:column;gap:6px;
+  background:rgba(4,10,18,.82);border:2px solid #3fd8ff;box-shadow:0 0 30px rgba(63,216,255,.45);color:#dff8ff;animation:pulse 1.6s ease-in-out infinite;
+  clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px)}
+#fr .a{font-size:40px;font-weight:900;letter-spacing:.16em;color:#8fe9ff}
+#fr .b{font-size:14px;letter-spacing:.16em;color:#ffd27a;font-weight:700}
+@keyframes pulse{50%{box-shadow:0 0 50px rgba(63,216,255,.8)}}
+.modal{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(2,5,10,.72);display:none;align-items:center;justify-content:center;z-index:20}
+.modal.open{display:flex}
+.dlg{width:min(760px,94vw);max-height:94vh;background:#06111e;border:1px solid #2f8fb3;display:flex;flex-direction:column;padding:10px;gap:8px;overflow:auto}
+.dlg .dh{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.12em;color:#8fe3ff;font-size:16px}
+.row{display:flex;gap:6px}
+.row button{flex:1;height:46px;font-size:15px}
+.row button.sel{border-color:#3fd8ff;color:#e8fbff;background:#0d3a55}
+.sysc{flex:1;border:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.sysc .st{text-align:center;font-weight:800;letter-spacing:.16em;color:#8fd3ff}
+.sysc .pv{display:flex;align-items:center;gap:6px}
+.sysc .pv button{width:64px;height:60px;font-size:28px}
+.sysc .pv .n{flex:1;text-align:center;font-size:36px;font-weight:900;font-family:Consolas,monospace}
+.sysc .mm{display:flex;gap:6px}.sysc .mm button{flex:1;height:42px}
+.dlg .foot button{height:54px;font-size:16px}
+#toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#0b2336;border:1px solid #3fd8ff;padding:8px 16px;font-weight:700;opacity:0;transition:opacity .3s;z-index:40;pointer-events:none;max-width:90vw}
+.small{font-size:13px;color:#9fc6e6}
+#emoteModal{position:fixed;inset:0;background:rgba(2,6,12,.82);display:none;z-index:999;align-items:center;justify-content:center}
+#emoteModal.open{display:flex}
+#emoteBox{background:#04080f;border:2px solid #28e0ff;width:96%;max-width:1100px;max-height:96%;overflow:auto;padding:10px 12px;box-sizing:border-box}
+#emoteBox .eh{display:flex;justify-content:space-between;align-items:center;color:#28e0ff;font-weight:800;letter-spacing:2px;margin-bottom:6px}
+#emoteBox .eg{color:#28e0ff;font-weight:800;letter-spacing:2px;margin:8px 0 4px;font-size:13px}
+#emoteBox .egrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
+#emoteBox button{background:#071929;color:#dff6ff;border:1px solid #1b5c7d;font-weight:700;min-height:56px;font-size:15px}
+#emoteBox button:active{background:#0d3a52;color:#28e0ff}
+#emoteClose{min-width:120px}
+</style>
+</head>
+<body>
+<div id="app" class="V-ALL">
+  <div class="top">
+    <div class="brand">APEX MFD</div>
+    <div class="ship" id="ship">NO SHIP</div>
+    <div class="badge" id="mm">—</div>
+    <div class="spacer"></div>
+    <div class="views" id="views"></div>
+    <div class="badge" id="status">connecting…</div>
+    <button class="tbtn" id="cfgBtn">CONFIG</button>
+    <button class="tbtn" id="mute">BETTY</button>
+    <button class="tbtn" id="fsBtn" title="Toggle Fullscreen">FULL</button>
+  </div>
+
+  <div class="main">
+    <div class="col" id="left">
+      <div class="card" style="flex:1;display:flex;flex-direction:column">
+        <div class="h"><span>POWER DISTRIBUTION</span></div>
+        <div class="presets"><button class="set" id="presetSet">SET</button><button data-slot="1">1</button><button data-slot="2">2</button><button data-slot="3">3</button></div>
+        <div class="pgrid" id="pgrid"></div>
+        <div class="pfoot"><button class="on" id="pbAll">MAX POWER</button><button id="pbReset">RESET PIPS</button></div>
+      </div>
+    </div>
+
+    <div class="col" id="center">
+      <div class="card compass"><canvas id="compass"></canvas></div>
+      <div class="card cbank">
+        <div class="cbhead"><span class="t">CAUTION &amp; SYSTEMS BANK</span>
+          <span class="pill" id="pAtmo"><i></i><span>ATMO —</span></span>
+          <span class="pill" id="pGrav"><i></i><span>GRAV COMP</span></span>
+          <span class="pill" id="pWind"><i></i><span>WIND COMP</span></span></div>
+        <div class="lamps" id="lamps"></div>
+      </div>
+      <div class="ribbon" id="ribbon"></div>
+      <div class="u">
+        <div class="card uleg"><canvas class="fill" id="shields"></canvas></div>
+        <div class="umid">
+          <div class="card wpn">
+            <div class="whead"><span class="t">WPN / FC</span><button id="wgPrev">◀</button><span class="pn" id="pn">PRESET —</span><button id="wgNext">▶</button></div>
+            <div class="rack" id="rack"></div>
+            <div class="fc" id="fc"></div>
+          </div>
+          <div class="card nav">
+            <div class="qrow"><span id="qst">QUANTUM</span><span id="qsp"></span></div>
+            <div class="qdest" id="qdest">—</div>
+            <div class="qeta"><span id="qeta">ETA —</span><span id="qdist"></span></div>
+            <div class="qbar"><i id="qbar"></i></div>
+            <div class="loc"><span id="loc">—</span><span class="arm" id="armz" style="display:none">ARMISTICE</span></div>
+            <div class="env" id="env"></div>
+          </div>
+        </div>
+        <div class="card uleg uright"><canvas class="fill" id="fuel"></canvas></div>
+      </div>
+      <div class="wall">
+        <button id="calib">CALIBRATE WALL</button>
+        <div class="card wv"><span id="wallTxt">SPEED WALL —</span><input type="range" id="thr" min="50" max="100" step="1"><span id="thrV">90%</span></div>
+      </div>
+    </div>
+
+    <div class="col" id="right">
+      <div class="card" style="flex:1;display:flex;flex-direction:column" id="shipBank">
+        <div class="h"><span>SHIP SYSTEMS</span></div><div class="mgrid" id="sysGrid" style="grid-template-columns:repeat(3,1fr);flex:1;grid-auto-rows:1fr"></div>
+        <div class="h"><span>FLIGHT TOGGLES</span></div><div class="mgrid" id="togGrid" style="grid-template-columns:repeat(4,1fr);flex:1.3;grid-auto-rows:1fr"></div>
+        <div class="h"><span>COUNTERMEASURES</span><span id="cmCnt" class="small"></span></div>
+        <div class="mgrid" style="grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr;flex:1"><button class="red" id="cmD">LAUNCH DECOY</button><button class="red" id="cmN">LAUNCH NOISE</button></div>
+        <div class="mgrid" style="grid-template-columns:repeat(2,1fr);padding-top:0"><button id="bD">BURST −</button><button id="bU">BURST +</button></div>
+      </div>
+      <div class="card" style="display:none;flex-direction:column" id="mineRight">
+        <div class="h"><span>MINING LASER</span></div>
+        <div class="mgrid" style="grid-template-columns:repeat(4,1fr)"><button class="cyan" id="mlType">LASER MODE</button><button id="mod1">MOD 1</button><button id="mod2">MOD 2</button><button id="mod3">MOD 3</button></div>
+        <div class="h"><span>MINING POWER</span><span id="mpV" class="small"></span></div>
+        <div class="row" style="padding:0 8px"><button id="mpDn">− 5%</button><button id="mpSync">RE-SYNC</button><button id="mpUp">+ 5%</button></div>
+        <div style="flex:1"></div>
+        <div class="mgrid"><button class="warn" id="jet">JETTISON</button></div>
+      </div>
+      <div class="card" style="display:none;flex-direction:column;flex:1" id="fpsRight">
+        <div class="h"><span>ON-FOOT CONTROLS</span></div><div class="fpsgrid" id="fpsGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mine" id="mineView">
+    <div class="card ore" id="ore">ping a rock in mining mode</div>
+    <div class="card" style="flex:0 0 38%;display:flex;flex-direction:column">
+      <div class="h"><span>MINING LASER</span></div>
+      <div class="mgrid" style="grid-template-columns:repeat(2,1fr)"><button class="cyan" data-act="v_toggle_mining_laser_type">LASER MODE</button><button data-act="v_mining_use_consumable1">MOD 1</button><button data-act="v_mining_use_consumable2">MOD 2</button><button data-act="v_mining_use_consumable3">MOD 3</button></div>
+      <div class="h"><span>MINING POWER</span><span id="mpV2" class="small"></span></div>
+      <div class="row" style="padding:0 8px"><button data-mp="-5">− 5%</button><button id="mpSync2">RE-SYNC</button><button data-mp="5">+ 5%</button></div>
+    </div>
+  </div>
+
+  <div class="fps" id="fpsView">
+    <div class="card banner" id="fpsBanner">—</div>
+    <div class="card tiles" id="fpsTiles"></div>
+    <div class="card" style="flex:1;display:flex;flex-direction:column"><div class="h"><span>LOCATION</span></div><div class="loc" style="padding:6px 12px"><span id="fpsLoc">—</span></div>
+      <div class="fpsgrid" id="fpsGrid2"></div></div>
+  </div>
+
+  <div id="fr"><div class="a">FLIGHT READY</div><div class="b">SHIP POWER OFFLINE — TAP TO INITIALIZE</div></div>
+  <div id="toast"></div>
+
+  <div class="modal" id="presetModal"><div class="dlg">
+    <div class="dh"><span id="pmTitle">POWER PRESETS</span></div>
+    <div class="row" id="pmScope"><button data-scope="ship">CURRENT SHIP</button><button data-scope="DEFAULT">DEFAULT</button></div>
+    <div class="row" id="pmSlots"><button data-slot="1">1</button><button data-slot="2">2</button><button data-slot="3">3</button></div>
+    <div class="row" id="pmSys"></div>
+    <div class="row foot"><button class="cyan" id="pmTest">TEST LIVE</button><button class="on" id="pmSave">SAVE</button><button id="pmClose">CLOSE</button></div>
+    <div class="small" id="pmStatus"></div>
+  </div></div>
+
+  <div class="modal" id="cfgModal"><div class="dlg">
+    <div class="dh"><span>CONFIG</span><span class="spacer"></span><button style="width:80px;height:40px" id="cfgClose">CLOSE</button></div>
+    <div class="h"><span>CONTROLS / KEYBINDS</span></div>
+    <div class="row" id="syncCh"><button data-ch="auto">AUTO</button><button data-ch="PTU">PTU</button><button data-ch="LIVE">LIVE</button><button data-ch="EPTU">EPTU</button></div>
+    <div class="row"><button class="cyan" id="syncBtn" style="height:60px;font-size:18px">SYNC SC CONTROLS</button></div>
+    <div class="small" id="syncStatus">Not synced yet this session.</div>
+    <div class="h"><span>BETTY</span></div>
+    <div class="row"><button id="cfgMute" style="height:50px">BETTY ON</button></div>
+    <div class="h"><span>VIEW</span></div>
+    <div class="row" id="cfgViews"></div>
+    <div class="small">Classic dashboard: <a href="/classic" style="color:#8fd3ff">/classic</a></div>
+  </div></div>
+</div>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id);};
+var q={}; location.search.replace(/^\?/,"").split("&").forEach(function(kv){ if(!kv) return; var p=kv.split("="); q[decodeURIComponent(p[0])]=decodeURIComponent(p[1]||""); });
+var S={}, APEX={}, ORE=null, KEYS={}, STATUS={}, ws=null, stopped=false, dirty=true;
+function snake(p){return p.replace(/([A-Z])/g,function(m){return "_"+m.toLowerCase();});}
+function g(p){ if(Object.prototype.hasOwnProperty.call(S,p)) return S[p]; var s=snake(p); return Object.prototype.hasOwnProperty.call(S,s)?S[s]:undefined; }
+function num(p){ var v=g(p); if(typeof v==="number") return v; v=g(p+".current"); return typeof v==="number"?v:null; }
+function frac(p){ var c=g(p+".current"), m=g(p+".max"); if(typeof c==="number"&&m) return c/m; var v=g(p); if(typeof v==="number") return v>1.5?v/100:v; return null; }
+function en(p){ var v=g(p); return v===undefined||v===null?"":String(v).toUpperCase(); }
+function toast(t){ var e=$("toast"); e.textContent=t; e.style.opacity=1; clearTimeout(toast.t); toast.t=setTimeout(function(){e.style.opacity=0;},2000); }
+function send(o){ if(ws&&ws.readyState===1){ ws.send(JSON.stringify(o)); return true;} toast("not connected"); return false; }
+function press(b){ return send({type:"key",bind:b}); }
+function act(a,fb){ var m={type:"action",action_name:a}; if(fb) m.fallback_bind=fb; return send(m); }
+var V="vehicle.state.", I=V+"flight.instruments.";
+
+
+// ---------------- fullscreen toggle (Kindle Silk / tablet)
+(function(){
+  var btn = $("fsBtn"); if(!btn) return;
+  function fsEl(){ return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement || null; }
+  function syncFs(){ var on = !!fsEl(); btn.classList.toggle("on", on); btn.textContent = on ? "EXIT" : "FULL"; }
+  btn.onclick = function(){
+    try {
+      if(fsEl()){
+        var ex = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+        if(ex) ex.call(document);
+      } else {
+        var el = document.documentElement;
+        var rq = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+        if(rq) rq.call(el);
+      }
+    } catch(e){}
+  };
+  document.addEventListener("fullscreenchange", syncFs);
+  document.addEventListener("webkitfullscreenchange", syncFs);
+  syncFs();
+})();
+
+// ---------------- view switcher
+var VIEWS=["ALL","LEFT","CENTER","RIGHT","MINING","FPS"];
+var view=(q.view||localStorage.getItem("apexView")||"ALL").toUpperCase();
+if(VIEWS.indexOf(view)<0) view="ALL";
+function setView(v){ view=v; try{localStorage.setItem("apexView",v);}catch(e){}
+  VIEWS.forEach(function(x){ $("app").classList.remove("V-"+x); }); $("app").classList.add("V-"+v);
+  Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ b.classList.toggle("sel", b.getAttribute("data-view")===v); });
+  layoutRight(); dirty=true; setTimeout(drawAll,30);
+}
+(function(){ var h=""; VIEWS.forEach(function(v){ h+='<button class="vb" data-view="'+v+'">'+v+'</button>'; }); $("views").innerHTML=h; $("cfgViews").innerHTML=h;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ b.onclick=function(){ setView(b.getAttribute("data-view")); }; }); })();
+function opMode(){ var v=g("actor.state.operatorMode"); if(v===undefined||v===null) return ""; if(typeof v==="number") return ({2:"FLIGHT",3:"COMBAT",4:"TURRET",5:"MISSILE",6:"SCANNING",7:"MINING",8:"QUANTUM",9:"REFUEL",11:"SALVAGE"})[v]||""; return String(v).replace("ACTOR_OPERATOR_MODE_",""); }
+function teleOp(){ return opMode() || (APEX.manual_mode||""); }
+function layoutRight(){
+  var mining = view==="MINING" || (view!=="FPS" && teleOp()==="MINING");
+  var fps = view==="FPS";
+  $("shipBank").style.display = (!mining && !fps) ? "flex" : "none";
+  $("mineRight").style.display = mining ? "flex" : "none";
+  $("fpsRight").style.display = fps ? "flex" : "none";
+  if(mining) $("mineRight").style.flex="1";
+}
+
+// ---------------- static buttons
+var pgrid=$("pgrid"), SYS=[["weapons","WPN","wpn"],["engines","ENG","eng"],["shields","SHLD","shld"]];
+var h="";
+[["_max","MAX"],["_up","▲ INC"],["_down","▼ DEC"],["_min","MIN"]].forEach(function(r){ SYS.forEach(function(s){
+  if(r[0]==="_max") h+='<button class="two" data-key="power_'+s[0]+'_max"><span class="p">MAX</span><span class="s">'+s[1]+'</span></button>';
+  else h+='<button data-key="power_'+s[0]+r[0]+'">'+r[1]+'</button>'; }); });
+SYS.forEach(function(s){ h+='<button class="two" data-pwr="'+s[0]+'" id="pw_'+s[0]+'"><span class="p">ON</span><span class="s">'+s[1]+'</span></button>'; });
+pgrid.innerHTML=h;
+function powerState(f){ var v=g(V+"power."+f); return typeof v==="boolean"?v:null; }
+function powerBind(base, st){ var on=base+"_on", off=base+"_off"; if(st!==null){ var alt=st?off:on; if(KEYS[alt]) return alt; return base; } if(!KEYS[base] && KEYS[on]) return on; return base; }
+Array.prototype.forEach.call(document.querySelectorAll("[data-key]"),function(b){ b.onclick=function(){ press(b.getAttribute("data-key")); }; });
+Array.prototype.forEach.call(document.querySelectorAll("[data-pwr]"),function(b){ b.onclick=function(){ var s=b.getAttribute("data-pwr"); press(powerBind("power_"+s, powerState(s))); }; });
+Array.prototype.forEach.call(document.querySelectorAll("[data-act]"),function(b){ b.onclick=function(){ act(b.getAttribute("data-act")); }; });
+$("pbAll").onclick=function(){ press(powerBind("power_all", powerState("powerplants"))); };
+$("pbReset").onclick=function(){ press("power_reset"); };
+
+var lamps=$("lamps"); h=""; ["PWR","WPN","THR","SHLD","COOL","QDRV","RADR","PROX","HIT","MISL"].forEach(function(t,i){ h+='<div class="lamp" id="lamp'+i+'">'+t+'</div>'; }); lamps.innerHTML=h;
+var ANN=["pwr","wpn","thr","shld","cool","qdrv","radr","prox","hit","misl"];
+var RB=[["MODE",""],["G-LOAD",""],["SPEED m/s",""],["ALT m",""],["RAD ALT m",""],["VSI m/s",""]];
+h=""; RB.forEach(function(r,i){ h+='<div class="rc" id="rc'+i+'"><div class="l">'+r[0]+'</div><div class="v'+(i===0?' mode':'')+'" id="rv'+i+'">—</div></div>'; }); $("ribbon").innerHTML=h;
+
+var FC=[["gimbal","GIMBAL","v_weapon_gimbals_state_toggle","gimbals_locked"],["stagger","STAGGER","v_weapon_staggered_fire_toggle","staggered_fire"],["piptype","LEAD PIP","v_weapon_pip_toggle_lead_lag","use_lag_pips"],["precision","PRECISION","v_weapon_pip_prec_line_toggle","precision_lines"]];
+h=""; FC.forEach(function(f){ h+='<button id="fc_'+f[0]+'">'+f[1]+'</button>'; }); $("fc").innerHTML=h;
+FC.forEach(function(f){ $("fc_"+f[0]).onclick=function(){ act(f[2]); }; });
+function wg(bind,label){ if(KEYS && Object.keys(KEYS).length && !KEYS[bind]){ toast("WEAPON GROUP "+label+": no key bound — bind it in Star Citizen or CONFIG > SYNC SC CONTROLS"); }
+  press(bind); }
+$("wgPrev").onclick=function(){ wg("weapon_group_prev","PREV"); };
+$("wgNext").onclick=function(){ wg("weapon_group_next","NEXT"); };
+
+var UTIL=[["LAMP","act","v_light_amplification_toggle"],["GEAR","key","landing_gear"],["DOORS","key","doors_toggle"],["LIGHTS","key","headlights"],["ATC LAND","act","v_atc_request"],["LOAD BAY","act","v_atc_loading_area_request"]];
+h=""; UTIL.forEach(function(u,i){ h+='<button id="ub'+i+'"><span class="led"></span>'+u[0]+'</button>'; }); $("sysGrid").innerHTML=h;
+UTIL.forEach(function(u,i){ $("ub"+i).onclick=function(){ if(u[1]==="key") press(u[2]); else act(u[2]); }; });
+var TOG=[["VTOL","act","v_vtol_toggle"],["COUPLED","act","v_ifcs_vector_decoupling_toggle"],["G-SAFE","act","v_ifcs_toggle_gforce_safety"],["ESP","act","v_ifcs_toggle_esp"],
+         ["SPD LIM","act","v_ifcs_speed_limiter_toggle"],["CRUISE","act","v_ifcs_throttle_swap_mode","cruise_mode"],["HAIL","act","v_target_hail"],["CHAT","key","toggle_chat"]];
+h=""; TOG.forEach(function(u,i){ h+='<button id="tb'+i+'"><span class="led"></span>'+u[0]+'</button>'; }); $("togGrid").innerHTML=h;
+TOG.forEach(function(u,i){ $("tb"+i).onclick=function(){ if(u[1]==="key") press(u[2]); else act(u[2],u[3]); }; });
+$("cmD").onclick=function(){ press("decoy_launch"); }; $("cmN").onclick=function(){ press("noise_launch"); };
+$("bD").onclick=function(){ press("decoy_burst_down"); }; $("bU").onclick=function(){ press("decoy_burst_up"); };
+$("mlType").onclick=function(){ act("v_toggle_mining_laser_type"); }; $("mod1").onclick=function(){ act("v_mining_use_consumable1"); };
+$("mod2").onclick=function(){ act("v_mining_use_consumable2"); }; $("mod3").onclick=function(){ act("v_mining_use_consumable3"); };
+$("mpSync").onclick=$("mpSync2").onclick=function(){ send({type:"apex",cmd:"mining_resync"}); };
+function mpNudge(d){ var mp=APEX.mining_power||{}; var v=Math.max(0,Math.min(100,(mp.pct||0)+d)); send({type:"apex",cmd:"mining_power",value:v}); }
+$("mpDn").onclick=function(){ mpNudge(-5); }; $("mpUp").onclick=function(){ mpNudge(5); };
+Array.prototype.forEach.call(document.querySelectorAll("[data-mp]"),function(b){ b.onclick=function(){ mpNudge(+b.getAttribute("data-mp")); }; });
+var jetArmed=false;
+$("jet").onclick=function(){ if(!jetArmed){ jetArmed=true; $("jet").textContent="CONFIRM JETTISON?"; setTimeout(function(){ jetArmed=false; $("jet").textContent="JETTISON"; },3000); return; } jetArmed=false; $("jet").textContent="JETTISON"; act("v_eject"); };
+var FPS=[["HELMET","toggleEquipHelmet"],["FLASHLIGHT","toggle_flashlight"],["MOBIGLAS","mobiglas"],["INVENTORY","pc_pit_inventory"],["STARMAP","v_starmap"],["VISOR WIPE","visor_wipe"],["RECENTER","headtrack_recenter_device"],["HMD RECENTER","hmd_recenter"]];
+h=""; FPS.forEach(function(f,i){ h+='<button data-fps="'+i+'">'+f[0]+'</button>'; }); $("fpsGrid").innerHTML=h; $("fpsGrid2").innerHTML=h;
+Array.prototype.forEach.call(document.querySelectorAll("[data-fps]"),function(b){ b.onclick=function(){ act(FPS[+b.getAttribute("data-fps")][1]); }; });
+var EMOTES=[["SOCIAL",[["wave","WAVE"],["salute","SALUTE"],["greet","GREET"],["bow","BOW"],["cheer","CHEER"],["clap","CLAP"],["laugh","LAUGH"],["agree","AGREE"],["disagree","DISAGREE"],["point","POINT"],["whistle","WHISTLE"]]],["COMBAT SIGNALS",[["forward","MOVE UP"],["stop","HOLD / STOP"],["left","LEFT"],["right","RIGHT"],["yes","AFFIRMATIVE"],["no","NEGATIVE"],["threaten","THREATEN"],["wait","WAIT"],["inspect","INSPECT"]]],["STANCE & FUN",[["dance","DANCE"],["sit","SIT"],["kneel","KNEEL"],["sleep","SLEEP"],["stand","STAND"],["atease","AT EASE"],["attention","ATTENTION"],["flex","FLEX"],["bored","BORED"],["cry","CRY"],["gasp","GASP"],["gloat","GLOAT"],["mad","MAD"],["rude","RUDE"],["chicken","CHICKEN"],["burp","BURP"],["smell","SMELL"],["failure","FAILURE"]]]];
+function buildEmotes(){ var h=""; EMOTES.forEach(function(g){ h+='<div class="eg">'+g[0]+'</div><div class="egrid">'; g[1].forEach(function(e){ h+='<button data-emote="'+e[0]+'">'+e[1]+'</button>'; }); h+='</div>'; }); $("emoteGroups").innerHTML=h;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-emote]"),function(b){ b.onclick=function(){ send({type:"emote",cmd:b.getAttribute("data-emote")}); closeEmotes(); }; }); }
+function openEmotes(){ buildEmotes(); $("emoteModal").classList.add("open"); }
+function closeEmotes(){ $("emoteModal").classList.remove("open"); }
+$("emoteClose").onclick=closeEmotes; $("emoteModal").onclick=function(e){ if(e.target===this) closeEmotes(); };
+["fpsGrid","fpsGrid2"].forEach(function(id){ var g=$(id); if(!g) return; var b=document.createElement("button"); b.textContent="EMOTES"; b.className="emoteOpen"; b.style.gridColumn="1 / -1"; b.onclick=openEmotes; g.appendChild(b); });
+$("calib").onclick=function(){ send({type:"apex",cmd:"calibrate"}); };
+$("thr").onchange=function(){ send({type:"apex",cmd:"wall_threshold",value:this.value/100}); };
+$("mute").onclick=function(){ send({type:"apex",cmd:"mute",on:!APEX.muted}); };
+$("cfgMute").onclick=$("mute").onclick;
+$("fr").onclick=function(){ press("flight_ready"); };
+
+// ---------------- config / sync
+var syncCh="auto";
+function setCh(c){ syncCh=c; Array.prototype.forEach.call($("syncCh").children,function(b){ b.classList.toggle("sel", b.getAttribute("data-ch")===c); }); }
+Array.prototype.forEach.call($("syncCh").children,function(b){ b.onclick=function(){ setCh(b.getAttribute("data-ch")); }; }); setCh("auto");
+$("syncBtn").onclick=function(){ if(send({type:"sync_controls",channel:syncCh})) $("syncStatus").textContent="Syncing from Star Citizen ("+syncCh.toUpperCase()+")…"; };
+$("cfgBtn").onclick=function(){ $("cfgModal").classList.add("open"); };
+$("cfgClose").onclick=function(){ $("cfgModal").classList.remove("open"); };
+
+// ---------------- power presets
+var PP={slots:null, delay:60, scope:"ship", slot:"1", edit:null, active:null, recallTimer:null};
+function shipName(){ var n=g(V+"name"); return n?String(n):""; }
+function normShip(n){ n=String(n||"").replace(/_/g," ").replace(/\s+/g," ").trim().toUpperCase(); return n||"DEFAULT"; }
+function loadPresets(cb){ fetch("/api/power_presets?ship="+encodeURIComponent(shipName()),{cache:"no-store"}).then(function(r){return r.json();}).then(function(j){ PP.slots=j; PP.delay=j.step_delay_ms||60; if(cb) cb(); }).catch(function(){ toast("presets unavailable"); }); }
+function buildSeq(slot){
+  var seq=[], info={wpn:["power_weapons","v_power_set_weapons_on","v_power_set_weapons_off","weapons"],eng:["power_engines","v_power_set_thrusters_on","v_power_set_thrusters_off","engines"],shld:["power_shields","v_power_set_shields_on","v_power_set_shields_off","shields"]};
+  ["wpn","eng","shld"].forEach(function(s){ var c=slot[s]; if(!c) return; var f=info[s], st=powerState(f[3]);
+    if(c.mode==="off"){ if(st!==false) seq.push({type:"action",action_name:f[2],fallback_bind:f[0]+"_off"}); return; }
+    if(st!==true) seq.push({type:"action",action_name:f[1],fallback_bind:f[0]+"_on"});
+    if(c.mode==="max") seq.push({type:"key",bind:f[0]+"_max"}); else { seq.push({type:"key",bind:f[0]+"_min"}); for(var i=0;i<(c.pips|0);i++) seq.push({type:"key",bind:f[0]+"_up"}); }
+  }); return seq;
+}
+function runSeq(seq){ if(PP.recallTimer){ clearTimeout(PP.recallTimer); PP.recallTimer=null; } var i=0;
+  (function step(){ if(i>=seq.length){ PP.recallTimer=null; return; } send(seq[i++]); PP.recallTimer=setTimeout(step, PP.delay); })(); }
+function recall(n){ loadPresets(function(){ var slot=PP.slots.slots[n]; PP.active=n; markActive(); runSeq(buildSeq(slot)); toast("PRESET "+n); }); }
+function markActive(){ Array.prototype.forEach.call(document.querySelectorAll(".presets [data-slot]"),function(b){ b.classList.toggle("act", b.getAttribute("data-slot")===PP.active); }); }
+Array.prototype.forEach.call(document.querySelectorAll(".presets [data-slot]"),function(b){ b.onclick=function(){ recall(b.getAttribute("data-slot")); }; });
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function pmSlots(){ if(!PP.slots) return null; if(PP.scope==="DEFAULT") return PP.slots.default_slots; var d=PP.slots.data&&PP.slots.data.ships||{}; var k=normShip(shipName()); return d[k]||PP.slots.default_slots; }
+function pmRender(){
+  $("pmTitle").textContent="POWER PRESETS // "+(normShip(shipName())==="DEFAULT"?"NO SHIP":normShip(shipName()));
+  Array.prototype.forEach.call($("pmScope").children,function(b){ b.classList.toggle("sel", b.getAttribute("data-scope")===PP.scope); });
+  Array.prototype.forEach.call($("pmSlots").children,function(b){ b.classList.toggle("sel", b.getAttribute("data-slot")===PP.slot); });
+  var e=PP.edit, h="";
+  [["wpn","WPN"],["eng","ENG"],["shld","SHLD"]].forEach(function(s){ var c=e[s[0]];
+    var txt=c.mode==="off"?"OFF":c.mode==="max"?"MAX":String(c.pips);
+    h+='<div class="sysc"><div class="st">'+s[1]+'</div><div class="pv"><button data-bump="'+s[0]+',-1">−</button><div class="n">'+txt+'</div><button data-bump="'+s[0]+',1">+</button></div>'+
+       '<div class="mm"><button data-mode="'+s[0]+',off" class="'+(c.mode==="off"?"sel":"")+'">OFF</button><button data-mode="'+s[0]+',max" class="'+(c.mode==="max"?"sel":"")+'">MAX</button></div></div>'; });
+  $("pmSys").innerHTML=h;
+  Array.prototype.forEach.call($("pmSys").querySelectorAll("[data-bump]"),function(b){ b.onclick=function(){ var a=b.getAttribute("data-bump").split(","), c=e[a[0]], d=+a[1];
+    var base=c.mode==="off"?0:c.mode==="max"?12:c.pips; c.pips=Math.max(0,Math.min(12,base+d)); c.mode="pips"; pmRender(); }; });
+  Array.prototype.forEach.call($("pmSys").querySelectorAll("[data-mode]"),function(b){ b.onclick=function(){ var a=b.getAttribute("data-mode").split(","), c=e[a[0]]; c.mode=(c.mode===a[1])?"pips":a[1]; pmRender(); }; });
+}
+function pmSelect(){ var sl=pmSlots(); if(!sl) return; PP.edit=clone(sl[PP.slot]); ["wpn","eng","shld"].forEach(function(s){ if(!PP.edit[s]) PP.edit[s]={mode:"pips",pips:0}; }); pmRender(); }
+Array.prototype.forEach.call($("pmScope").children,function(b){ b.onclick=function(){ PP.scope=b.getAttribute("data-scope"); pmSelect(); }; });
+Array.prototype.forEach.call($("pmSlots").children,function(b){ b.onclick=function(){ PP.slot=b.getAttribute("data-slot"); pmSelect(); }; });
+$("presetSet").onclick=function(){ loadPresets(function(){ PP.scope = normShip(shipName())==="DEFAULT" ? "DEFAULT" : "ship"; $("pmStatus").textContent=""; pmSelect(); $("presetModal").classList.add("open"); }); };
+$("pmClose").onclick=function(){ $("presetModal").classList.remove("open"); };
+$("pmTest").onclick=function(){ runSeq(buildSeq(PP.edit)); $("pmStatus").textContent="Testing slot "+PP.slot+" live…"; };
+$("pmSave").onclick=function(){ fetch("/api/power_presets",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ship:shipName(),slot:PP.slot,data:PP.edit,scope:PP.scope})})
+  .then(function(r){return r.json();}).then(function(j){ $("pmStatus").textContent=j.ok?("Saved slot "+PP.slot+" for "+(PP.scope==="DEFAULT"?"DEFAULT":normShip(shipName()))):("Save failed: "+(j.error||"")); loadPresets(); }).catch(function(){ $("pmStatus").textContent="Save failed"; }); };
+
+// ---------------- websocket
+function connect(){
+  var proto=location.protocol==="https:"?"wss://":"ws://";
+  ws=new WebSocket(proto+location.host+"/ws");
+  ws.onopen=function(){ $("status").textContent="connected"; $("status").className="badge live"; };
+  ws.onclose=function(){ $("status").className="badge bad"; if(stopped){ $("status").textContent="bridge shut down"; return; } $("status").textContent="reconnecting…"; setTimeout(connect,2000); };
+  ws.onmessage=function(e){ var m=JSON.parse(e.data);
+    if(m.type==="hello"){ if(m.emotes&&m.emotes.length) EMOTES=m.emotes; S=m.state||{}; KEYS=m.keybinds||KEYS; if(m.apex) APEX=m.apex; if(m.ore) ORE=m.ore; if(m.status) STATUS=m.status; }
+    else if(m.type==="delta"){ for(var k in m.set) S[k]=m.set[k]; (m.del||[]).forEach(function(j){ delete S[j]; }); }
+    else if(m.type==="apex") APEX=m;
+    else if(m.type==="ore") ORE=m.ore;
+    else if(m.type==="status") STATUS=m.status;
+    else if(m.type==="keybinds") KEYS=m.keybinds||KEYS;
+    else if(m.type==="sync_controls_result"){ $("syncStatus").textContent=m.message||(m.ok?"Sync complete":"Sync failed"); toast($("syncStatus").textContent); }
+    else if(m.type==="shutdown"){ stopped=true; toast("Bridge shut down"); try{ws.close();}catch(x){} return; }
+    else if(m.type==="action_result" && m.text && m.ok===false) toast(m.text);
+    dirty=true; };
+}
+// keybind descriptions: hello carries describe(); reduce to names with keys
+function keyNames(k){ var out={}; if(!k) return out; var b=k.binds||k; for(var n in b){ var v=b[n]; if(v && typeof v==="object"){ if(v.keys) out[n]=v.keys; } else if(v) out[n]=v; } return out; }
+
+// ---------------- helpers for render
+function lvlColor(v, hiCol){ if(v===null||v===undefined) return "#18364d"; if(v>=0.65) return hiCol||"#3fd8ff"; if(v>=0.30) return "#ffb62e"; return "#ff4a3c"; }
+function pctT(v){ return v===null||v===undefined?"—":Math.round(v*100)+"%"; }
+var MASTER_SHORT={NAVIGATION:"NAV",SCM:"SCM",STEALTH:"STL"};
+var OP_SHORT={COMBAT:"GUN",MISSILE:"MSL",FLIGHT:"FLT",QUANTUM:"QT",QUANTUM_NAVIGATION:"QT",MINING:"MIN",SALVAGE:"SLV",TURRET:"TUR",REFUEL:"REF"};
+function masterMode(){ var mm=en(V+"masterMode.mode").replace("VEHICLE_MASTER_MODE_",""); if(mm==="NAVIGATION") return "NAV"; if(mm==="UNSPECIFIED") return "—"; return mm||"—"; }
+function modeLabel(){ var mm=MASTER_SHORT[masterMode()]||masterMode(); if(mm===""||mm==="—"||mm==="UNSPECIFIED") mm="";
+  var op=opMode(); if(op==="SCANNING") return "SCAN"; var sh=OP_SHORT[op]; if(!mm) return sh||"—"; if(!sh||op==="INACTIVE"||op==="UNSPECIFIED") return mm; if(mm==="NAV"&&op==="FLIGHT") return "NAV FLT"; return mm+" "+sh; }
+function avail(p){ var a=g(p+".active"); if(a===undefined) a=g(p); return typeof a==="boolean"?a:null; }
+function fmtN(v,d){ return v===null||v===undefined?"—":(d?v.toFixed(d):String(Math.round(v))); }
+
+// ---------------- canvases
+function fit(c){ var r=c.getBoundingClientRect(), dpr=window.devicePixelRatio||1; if(r.width<2||r.height<2) return null; var w=Math.round(r.width*dpr), hh=Math.round(r.height*dpr); if(c.width!==w||c.height!==hh){ c.width=w; c.height=hh; } var x=c.getContext("2d"); x.setTransform(dpr,0,0,dpr,0,0); return {x:x,w:r.width,h:r.height}; }
+function drawCompass(){ var f=fit($("compass")); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
+  var hdg=num(I+"heading"); x.font="bold 12px Consolas, monospace"; x.textAlign="center"; x.textBaseline="middle";
+  if(hdg===null){ x.fillStyle="#4f7594"; x.fillText("HDG —", w/2, hh/2); return; }
+  var pxPerDeg=w/120;
+  for(var d=Math.floor(hdg-60); d<=hdg+60; d++){ if(d%5) continue; var dd=((d%360)+360)%360; var px=w/2+(d-hdg)*pxPerDeg;
+    var major=dd%15===0; x.strokeStyle=major?"#6fb6e0":"#2a5575"; x.beginPath(); x.moveTo(px, hh-(major?12:7)); x.lineTo(px, hh-2); x.stroke();
+    if(major){ var lab=({0:"N",90:"E",180:"S",270:"W"})[dd]||String(dd); x.fillStyle=({0:"#ff6b6b"})[dd]||"#bfe6ff"; x.fillText(lab, px, hh/2-5); } }
+  x.fillStyle="#ffb62e"; x.beginPath(); x.moveTo(w/2-6,1); x.lineTo(w/2+6,1); x.lineTo(w/2,8); x.closePath(); x.fill();
+  x.fillStyle="#ffe3a8"; x.font="bold 12px Consolas, monospace"; x.fillText(String(Math.round(hdg)).padStart(3,"0")+"°", w/2, 8);
+}
+function shieldData(){ var lvl=frac(V+"shields.level"), faces=[]; for(var i=0;i<4;i++){ var v=num(V+"shields.faces."+i); if(v===null) break; faces.push(Math.max(0,Math.min(1,v>1.5?v/100:v))); }
+  var n=faces.length; if(!n && lvl!==null){ faces=[lvl,lvl,lvl,lvl]; } else if(n===1){ faces=[faces[0],faces[0],faces[0],faces[0]]; } else if(n===2){ faces=[faces[0],faces[1],faces[0],faces[1]]; }
+  return {lvl:lvl, faces:faces.slice(0,4), n:n, on:powerState("shields")}; }
+function armorVal(){ var ks=[V+"armor","vehicle.armor","vehicle.hull_armor"]; for(var i=0;i<ks.length;i++){ var v=frac(ks[i]); if(v!==null) return v; } return null; }
+function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
+  var sd=shieldData(), tall=hh>240;
+  // header
+  x.textBaseline="middle"; x.font="bold 11px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.textAlign="left"; x.fillText("SHIELDS", 10, 14);
+  var arm=armorVal(); x.textAlign="right"; x.font="bold 11px Consolas, monospace";
+  var shTxt=sd.on===false?"SHLD OFF":(sd.lvl!==null?"SHLD "+Math.round(sd.lvl*100)+"%":"SHLD —");
+  x.fillStyle=sd.on===false?"#18364d":lvlColor(sd.lvl); var sw=x.measureText(shTxt).width; x.fillText(shTxt, w-10, 14);
+  x.font="bold 10px Consolas, monospace"; x.fillStyle=arm===null?"#8a7a55":"#ffc24a"; x.fillText(arm===null?"ARM --":"ARM "+Math.round(arm*100)+"%", w-10-sw-12, 14);
+  // strip
+  var stripTop=tall?24:20, stripH=tall?46:26;
+  var faces = sd.n===1?[["ALL",sd.faces[0]]]: sd.n===2?[["F",sd.faces[0]],["A",sd.faces[1]]]: [["P",sd.faces[2]],["F",sd.faces[0]],["A",sd.faces[1]],["S",sd.faces[3]]];
+  var gl=8, gw=w-16, cw=gw/faces.length;
+  var size=Math.round(stripH*0.8);
+  x.font="900 "+size+"px Consolas, monospace";
+  function stripFits(){ var ts=Math.max(8,Math.round(size*0.5));
+    for(var q=0;q<faces.length;q++){ x.font="900 "+size+"px Consolas, monospace"; var vw0=x.measureText(sd.on===false?"OFF":pctT(faces[q][1])).width;
+      x.font="bold "+ts+"px 'Segoe UI', sans-serif"; if(vw0+5+x.measureText(faces[q][0]).width+12>cw) return false; }
+    return true; }
+  while(size>9 && !stripFits()){ size--; }
+  for(var k=0;k<faces.length;k++){
+    if(k){ x.strokeStyle="#153a54"; x.lineWidth=1; x.beginPath(); x.moveTo(gl+k*cw, stripTop+6); x.lineTo(gl+k*cw, stripTop+stripH-6); x.stroke(); }
+    var v=sd.on===false?null:faces[k][1], txt=sd.on===false?"OFF":pctT(v);
+    x.font="900 "+size+"px Consolas, monospace"; var vw=x.measureText(txt).width;
+    var tsize=Math.max(8,Math.round(size*0.5)); x.font="bold "+tsize+"px 'Segoe UI', sans-serif"; var tw=x.measureText(faces[k][0]).width;
+    var x0=gl+k*cw+cw/2-(tw+5+vw)/2, cy=stripTop+stripH/2;
+    x.fillStyle="#7fb2d6"; x.textAlign="left"; x.fillText(faces[k][0], x0, cy+size*0.15);
+    x.font="900 "+size+"px Consolas, monospace"; x.fillStyle=v===null?"#6f9fc4":lvlColor(v); x.fillText(txt, x0+tw+5, cy);
+  }
+  // rings
+  var top=stripTop+stripH+2, availH=hh-6-top, R=Math.max(28, Math.min(availH/2-4, w/2-8)), cx=w/2, cy=top+availH/2;
+  var ringW=Math.max(6,R*0.13);
+  function face(i){ var v=sd.faces.length>i?sd.faces[i]:sd.lvl; return sd.on===false?null:v; }
+  function segArc(a0, span, val, segs){ x.lineCap="butt"; x.strokeStyle="#0d2538"; x.lineWidth=ringW; x.beginPath(); x.arc(cx,cy,R, -a0*Math.PI/180, -(a0+span)*Math.PI/180, span<0); x.stroke();
+    if(val===null||val<=0.005) return; var col=lvlColor(val), lit=Math.max(1,Math.round(val*segs)), step=span/segs, dir=span>=0?1:-1, gap=Math.min(1.6,Math.abs(step)*0.25);
+    for(var i=0;i<lit;i++){ var s0=a0+dir*(i*Math.abs(step)+gap), sw=dir*(Math.abs(step)-2*gap); var A=-s0*Math.PI/180, B=-(s0+sw)*Math.PI/180, ccw=sw<0;
+      x.strokeStyle=col+"33"; x.lineWidth=ringW+5; x.beginPath(); x.arc(cx,cy,R,A,B,ccw); x.stroke();
+      x.strokeStyle=col; x.lineWidth=ringW; x.beginPath(); x.arc(cx,cy,R,A,B,ccw); x.stroke(); } }
+  var arcs = sd.n===1?[[face(0),92,-356,32]]: sd.n===2?[[face(0),176,-172,16],[face(1),-4,-172,16]]: [[face(0),132,-84,8],[face(2),222,-84,8],[face(1),312,-84,8],[face(3),42,-84,8]];
+  arcs.forEach(function(a){ segArc(a[1],a[2],a[0],a[3]); });
+  var arW=Math.max(3,R*0.07), arR=R-ringW/2-4-arW/2;
+  x.lineWidth=arW;
+  if(arm===null){ x.strokeStyle="#6b5a36"; x.setLineDash([6,5]); x.beginPath(); x.arc(cx,cy,arR,0,Math.PI*2); x.stroke(); x.setLineDash([]); }
+  else { x.strokeStyle="#2a2418"; x.beginPath(); x.arc(cx,cy,arR,0,Math.PI*2); x.stroke(); if(arm>0.005){ x.strokeStyle=arm>0.3?"#ffc24a":"#ff5a3c"; x.beginPath(); x.arc(cx,cy,arR,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,arm)); x.stroke(); } }
+  var hull=frac(V+"health"), hr=arR-arW/2-4;
+  x.fillStyle="#040b14"; x.strokeStyle="#10293c"; x.lineWidth=1; x.beginPath(); x.arc(cx,cy,hr,0,Math.PI*2); x.fill(); x.stroke();
+  var hw=Math.max(4,hr*0.16), rin=hr-hw/2-2; x.lineWidth=hw; x.strokeStyle="#0d2538"; x.beginPath(); x.arc(cx,cy,rin,0,Math.PI*2); x.stroke();
+  var hcol=hull===null?"#18364d":(hull>=0.6?"#3dff9a":hull>=0.3?"#ffb62e":"#ff4a3c");
+  if(hull!==null&&hull>0.005){ x.strokeStyle=hcol; x.beginPath(); x.arc(cx,cy,rin,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,hull)); x.stroke(); }
+  x.textAlign="center"; x.fillStyle="#6f9fc4"; x.font="bold "+Math.max(7,Math.min(14,Math.round(hr*0.24)))+"px 'Segoe UI', sans-serif"; x.fillText("HULL", cx, cy-hr*0.38);
+  x.fillStyle=hull===null?"#6f9fc4":hcol; x.font="bold "+Math.max(10,Math.min(30,Math.round(hr*0.46)))+"px Consolas, monospace"; x.fillText(pctT(hull), cx, cy+hr*0.08);
+}
+function drawFuel(){ var f=fit($("fuel")); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
+  x.textBaseline="middle"; x.textAlign="left"; x.font="bold 11px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.fillText("BOOST / FUEL / WALL", 10, 14);
+  var wall=APEX.wall||{}; var spd=num(I+"speed");
+  var cols=[["BOOST",frac(I+"boost.reserves"),null],["H2",frac(I+"hydrogenFuel"),null],["QT",frac(I+"quantumFuel"),null],["WALL", typeof wall.frac==="number"?wall.frac:null, typeof wall.threshold==="number"?wall.threshold:0.9]];
+  var cw=w/4, top=46, bot=hh-34, segs=hh>300?18:12;
+  cols.forEach(function(c,i){ var cx=cw*i+cw/2, v=c[1];
+    x.textAlign="center"; x.font="900 "+(hh>300?20:15)+"px Consolas, monospace";
+    var col = i===3 ? (v!==null && v>=c[2] ? (v>=1?"#ff4a3c":"#ffb62e") : "#3fd8ff") : (i===1 && v!==null && v<0.15 ? "#ff4a3c" : lvlColor(v));
+    if(i===0 && v!==null && v<0.3) col="#ffb62e";
+    x.fillStyle=v===null?"#6f9fc4":col; x.fillText(i===3 && v!==null ? Math.round(v*100)+"%" : pctT(v), cx, 32);
+    var bw=Math.min(cw*0.5, 34), x0=cx-bw/2, gap=2, sh=(bot-top-(segs-1)*gap)/segs;
+    var lit=v===null?0:Math.round(Math.min(1,Math.max(0,v))*segs);
+    for(var s=0;s<segs;s++){ var y=bot-(s+1)*sh-s*gap; x.fillStyle= s<lit ? col : "#0d2538"; x.fillRect(x0,y,bw,Math.max(1,sh)); }
+    if(i===3){ var ty=bot-(bot-top)*c[2]; x.strokeStyle="#ffb62e"; x.lineWidth=2; x.beginPath(); x.moveTo(x0-6,ty); x.lineTo(x0+bw+6,ty); x.stroke(); }
+    x.fillStyle="#8fb8d8"; x.font="bold "+(hh>300?13:11)+"px 'Segoe UI', sans-serif"; x.fillText(c[0], cx, bot+14);
+  });
+  x.textAlign="center"; x.font="bold 10px Consolas, monospace"; x.fillStyle="#6f9fc4";
+  var mx=wall.max||wall.max_speed; x.fillText(mx?("MAX "+Math.round(mx)+" m/s"):(spd!==null?"":""), w-cw/2, hh-8);
+}
+function drawAll(){ drawCompass(); drawShields(); drawFuel(); }
+
+// ---------------- render
+function setTxt(id,t){ var e=$(id); if(e.textContent!==t) e.textContent=t; }
+function render(){
+  dirty=false;
+  var ship=shipName(); setTxt("ship", ship? normShip(ship) : "NO SHIP");
+  setTxt("mm", masterMode());
+  if(STATUS && ws && ws.readyState===1){ var stx=String(STATUS.text||STATUS.level||""); if(/^REPLAY/i.test(stx)) stx="REPLAY"; else if(/demo/i.test(stx)) stx="DEMO"; else if(STATUS.level==="live") stx="LIVE"; else stx=stx.toUpperCase().slice(0,18); setTxt("status", stx); $("status").title=STATUS.text||""; $("status").className="badge "+(STATUS.level==="live"?"live":""); }
+  var muted=!!APEX.muted; $("mute").textContent=muted?"MUTED":"BETTY"; $("mute").className="tbtn"+(muted?" off":""); $("cfgMute").textContent=muted?"BETTY MUTED":"BETTY ON";
+  // power
+  SYS.forEach(function(s){ var st=powerState(s[0]), b=$("pw_"+s[0]); b.querySelector(".p").textContent = st===false?"OFF":"ON"; b.className="two"+(st===false?" off":st===true?" on":""); });
+  // lamps
+  ANN.forEach(function(k,i){ var st=en(V+"annunciators."+k), c=""; if(st.indexOf("MAJOR")>=0) c="major"; else if(st.indexOf("MINOR")>=0) c="minor"; else if(st.indexOf("NOMINAL")>=0) c="nom";
+    var el=$("lamp"+i); el.className="lamp"+(c?" "+c:"")+(st.indexOf("FLASHING")>=0?" flash":"");
+    if(k==="misl"){ var sk=String((APEX&&APEX.missile_seeker)||"").toUpperCase(); var tx=(st&&(sk==="IR"||sk==="EM"||sk==="CS"))?"MISL "+sk:"MISL"; if(el.textContent!==tx) el.textContent=tx; } });
+  // pills
+  var dens=num(I+"atmosphericDensity"); var pa=$("pAtmo"); pa.querySelector("span").textContent = dens===null?"ATMO —":"ATMO "+Math.round(dens*100)+"%"; pa.className="pill"+(dens!==null&&dens>0.01?" on":"");
+  var gc=avail(V+"flight.settings.ifcsGravityCompensation"), wc=avail(V+"flight.settings.ifcsWindCompensation");
+  $("pGrav").className="pill"+(gc===true?" on":gc===false?" off":""); $("pWind").className="pill"+(wc===true?" on":wc===false?" off":"");
+  // ribbon
+  var spd=num(I+"speed"), alt=num(I+"altitude"), ra=num(I+"radarAltitude"), vsi=num(I+"verticalSpeedIndicator"), gm=num(I+"gMeter");
+  var landed=g(V+"flight.state.isLanded")===true, wall=APEX.wall||{};
+  setTxt("rv0", modeLabel()); setTxt("rv1", fmtN(gm,1)); setTxt("rv2", fmtN(spd)); setTxt("rv3", fmtN(alt)); setTxt("rv4", fmtN(ra));
+  setTxt("rv5", vsi===null?"—":(vsi>0?"+":"")+vsi.toFixed(1));
+  function rc(i,cls){ $("rc"+i).className="rc"+(cls?" "+cls:""); }
+  rc(0,""); rc(3,"");
+  rc(1, gm!==null&&gm>=6.5?"red":gm!==null&&gm>=4.5?"amber":"");
+  var wf=typeof wall.frac==="number"?wall.frac:null, wt=typeof wall.threshold==="number"?wall.threshold:0.9;
+  rc(2, wf!==null&&wf>=1?"red":wf!==null&&wf>=wt?"amber":"");
+  rc(4, !landed&&ra!==null&&ra<50?"red":!landed&&ra!==null&&ra<150?"amber":"");
+  rc(5, !landed&&vsi!==null&&vsi<-25&&ra!==null&&ra<300?"amber":"");
+  $("rv5").className="v"+(vsi!==null&&vsi>1&&$("rc5").className.indexOf("amber")<0?" grn":"");
+  // weapons
+  var pn=g("weapons.preset_name"), pi=num("weapons.preset_index"); setTxt("pn", pn?String(pn).toUpperCase():(pi!==null?"PRESET "+(pi+1):"PRESET —"));
+  var rh=""; for(var i=0;i<24;i++){ var nm=g("weapons.weapons."+i+".name"), pw=g("weapons.weapons."+i+".is_powered"), rd=g("weapons.weapons."+i+".ready_to_fire"), cp=g("weapons.weapons."+i+".contained_in_preset");
+    if(nm===undefined&&pw===undefined&&rd===undefined&&cp===undefined) break;
+    rh+='<div class="gun'+(cp===false?" dim":"")+'"><span class="n">'+(nm||("WEAPON "+(i+1)))+'</span><span class="ledt'+(pw===true?" p":"")+'"><i></i>PWR</span><span class="ledt'+(rd===true?" r":"")+'"><i></i>RDY</span></div>'; }
+  if($("rack").innerHTML!==rh) $("rack").innerHTML=rh;
+  FC.forEach(function(f){ var v=g("weapons.settings."+f[3]); var on = f[0]==="piptype" ? v===false : v===true; $("fc_"+f[0]).className=on?"cyan":""; });
+  // quantum + location
+  var Q=V+"quantumTravel.", qs=en(Q+"state").replace(/^.*_STATE_/,"")||"—", dest=g(Q+"destination.displayName")||g(Q+"destination.id")||"—";
+  setTxt("qst","QUANTUM · "+qs.replace(/_/g," ")); var cal=num(Q+"calibrationRatio"); setTxt("qsp", cal!==null?Math.round(cal*100)+"%":"");
+  setTxt("qdest","→ "+dest);
+  var eta=num(Q+"etaSeconds"), et="ETA —"; if(eta!==null&&eta>=0){ var sec=Math.round(eta); et="ETA "+(sec>=60? String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0") : sec+"s"); } setTxt("qeta", et);
+  var dist=num(Q+"remainingDistanceM"), dt=""; if(dist!==null&&dist>=0){ dt = dist>=1e9?(dist/1e9).toFixed(1)+" Gm": dist>=1e6?(dist/1e6).toFixed(1)+" Mm": dist>=1e3?Math.round(dist/1e3)+" km":Math.round(dist)+" m"; dt="DIST "+dt; } setTxt("qdist", dt);
+  $("qbar").style.width=(cal!==null?Math.round(Math.max(0,Math.min(1,cal))*100):0)+"%";
+  var locs=[]; for(var li=0;li<6;li++){ var ln=g("actor.state.location.hierarchy."+li+".displayName"); if(!ln) break; locs.push(ln); }
+  setTxt("loc", locs.join(" › ")||"—"); setTxt("fpsLoc", locs.join(" › ")||"—");
+  $("armz").style.display = g("actor.state.location.armisticeZone")===true ? "" : "none";
+  var t=num("actor.environment.externalTemperature"), rad=num("actor.environment.ambientRadiationRate"), br=g("actor.environment.breathableAtmosphere"), grav=num("actor.vitals.gravity");
+  var eh='<div class="ec"><div class="l">EXT TEMP</div><div class="v">'+(t===null?"—":t.toFixed(1)+" °C")+'</div></div>'+
+    '<div class="ec"><div class="l">RADIATION</div><div class="v">'+(rad===null?"—":rad.toFixed(1)+" RAD/S")+'</div></div>'+
+    '<div class="ec"><div class="l">ATMO</div><div class="v '+(br===true?"ok":br===false?"bad":"")+'">'+(br===true?"BREATHABLE":br===false?"VACUUM":"—")+'</div></div>'+
+    '<div class="ec"><div class="l">GRAVITY</div><div class="v">'+(grav===null?"—":grav.toFixed(2)+" G")+'</div></div>';
+  if($("env").innerHTML!==eh) $("env").innerHTML=eh;
+  // wall
+  var wtx="SPEED WALL "+(wf!==null?Math.round(wf*100)+"%":"—"); if(wall.max) wtx+="  ·  MAX "+Math.round(wall.max)+" m/s"; setTxt("wallTxt", wtx);
+  if(document.activeElement!==$("thr")){ $("thr").value=Math.round(wt*100); } setTxt("thrV", Math.round(wt*100)+"%");
+  // right bank LEDs
+  var gear=en(V+"flight.state.gear"), lights=g(V+"lightsEnabled");
+  var ub=[avail(V+"flight.settings.flightLightAmplification"), gear.indexOf("DEPLOYED")>=0 && gear.indexOf("RETRACT")<0 ? true : null, null, lights===true?true:null, null, null];
+  ub.forEach(function(v,i){ $("ub"+i).classList.toggle("lit", v===true); });
+  var F=V+"flight.settings.";
+  var tb=[avail(V+"flight.state.vtol")===true || avail(F+"vtol")===true, avail(F+"ifcsCoupled"), avail(F+"ifcsGSafe"), avail(F+"ifcsEsp"), avail(F+"ifcsSpeedLimiter"), avail(F+"ifcsCruiseMode"), null, null];
+  tb.forEach(function(v,i){ $("tb"+i).classList.toggle("lit", v===true); });
+  var dec=null, noi=null; for(var ci=0;ci<4;ci++){ var ct=en("weapons.countermeasures."+ci+".type"), ca=num("weapons.countermeasures."+ci+".amount"); if(ct.indexOf("DECOY")>=0) dec=ca; if(ct.indexOf("NOISE")>=0) noi=ca; }
+  setTxt("cmCnt","DECOY "+(dec===null?"—":dec)+" · NOISE "+(noi===null?"—":noi));
+  var misl=en(V+"annunciators.misl"), mislOn=misl.indexOf("MAJOR")>=0||misl.indexOf("MINOR")>=0||misl.indexOf("FLASHING")>=0, sk=String((APEX&&APEX.missile_seeker)||"").toUpperCase();
+  $("cmD").classList.toggle("warn", mislOn && (sk==="IR" || (sk!=="EM" && sk!=="CS")));
+  $("cmN").classList.toggle("warn", mislOn && (sk==="EM" || sk==="CS" || sk!=="IR"));
+  // mining
+  var mp=APEX.mining_power||{}; if(mp.pct!==undefined){ setTxt("mpV", mp.pct+"%"); setTxt("mpV2", mp.pct+"%"); }
+  renderOre();
+  // fps
+  var fb = br===true ? "BREATHABLE ATMOSPHERE" : br===false ? "VACUUM — HELMET REQUIRED" : "ENVIRONMENT —";
+  setTxt("fpsBanner", fb); $("fpsBanner").style.color = br===false ? "#ffb62e" : "#7dffbe";
+  var vit=[["HEALTH", frac("actor.vitals.health")===null?"—":Math.round(frac("actor.vitals.health")*100)+"%"],["OXYGEN", frac("actor.vitals.oxygen")===null?"—":Math.round(frac("actor.vitals.oxygen")*100)+"%"],
+           ["HEART RATE", num("actor.vitals.heartRate")===null?"—":Math.round(num("actor.vitals.heartRate"))],["PRESSURE", num("actor.vitals.pressure")===null?"—":num("actor.vitals.pressure").toFixed(2)]];
+  var tiles=[["EXTERNAL TEMP", t===null?"—":t.toFixed(1)+" °C"],["AMBIENT RADIATION", rad===null?"—":rad.toFixed(1)+" RAD/S"],["GRAVITY", grav===null?"—":grav.toFixed(2)+" G"], vit[3]];
+  var th=""; tiles.forEach(function(a){ th+='<div class="tile"><div class="l">'+a[0]+'</div><div class="v">'+a[1]+'</div></div>'; }); if($("fpsTiles").innerHTML!==th) $("fpsTiles").innerHTML=th;
+  // flight ready overlay
+  var pp=powerState("powerplants"), live=STATUS && STATUS.level==="live";
+  var show = (view==="ALL"||view==="CENTER") && (pp===false || !live || pp===null);
+  var fr=$("fr");
+  if(show){ var c=$("center").getBoundingClientRect(), a=$("app").getBoundingClientRect(); var wpx=Math.min(440, c.width*0.8);
+    fr.style.display="flex"; fr.style.width=wpx+"px"; fr.style.height="150px"; fr.style.left=(c.left-a.left+(c.width-wpx)/2)+"px"; fr.style.top=(c.top-a.top+c.height*0.42)+"px"; }
+  else fr.style.display="none";
+  layoutRight();
+  drawAll();
+}
+function renderOre(){
+  var els=[$("ore")]; if(!ORE){ $("ore").innerHTML='<div style="color:#6d8aa5">ping a rock in mining mode</div>'; return; }
+  if(ORE.state!=="scan"&&ORE.state!=="held"){ $("ore").innerHTML='<div style="color:#6d8aa5">'+(ORE.text||ORE.why||ORE.state)+'</div>'; return; }
+  var s=ORE.scan||{}, c=ORE.crack||{}, v=ORE.value||{}, h='<div class="big">'+(s.rock||"ROCK")+'</div>';
+  h+='<div class="kv"><span>MASS</span><span>'+(s.mass||"—")+'</span></div><div class="kv"><span>RESISTANCE</span><span>'+(s.res===null||s.res===undefined?"—":s.res+"%")+'</span></div>';
+  h+='<div class="kv"><span>INSTABILITY</span><span>'+(s.inst||"—")+'</span></div><div class="kv"><span>COMPOSITION</span><span>'+(s.comp_scu||"—")+' SCU</span></div>';
+  (s.ores||[]).forEach(function(o){ h+='<div class="kv"><span>'+(o.name||"?")+'</span><span>'+o.pct+'%</span></div>'; });
+  if(c.verdict) h+='<div class="verdict" style="color:'+(/^CAN|EASY|OK/.test(c.verdict)?"#7dffbe":/NEED/.test(c.verdict)?"#ffcc33":"#ff6b6b")+'">'+String(c.verdict).replace(/_/g," ")+'</div>';
+  if(v.total) h+='<div class="kv"><span>EST. VALUE</span><span>'+Number(v.total).toLocaleString()+' aUEC</span></div>';
+  $("ore").innerHTML=h;
+}
+// normalize hello keybinds
+var _render=render; render=function(){ if(KEYS && !KEYS.__norm){ var kn=keyNames(KEYS); kn.__norm=true; KEYS=kn; } _render(); };
+setInterval(function(){ if(dirty) render(); },100);
+setInterval(function(){ drawCompass(); },500);
+window.addEventListener("resize", function(){ dirty=true; });
+setView(view); connect();
+})();
+</script>
+<div id="emoteModal"><div id="emoteBox"><div class="eh"><span>EMOTES</span><button id="emoteClose">CLOSE</button></div><div id="emoteGroups"></div></div></div>
+</body>
+</html>

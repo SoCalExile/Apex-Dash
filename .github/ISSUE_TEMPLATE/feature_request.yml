@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest an idea or improvement for the Apex Dynamics Flight Dash.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping improve the Apex Dynamics Flight Dash!
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which mode / screen is it for?
+      options:
+        - Flight
+        - Mining
+        - FPS
+        - Betty / Audio
+        - Telemetry / Bridge
+        - Launcher / Setup
+        - Web / Tablet UI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+      description: Describe the feature or change.
+    validations:
+      required: true
+  - type: textarea
+    id: usage
+    attributes:
+      label: How would you use it?
+      description: Tell us when it would help and how you'd use it while playing.
+    validations:
+      required: false

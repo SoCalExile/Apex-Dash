@@ -1,0 +1,15 @@
+# Optional: ore-scan reader (start.bat --ore-ocr). Install once:
+#   .venv\Scripts\python.exe -m pip install -r requirements-ore.txt
+mss>=9
+pillow>=10
+numpy>=1.26
+# Windows built-in OCR (Windows.Media.Ocr) through PyWinRT
+winrt-runtime>=2.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=2.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=2.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
+winrt-Windows.Globalization>=2.0; sys_platform == "win32"
+# Optional fallback engine: pytesseract + tesseract.exe (https://github.com/UB-Mannheim/tesseract/wiki)
+pytesseract>=0.3.10

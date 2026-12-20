@@ -1,0 +1,1797 @@
+#!/usr/bin/env python3
+"""Apex Dynamics Flight Dash (sc-dash) bridge: Star Citizen game telemetry -> tablet dashboard.
+
+Connects to the game's local gRPC GameTelemetryService (127.0.0.1:2942),
+flattens every message it streams into dotted keys (so unknown or changed
+schema versions still show up), and serves a websocket + the touch
+dashboard on http://0.0.0.0:8765 for any device on your home network.
+
+Schema sources, tried in this order:
+  1. --proto FILE         a .proto made by sc_make_proto (compiled at runtime)
+  2. newest *.proto in ./schema/
+  3. the running StarCitizen.exe (built-in copy of sc_make_proto's reader;
+     Windows only, the game must be at least at the main menu)
+  4. gRPC server reflection on the game port (if the game offers it)
+  5. no schema: raw protobuf wire decoding (field numbers only)
+
+Run with --demo to preview the dashboard with fake data, no game needed.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import math
+import os
+import random
+import socket
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+HERE = Path(__file__).resolve().parent
+WEB_DIR = HERE / "web"
+SCHEMA_DIR = HERE / "schema"
+SERVICE_NAME = "GameTelemetryService"
+GUESSED_PACKAGE = "sc.game.telemetry.v1"  # verified on 5.0 PTU
+DEFAULT_PTU_DIR = r"C:\Program Files\Roberts Space Industries\StarCitizen\PTU"
+ATTRIBUTES_REL = Path("user") / "client" / "0" / "Profiles" / "default" / "attributes.xml"
+
+HOLDABLE_ACTIONS = frozenset({
+    "v_scanning_trigger_scan",
+    "v_invoke_ping",
+    "v_ifcs_speed_limiter_up",
+    "v_ifcs_speed_limiter_down",
+    "foip_viewownplayer",
+})
+
+# Existing Dash binds that map cleanly onto 5.0 native gRPC TriggerGameAction.
+# Engineering power pips, countermeasures, and mining laser throttle stay on keysender.py.
+BIND_TO_GRPC_ACTION = {
+    "power_all": "v_power_toggle",
+    "power_all_on": "v_power_set_on",
+    "power_all_off": "v_power_set_off",
+    "power_weapons": "v_power_toggle_weapons",
+    "power_weapons_on": "v_power_set_weapons_on",
+    "power_weapons_off": "v_power_set_weapons_off",
+    "power_shields": "v_power_toggle_shields",
+    "power_shields_on": "v_power_set_shields_on",
+    "power_shields_off": "v_power_set_shields_off",
+    "power_engines": "v_power_toggle_thrusters",
+    "power_engines_on": "v_power_set_thrusters_on",
+    "power_engines_off": "v_power_set_thrusters_off",
+    "landing_gear": "v_toggle_landing_system",
+    "doors_toggle": "v_toggle_all_doors",
+    "headlights": "v_lights",
+    "flight_ready": "v_flightready",
+    "mining_mode": "v_set_mining_mode",
+    "scan_mode": "v_set_scan_mode",
+}
+
+log = logging.getLogger("sc-dash")
+
+
+def read_passphrase_xml(path: Path) -> str | None:
+    """Read GameTelemetryPassphrase from Star Citizen's attributes.xml in memory. Never logs the value."""
+    try:
+        if not path.is_file():
+            return None
+        root = ET.parse(path).getroot()
+        for el in root.iter("Attr"):
+            if el.get("name") == "GameTelemetryPassphrase":
+                val = (el.get("value") or "").strip()
+                if val:
+                    return val
+    except Exception as e:
+        log.debug("could not read passphrase xml %s: %s", path.name, e)
+    return None
+
+
+def _running_sc_channel_dir() -> Path | None:
+    """Return the StarCitizen/<CHANNEL> folder for the currently running StarCitizen.exe on Windows."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import subprocess
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command",
+             "(Get-CimInstance Win32_Process -Filter \"Name='StarCitizen.exe'\" | Select-Object -First 1).ExecutablePath"],
+            text=True, timeout=2.5, creationflags=0x08000000,
+        ).strip()
+        if out:
+            p = Path(out)
+            # ...\StarCitizen\LIVE\Bin64\StarCitizen.exe -> ...\StarCitizen\LIVE
+            if p.parent.name.lower() == "bin64":
+                return p.parent.parent
+            return p.parent
+    except Exception:
+        pass
+    return None
+
+
+def _all_passphrase_candidates(args) -> list[tuple[str, str]]:
+    """Return ordered, deduplicated (passphrase, source_label) pairs across running SC channel, LIVE, PTU, EPTU."""
+    out: list[tuple[str, str]] = []
+    seen_pw: set[str] = set()
+
+    def add(pw: str | None, label: str):
+        if pw and pw not in seen_pw:
+            seen_pw.add(pw)
+            out.append((pw, label))
+
+    add((getattr(args, "passphrase", None) or "").strip(), "cli")
+    add((os.environ.get("SC_TELEMETRY_PASSPHRASE") or "").strip(), "env")
+    pfile = getattr(args, "passphrase_file", None)
+    if pfile:
+        add(read_passphrase_xml(Path(pfile)), "file")
+    if out:
+        return out
+
+    dirs: list[tuple[Path, str]] = []
+    seen_dirs: set[str] = set()
+
+    def add_dir(d: Path | None, tag: str | None = None):
+        if not d:
+            return
+        k = str(d).lower()
+        if k not in seen_dirs:
+            seen_dirs.add(k)
+            dirs.append((d, tag or d.name.upper()))
+
+    # 1. Currently running StarCitizen.exe channel takes top priority
+    add_dir(_running_sc_channel_dir())
+    # 2. LIVE first, then configured --ptu-dir, then PTU / EPTU / HOTFIX / TECH-PREVIEW
+    cfg_dir = Path(getattr(args, "ptu_dir", None) or DEFAULT_PTU_DIR)
+    base = cfg_dir.parent
+    add_dir(base / "LIVE", "LIVE")
+    add_dir(cfg_dir)
+    for ch in ("PTU", "EPTU", "HOTFIX", "TECH-PREVIEW"):
+        add_dir(base / ch, ch)
+
+    for d, tag in dirs:
+        add(read_passphrase_xml(d / ATTRIBUTES_REL), f"attributes.xml ({tag})")
+    return out
+
+
+def load_passphrase(args, attempt: int = 0) -> tuple[str | None, str]:
+    """Return (passphrase, source_label). The source_label never contains the passphrase value."""
+    cands = _all_passphrase_candidates(args)
+    if not cands:
+        pfile = getattr(args, "passphrase_file", None)
+        return (None, "file (missing)") if pfile else (None, "none")
+    return cands[attempt % len(cands)]
+
+
+# --------------------------------------------------------------------------
+# Generic protobuf -> python -> flat dotted keys
+# --------------------------------------------------------------------------
+def _is_repeated(f) -> bool:
+    rep = getattr(f, "is_repeated", None)
+    if rep is not None:
+        return bool(rep)
+    return f.label == 3  # LABEL_REPEATED
+
+
+def _has_presence(f) -> bool:
+    hp = getattr(f, "has_presence", None)
+    if hp is not None:
+        return bool(hp)
+    return f.type == f.TYPE_MESSAGE or f.containing_oneof is not None
+
+
+def _conv(f, v):
+    if f.type == f.TYPE_MESSAGE:
+        return msg_to_py(v)
+    if f.type == f.TYPE_ENUM:
+        ev = f.enum_type.values_by_number.get(v)
+        return ev.name if ev else v
+    if f.type == f.TYPE_BYTES:
+        return v.hex()[:64]
+    if isinstance(v, float):
+        return round(v, 4) if math.isfinite(v) else None
+    return v
+
+
+def msg_to_py(msg) -> dict:
+    """Message -> dict. Scalars are always present (0/false included) inside
+    a present message; unset sub-messages / oneof members are skipped."""
+    out = {}
+    for f in msg.DESCRIPTOR.fields:
+        val = getattr(msg, f.name)
+        if _is_repeated(f):
+            mt = f.message_type
+            if mt is not None and mt.GetOptions().map_entry:
+                vf = mt.fields_by_name["value"]
+                out[f.name] = {str(k): _conv(vf, v) for k, v in val.items()}
+            else:
+                out[f.name] = [_conv(f, v) for v in val]
+        else:
+            if _has_presence(f) and not msg.HasField(f.name):
+                continue
+            out[f.name] = _conv(f, val)
+    return out
+
+
+def flatten(obj, prefix: str = "", out: dict | None = None) -> dict:
+    if out is None:
+        out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            flatten(v, f"{prefix}.{k}" if prefix else str(k), out)
+    elif isinstance(obj, (list, tuple)):
+        for i, v in enumerate(obj):
+            flatten(v, f"{prefix}.{i}" if prefix else str(i), out)
+    else:
+        if isinstance(obj, float):
+            obj = round(obj, 4) if math.isfinite(obj) else None
+        out[prefix or "value"] = obj
+    return out
+
+
+# --------------------------------------------------------------------------
+# Schemaless fallback: decode protobuf wire format by field number
+# --------------------------------------------------------------------------
+def _rd_varint(b: bytes, i: int):
+    v = s = 0
+    while True:
+        c = b[i]
+        i += 1
+        v |= (c & 0x7F) << s
+        s += 7
+        if c < 0x80:
+            return v, i
+
+
+def wire_decode(b: bytes, depth: int = 0):
+    """Best-effort decode; raises on garbage so callers can fall back."""
+    import struct
+    out: dict = {}
+    i, n = 0, len(b)
+    while i < n:
+        tag, i = _rd_varint(b, i)
+        fno, wt = tag >> 3, tag & 7
+        if fno == 0:
+            raise ValueError("field 0")
+        if wt == 0:
+            v, i = _rd_varint(b, i)
+        elif wt == 1:
+            v = round(struct.unpack_from("<d", b, i)[0], 4)
+            i += 8
+        elif wt == 5:
+            v = round(struct.unpack_from("<f", b, i)[0], 4)
+            i += 4
+        elif wt == 2:
+            ln, i = _rd_varint(b, i)
+            chunk = b[i:i + ln]
+            if len(chunk) != ln:
+                raise ValueError("truncated")
+            i += ln
+            v = None
+            if depth < 8 and ln:
+                try:
+                    v = wire_decode(chunk, depth + 1)
+                except Exception:
+                    v = None
+            if v is None:
+                try:
+                    v = chunk.decode("utf-8")
+                    if not v.isprintable():
+                        raise ValueError
+                except Exception:
+                    v = chunk.hex()[:64]
+        else:
+            raise ValueError(f"wire type {wt}")
+        key = f"f{fno}"
+        if key in out:  # repeated
+            if not isinstance(out[key], list) or not getattr(out[key], "_rep", False):
+                lst = _RepList([out[key]])
+                out[key] = lst
+            out[key].append(v)
+        else:
+            out[key] = v
+    return out
+
+
+class _RepList(list):
+    _rep = True
+
+
+# --------------------------------------------------------------------------
+# Schema loading
+# --------------------------------------------------------------------------
+class Schema:
+    """Descriptor pool + the telemetry service's methods."""
+
+    def __init__(self, pool, service_full_name: str, source: str, version: str | None = None):
+        from google.protobuf import message_factory
+
+        self.pool = pool
+        self.source = source
+        self.version = version
+        svc = pool.FindServiceByName(service_full_name)
+        self.service = svc.full_name
+        self.methods = {}
+        for m in svc.methods:
+            self.methods[m.name] = dict(
+                path=f"/{svc.full_name}/{m.name}",
+                req=message_factory.GetMessageClass(m.input_type),
+                resp=message_factory.GetMessageClass(m.output_type),
+                server_streaming=bool(getattr(m, "server_streaming", False)),
+                client_streaming=bool(getattr(m, "client_streaming", False)),
+            )
+
+    def describe(self) -> str:
+        names = ", ".join(sorted(self.methods)) or "none"
+        v = f" v{self.version}" if self.version else ""
+        return f"{self.service}{v} from {self.source} (rpcs: {names})"
+
+
+def _register_well_known():
+    # Make google/protobuf/*.proto available for dependency resolution.
+    from google.protobuf import (any_pb2, duration_pb2, empty_pb2,  # noqa: F401
+                                 struct_pb2, timestamp_pb2, wrappers_pb2)
+
+
+def pool_from_fdps(fdps) -> "object":
+    from google.protobuf import descriptor_pb2, descriptor_pool
+
+    _register_well_known()
+    pool = descriptor_pool.DescriptorPool()
+    pending = {f.name: f for f in fdps}
+    added: set[str] = set()
+
+    def add_dep(name):
+        if name in added or name in pending:
+            return
+        fd = descriptor_pool.Default().FindFileByName(name)
+        p = descriptor_pb2.FileDescriptorProto()
+        fd.CopyToProto(p)
+        for d in p.dependency:
+            add_dep(d)
+        pool.Add(p)
+        added.add(name)
+
+    for f in list(pending.values()):
+        for d in f.dependency:
+            if d not in pending:
+                try:
+                    add_dep(d)
+                except KeyError:
+                    log.warning("schema dependency %s not available", d)
+    progress = True
+    while pending and progress:
+        progress = False
+        for name, f in list(pending.items()):
+            if all(d in added for d in f.dependency):
+                pool.Add(f)
+                added.add(name)
+                del pending[name]
+                progress = True
+    if pending:
+        # Same-package files merged by sc_make_proto may still reference
+        # each other; add whatever is left and let the pool complain.
+        for f in pending.values():
+            pool.Add(f)
+    return pool
+
+
+def _find_service(fdps) -> str | None:
+    best = None
+    for f in fdps:
+        for s in f.service:
+            full = f"{f.package}.{s.name}" if f.package else s.name
+            if s.name == SERVICE_NAME:
+                return full
+            if "telemetry" in s.name.lower() and best is None:
+                best = full
+    return best
+
+
+def schema_from_proto(path: Path) -> Schema:
+    from google.protobuf import descriptor_pb2
+    from grpc_tools import protoc
+    try:
+        import importlib.resources as ir
+        inc = str(ir.files("grpc_tools") / "_proto")
+    except Exception:  # pragma: no cover
+        import grpc_tools
+        inc = str(Path(grpc_tools.__file__).parent / "_proto")
+    path = path.resolve()
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "schema.pb"
+        rc = protoc.main([
+            "protoc", f"-I{path.parent}", f"-I{inc}", "--include_imports",
+            f"--descriptor_set_out={out}", str(path),
+        ])
+        if rc != 0 or not out.exists():
+            raise RuntimeError(f"protoc failed to compile {path} (exit {rc})")
+        fds = descriptor_pb2.FileDescriptorSet.FromString(out.read_bytes())
+    fdps = list(fds.file)
+    svc = _find_service(fdps)
+    if not svc:
+        raise RuntimeError(f"no telemetry service found in {path.name}")
+    version = None
+    head = path.read_text(encoding="utf-8", errors="replace")[:4000]
+    for line in head.splitlines():
+        if "file version" in line:
+            version = line.split("file version", 1)[1].strip().split(" ")[0]
+            break
+    return Schema(pool_from_fdps(fdps), svc, f"proto file {path.name}", version)
+
+
+def _load_make_proto():
+    """Import the vendored sc_make_proto reader (Windows only)."""
+    sys.path.insert(0, str(HERE / "vendor"))
+    try:
+        import make_proto  # type: ignore
+    finally:
+        sys.path.pop(0)
+    return make_proto
+
+
+def schema_from_exe(exe_path: str | None = None, save: bool = True) -> Schema | None:
+    """Read the telemetry descriptors straight out of StarCitizen.exe."""
+    if exe_path is None and os.name != "nt":
+        return None
+    mp = _load_make_proto()
+    exe = exe_path or mp.find_exe_path()
+    if not exe:
+        return None
+    version, files = mp.read_exe(exe)
+    if not files:
+        raise RuntimeError(f"no telemetry schema inside {exe} (version {version})")
+    fdps = list(files.values())
+    svc = _find_service(fdps)
+    if not svc:
+        raise RuntimeError(f"telemetry schema in {exe} has no service")
+    if save:
+        try:
+            SCHEMA_DIR.mkdir(exist_ok=True)
+            _, text = mp.build(exe)
+            if text:
+                out = SCHEMA_DIR / f"sc_telemetry_{version}.proto"
+                out.write_text(text, encoding="utf-8")
+                log.info("saved schema copy to %s", out)
+        except Exception as e:  # saving is a nicety only
+            log.debug("could not save .proto copy: %s", e)
+    return Schema(pool_from_fdps(fdps), svc, f"StarCitizen.exe ({Path(exe).parent.parent.name})", version)
+
+
+def _channel_with_metadata(ch, metadata):
+    import grpc
+    if not metadata:
+        return ch
+
+    class _MdInterceptor(grpc.StreamStreamClientInterceptor, grpc.UnaryUnaryClientInterceptor):
+        def _inject(self, details):
+            md = list(details.metadata or [])
+            md.extend(metadata)
+            return details._replace(metadata=md) if hasattr(details, "_replace") else details
+
+        def intercept_unary_unary(self, continuation, client_call_details, request):
+            return continuation(self._inject(client_call_details), request)
+
+        def intercept_stream_stream(self, continuation, client_call_details, request_iterator):
+            return continuation(self._inject(client_call_details), request_iterator)
+
+    return grpc.intercept_channel(ch, _MdInterceptor())
+
+
+def schema_from_reflection(target: str, metadata=None) -> Schema | None:
+    import grpc
+    from google.protobuf import descriptor_pool
+    try:
+        from grpc_reflection.v1alpha.proto_reflection_descriptor_database import \
+            ProtoReflectionDescriptorDatabase
+    except ImportError:
+        return None
+    ch = grpc.insecure_channel(target)
+    try:
+        db = ProtoReflectionDescriptorDatabase(_channel_with_metadata(ch, metadata))
+        services = db.get_services()
+        svc = next((s for s in services if s.endswith(SERVICE_NAME)), None) or next(
+            (s for s in services if "telemetry" in s.lower()), None)
+        if not svc:
+            return None
+        pool = descriptor_pool.DescriptorPool(db)
+        return Schema(pool, svc, "gRPC reflection")
+    finally:
+        ch.close()
+
+
+# --------------------------------------------------------------------------
+# Hub: shared state + websocket fan-out
+# --------------------------------------------------------------------------
+class Hub:
+    def __init__(self):
+        self.state: dict = {}
+        self.clients: set[web.WebSocketResponse] = set()
+        self.status = {"level": "starting", "text": "bridge starting", "since": time.time()}
+        self.actions: list[dict] = []
+        self.meta: dict = {}
+        self._dirty: dict = {}
+        self._deleted: set = set()
+        self.frames = 0
+        self.trigger_handler = None  # async fn(action_id, raw) -> (ok, text)
+        self.keys = None  # KeySender or None
+        self.manual_mode = None   # dash FLIGHT/MINING toggle, used when the game sends no operatorMode
+        self.ore = None   # latest ore scan (oreocr.py) or None
+        self.sig = None   # latest radar signature read from the HUD (oreocr.py, signature.enabled)
+        self.sig_burst = None   # oreocr: start reading signatures now (tablet SCAN button)
+        self.mine = None        # minemode.MineMode: the MINE layout switch (mining-mode key)
+        self.game_link = None   # live GameLink instance for native gRPC actions
+        self.shutdown_event = None  # asyncio.Event set by POST /api/shutdown
+
+    # -- state -----------------------------------------------------------
+    def apply_frame(self, obj: dict, prefix: str = ""):
+        """Merge one decoded frame. Each top-level part present in the frame
+        replaces that part of the state (handles partial/oneof frames and
+        lists that shrink)."""
+        self.frames += 1
+        for top, val in obj.items():
+            top = f"{prefix}.{top}" if prefix else str(top)
+            new = flatten(val, top)
+            pre = top + "."
+            for k in [k for k in self.state if k == top or k.startswith(pre)]:
+                if k not in new:
+                    del self.state[k]
+                    self._deleted.add(k)
+                    self._dirty.pop(k, None)
+            for k, v in new.items():
+                if self.state.get(k, object()) != v or k not in self.state:
+                    self.state[k] = v
+                    self._dirty[k] = v
+                    self._deleted.discard(k)
+
+    def apply_flat(self, flat: dict):
+        """Replace the whole state with an already-flattened dict (used by --replay)."""
+        self.frames += 1
+        for k in [k for k in self.state if k not in flat]:
+            del self.state[k]
+            self._deleted.add(k)
+            self._dirty.pop(k, None)
+        for k, v in flat.items():
+            if k not in self.state or self.state[k] != v:
+                self.state[k] = v
+                self._dirty[k] = v
+                self._deleted.discard(k)
+
+    def clear_state(self):
+        self._deleted.update(self.state.keys())
+        self.state.clear()
+        self._dirty.clear()
+
+    def set_status(self, level: str, text: str, **extra):
+        if self.status.get("text") != text or self.status.get("level") != level:
+            log.info("[%s] %s", level, text)
+            self.status = {"level": level, "text": text, "since": time.time(), **extra}
+            self.broadcast({"type": "status", "status": self.status})
+
+    def set_actions(self, actions: list[dict]):
+        if actions != self.actions:
+            self.actions = actions
+            self.broadcast({"type": "actions", "actions": actions})
+
+    # -- fan-out ---------------------------------------------------------
+    def broadcast(self, msg: dict):
+        if not self.clients:
+            return
+        data = json.dumps(msg, separators=(",", ":"), default=str)
+        for ws in list(self.clients):
+            asyncio.ensure_future(self._send(ws, data))
+
+    async def _send(self, ws, data):
+        try:
+            await ws.send_str(data)
+        except Exception:
+            self.clients.discard(ws)
+
+    async def flush_loop(self, hz: float):
+        while True:
+            await asyncio.sleep(1.0 / hz)
+            if self._dirty or self._deleted:
+                msg = {"type": "delta", "set": self._dirty, "del": sorted(self._deleted)}
+                self._dirty, self._deleted = {}, set()
+                self.broadcast(msg)
+
+    def hello(self) -> dict:
+        return {"type": "hello", "state": self.state, "status": self.status,
+                "actions": self.actions, "meta": self.meta,
+                "keybinds": self.keys.describe() if self.keys else {}, "ore": self.ore, "sig": self.sig,
+                "minemode": self.mine.snapshot() if self.mine else None, "apex": getattr(self, "apex", None),
+                "emotes": emote_groups()}
+
+
+# --------------------------------------------------------------------------
+# Real game connection
+# --------------------------------------------------------------------------
+async def port_open(host: str, port: int, timeout: float = 1.0) -> bool:
+    try:
+        r, w = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
+        w.close()
+        try:
+            await w.wait_closed()
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def build_stream_request(schema: Schema, args) -> object:
+    from google.protobuf import json_format
+    m = schema.methods["TelemetryStream"]
+    req = m["req"]()
+    if args.request_json:
+        json_format.ParseDict(json.loads(args.request_json), req)
+        return req
+    if args.no_auto_request:
+        return req
+    # Heuristics for an unknown request shape: subscribe to everything and
+    # ask for a sensible update rate. Logged so it can be checked/overridden.
+    for f in req.DESCRIPTOR.fields:
+        name = f.name.lower()
+        try:
+            if _is_repeated(f) and f.type == f.TYPE_ENUM:
+                vals = [v.number for v in f.enum_type.values if v.number != 0]
+                getattr(req, f.name).extend(vals)
+            elif f.type in (f.TYPE_FLOAT, f.TYPE_DOUBLE, f.TYPE_UINT32, f.TYPE_INT32,
+                            f.TYPE_UINT64, f.TYPE_INT64) and not _is_repeated(f):
+                if any(t in name for t in ("hz", "rate", "frequency", "fps")):
+                    setattr(req, f.name, type(getattr(req, f.name))(args.rate))
+                elif "interval" in name or "period" in name:
+                    ms = 1000.0 / args.rate
+                    setattr(req, f.name, type(getattr(req, f.name))(ms if "ms" in name else ms / 1000.0))
+            elif f.type == f.TYPE_BOOL and not _is_repeated(f):
+                if any(t in name for t in ("all", "full", "include", "snapshot")):
+                    setattr(req, f.name, True)
+        except Exception as e:
+            log.debug("auto request field %s skipped: %s", f.name, e)
+    return req
+
+
+def _label_for(action: dict, idx: int) -> str:
+    for k in ("display_name", "label", "name", "title", "action_name", "id", "action_id", "key", "action"):
+        v = action.get(k)
+        if isinstance(v, str) and v:
+            return v
+    for v in action.values():
+        if isinstance(v, str) and v:
+            return v
+    return f"action {idx}"
+
+
+class GameLink:
+    def __init__(self, hub: Hub, args):
+        self.hub = hub
+        self.args = args
+        self.schema: Schema | None = None
+        self.schema_key = None
+        self.channel = None
+        self.action_msgs: list = []
+        self.action_by_name: dict[str, dict] = {}
+        self.target = f"{args.game_host}:{args.game_port}"
+        self._passphrase: str | None = None
+        self._passphrase_src: str = "none"
+        self._passphrase_attempt: int = 0
+        self._refresh_passphrase()
+        hub.trigger_handler = self.trigger
+        hub.game_link = self
+
+    def _refresh_passphrase(self, advance: bool = False):
+        if advance:
+            self._passphrase_attempt += 1
+        self._passphrase, self._passphrase_src = load_passphrase(self.args, attempt=self._passphrase_attempt)
+        self.hub.meta = {
+            **self.hub.meta,
+            "passphrase": f"loaded ({self._passphrase_src})" if self._passphrase else f"not set ({self._passphrase_src})",
+        }
+
+    def _metadata(self):
+        if self._passphrase:
+            return [("authorization", f"Bearer {self._passphrase}")]
+        return None
+
+    def has_action(self, action_name: str) -> bool:
+        return bool(action_name and action_name in self.action_by_name and self.channel is not None)
+
+    # -- schema ------------------------------------------------------------
+    def _load_schema_sync(self) -> Schema | None:
+        a = self.args
+        if a.proto:
+            p = Path(a.proto)
+            key = ("proto", str(p), p.stat().st_mtime)
+            if key != self.schema_key:
+                self.schema, self.schema_key = schema_from_proto(p), key
+            return self.schema
+        # Prefer bundled/saved schema/*.proto before any exe fallback (never touches StarCitizen.exe by default).
+        protos = sorted(SCHEMA_DIR.glob("*.proto"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if protos:
+            p = protos[0]
+            key = ("proto", str(p), p.stat().st_mtime)
+            if key != self.schema_key:
+                self.schema, self.schema_key = schema_from_proto(p), key
+            return self.schema
+        if not a.no_exe:
+            try:
+                exe = a.exe
+                if exe is None and os.name == "nt":
+                    exe = _load_make_proto().find_exe_path()
+                if exe:
+                    key = ("exe", exe, os.stat(exe).st_mtime)
+                    if key != self.schema_key:
+                        self.schema, self.schema_key = schema_from_exe(exe), key
+                    return self.schema
+            except Exception as e:
+                log.warning("reading schema from StarCitizen.exe failed: %s", e)
+        if not a.no_reflection:
+            try:
+                s = schema_from_reflection(self.target, metadata=self._metadata())
+                if s:
+                    self.schema, self.schema_key = s, ("reflection",)
+                    return s
+            except Exception as e:
+                log.debug("reflection unavailable: %s", e)
+        return None
+
+    async def ensure_schema(self) -> Schema | None:
+        try:
+            s = await asyncio.to_thread(self._load_schema_sync)
+        except Exception as e:
+            log.warning("schema load failed: %s", e)
+            self.hub.set_status("warn", f"schema load failed: {e}")
+            s = None
+        self.hub.meta = {**self.hub.meta, "schema": s.describe() if s else "none (raw field numbers)"}
+        return s
+
+    # -- main loop ---------------------------------------------------------
+    async def run(self):
+        import grpc
+        a = self.args
+        while True:
+            if not await port_open(a.game_host, a.game_port):
+                self.hub.set_status(
+                    "searching",
+                    f"game telemetry not found on {self.target} - retrying every {a.retry:g}s",
+                    hint="Start Star Citizen (5.0+ / PTU). If the game is running, enable telemetry "
+                         "in the console: server.game.telemetry.enabled 1")
+                self.hub.set_actions([])
+                await asyncio.sleep(a.retry)
+                continue
+            schema = await self.ensure_schema()
+            self.channel = grpc.aio.insecure_channel(self.target)
+            tasks = []
+            try:
+                if schema and "TelemetryStream" in schema.methods:
+                    tasks.append(asyncio.create_task(self.actions_loop(schema)))
+                    await self.stream_schema(schema)
+                else:
+                    await self.stream_raw()
+                self.hub.set_status("warn", "telemetry stream ended - reconnecting")
+            except grpc.aio.AioRpcError as e:
+                code = e.code().name
+                if code == "UNAVAILABLE":
+                    txt = f"game telemetry not found on {self.target} ({e.details()}) - retrying"
+                    lvl = "searching"
+                elif code == "UNAUTHENTICATED":
+                    self._refresh_passphrase(advance=True)
+                    txt = "passphrase rejected — check Settings > FOIP > Game Telemetry"
+                    lvl = "error"
+                elif code == "UNIMPLEMENTED":
+                    txt = (f"port {a.game_port} is open but has no telemetry service "
+                           f"({e.details()}). Older game build or wrong schema?")
+                    lvl = "error"
+                else:
+                    txt = f"telemetry error {code}: {e.details()} - retrying"
+                    lvl = "error"
+                self.hub.set_status(lvl, txt)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.exception("telemetry loop error")
+                self.hub.set_status("error", f"bridge error: {e} - retrying")
+            finally:
+                for t in tasks:
+                    t.cancel()
+                try:
+                    await self.channel.close()
+                except Exception:
+                    pass
+                self.channel = None
+                self.action_msgs = []
+                self.action_by_name = {}
+            await asyncio.sleep(a.retry)
+
+    async def stream_schema(self, schema: Schema):
+        m = schema.methods["TelemetryStream"]
+        req = build_stream_request(schema, self.args)
+        from google.protobuf import json_format
+        req_txt = json.dumps(json_format.MessageToDict(req, preserving_proto_field_name=True))
+        log.info("TelemetryStream request: %s", req_txt)
+        self.hub.meta = {**self.hub.meta, "request": req_txt, "mode": "schema"}
+        self.hub.set_status("connecting", f"connected to {self.target}, waiting for first frame "
+                                          f"(schema: {schema.describe()})")
+        md = self._metadata()
+        if m["server_streaming"]:
+            call = self.channel.unary_stream(m["path"], request_serializer=m["req"].SerializeToString,
+                                             response_deserializer=m["resp"].FromString)(req, metadata=md)
+            first = True
+            async for frame in call:
+                if first:
+                    self.hub.clear_state()
+                    self.hub.set_status("live", f"live - {schema.describe()}")
+                    first = False
+                self.hub.apply_frame(msg_to_py(frame))
+        else:  # unary fallback: poll
+            fn = self.channel.unary_unary(m["path"], request_serializer=m["req"].SerializeToString,
+                                          response_deserializer=m["resp"].FromString)
+            while True:
+                frame = await fn(req, timeout=3, metadata=md)
+                self.hub.set_status("live", f"live (polling) - {schema.describe()}")
+                self.hub.apply_frame(msg_to_py(frame))
+                await asyncio.sleep(1.0 / self.args.rate)
+
+    async def stream_raw(self):
+        path = self.args.raw_path or f"/{GUESSED_PACKAGE}.{SERVICE_NAME}/TelemetryStream"
+        self.hub.meta = {**self.hub.meta, "mode": "raw", "request": "(empty)"}
+        self.hub.set_status("connecting", f"no schema - trying raw stream {path}",
+                            hint="Put a .proto in the schema folder for named fields")
+        ident = lambda b: b  # noqa: E731
+        call = self.channel.unary_stream(path, request_serializer=ident, response_deserializer=ident)(
+            b"", metadata=self._metadata())
+        first = True
+        async for raw in call:
+            if first:
+                self.hub.clear_state()
+                self.hub.set_status("live", "live (RAW: field numbers only, no schema loaded)")
+                first = False
+            try:
+                obj = wire_decode(raw)
+            except Exception:
+                obj = {"undecoded": raw.hex()[:256]}
+            self.hub.apply_frame(obj, prefix="raw")
+
+    # -- actions -----------------------------------------------------------
+    async def actions_loop(self, schema: Schema):
+        m = schema.methods.get("ListTriggerableActions")
+        if not m:
+            self.hub.meta = {**self.hub.meta, "actions": "not offered by this game build"}
+            return
+        fn = self.channel.unary_unary(m["path"], request_serializer=m["req"].SerializeToString,
+                                      response_deserializer=m["resp"].FromString)
+        while True:
+            try:
+                resp = await fn(m["req"](), timeout=3, metadata=self._metadata())
+                msgs = []
+                for f in resp.DESCRIPTOR.fields:
+                    if _is_repeated(f) and f.type == f.TYPE_MESSAGE:
+                        msgs.extend(getattr(resp, f.name))
+                    elif _is_repeated(f) and f.type in (f.TYPE_STRING, f.TYPE_ENUM):
+                        for v in getattr(resp, f.name):
+                            msgs.append((f, v))
+                self.action_msgs = msgs
+                out = []
+                by_name: dict[str, dict] = {}
+                for i, am in enumerate(msgs):
+                    if isinstance(am, tuple):
+                        f, v = am
+                        lbl = f.enum_type.values_by_number[v].name if f.type == f.TYPE_ENUM and v in f.enum_type.values_by_number else str(v)
+                        out.append({"id": i, "label": lbl, "raw": {f.name: lbl}})
+                    else:
+                        d = msg_to_py(am)
+                        out.append({"id": i, "label": _label_for(d, i), "raw": d})
+                        an = d.get("action_name")
+                        if isinstance(an, str) and an:
+                            by_name[an] = d
+                self.action_by_name = by_name
+                self.hub.set_actions(out)
+                self.hub.meta = {**self.hub.meta, "actions": f"{len(out)} actions listed"}
+            except Exception as e:
+                log.debug("ListTriggerableActions failed: %s", e)
+                self.hub.meta = {**self.hub.meta, "actions": f"list failed: {e}"}
+            await asyncio.sleep(self.args.actions_refresh)
+
+    def _build_trigger(self, schema: Schema, action_id, raw):
+        from google.protobuf import json_format
+        m = schema.methods["TriggerGameAction"]
+        req = m["req"]()
+        if raw is not None:
+            json_format.ParseDict(raw, req)
+            return m, req
+        am = self.action_msgs[int(action_id)]
+        if isinstance(am, tuple):  # list of plain strings / enums
+            f, v = am
+            for rf in req.DESCRIPTOR.fields:
+                if rf.type == f.type and not _is_repeated(rf) and (
+                        f.type != f.TYPE_ENUM or rf.enum_type.full_name == f.enum_type.full_name):
+                    setattr(req, rf.name, v)
+                    return m, req
+            raise RuntimeError("cannot map action onto TriggerGameAction request")
+        # 1) request field of the same message type as the listed action
+        for rf in req.DESCRIPTOR.fields:
+            if rf.type == rf.TYPE_MESSAGE and rf.message_type.full_name == am.DESCRIPTOR.full_name:
+                if _is_repeated(rf):
+                    getattr(req, rf.name).add().CopyFrom(am)
+                else:
+                    getattr(req, rf.name).CopyFrom(am)
+                return m, req
+        # 2) copy same-named scalar fields (id, name, ...)
+        copied = 0
+        for rf in req.DESCRIPTOR.fields:
+            af = am.DESCRIPTOR.fields_by_name.get(rf.name)
+            if af and af.type == rf.type and not _is_repeated(rf) and rf.type != rf.TYPE_MESSAGE:
+                setattr(req, rf.name, getattr(am, af.name))
+                copied += 1
+        if copied:
+            return m, req
+        # 3) any id-like string -> first string field of the request
+        idval = next((getattr(am, n) for n in ("id", "action_id", "name", "key", "action")
+                      if n in am.DESCRIPTOR.fields_by_name
+                      and am.DESCRIPTOR.fields_by_name[n].type == am.DESCRIPTOR.fields_by_name[n].TYPE_STRING), None)
+        for rf in req.DESCRIPTOR.fields:
+            if rf.type == rf.TYPE_STRING and not _is_repeated(rf) and idval:
+                setattr(req, rf.name, idval)
+                return m, req
+        raise RuntimeError("cannot map action onto TriggerGameAction request")
+
+    @staticmethod
+    def _format_trigger_resp(d: dict, label: str = "") -> tuple[bool, str]:
+        if not d:
+            return True, f"{label}: OK" if label else "ok"
+        st = d.get("status")
+        if isinstance(st, str):
+            short = st.replace("TRIGGER_GAME_ACTION_STATUS_", "")
+            msg = (d.get("message") or "").strip()
+            ok = short == "OK"
+            txt = f"{label}: {short}" if label else short
+            if msg:
+                txt += f" ({msg})"
+            return ok, txt
+        return True, json.dumps(d)
+
+    async def trigger_action(self, action_name: str, hold_ms: int | None = None) -> tuple[bool, str]:
+        s = self.schema
+        if not s or "TriggerGameAction" not in s.methods or self.channel is None:
+            return False, "TriggerGameAction not available (game not connected or build < 5.0)"
+        try:
+            m = s.methods["TriggerGameAction"]
+            req = m["req"]()
+            if "action_name" in req.DESCRIPTOR.fields_by_name:
+                setattr(req, "action_name", action_name)
+            else:
+                for rf in req.DESCRIPTOR.fields:
+                    if rf.type == rf.TYPE_STRING and not _is_repeated(rf):
+                        setattr(req, rf.name, action_name)
+                        break
+            if hold_ms is not None and int(hold_ms) > 0 and "hold_ms" in req.DESCRIPTOR.fields_by_name:
+                meta = self.action_by_name.get(action_name)
+                if meta is None or meta.get("holdable", False) or action_name in HOLDABLE_ACTIONS:
+                    setattr(req, "hold_ms", int(hold_ms))
+            fn = self.channel.unary_unary(m["path"], request_serializer=m["req"].SerializeToString,
+                                          response_deserializer=m["resp"].FromString)
+            resp = await fn(req, timeout=3, metadata=self._metadata())
+            return self._format_trigger_resp(msg_to_py(resp), action_name)
+        except Exception as e:
+            return False, f"{type(e).__name__}: {getattr(e, 'details', lambda: e)()}"
+
+    async def trigger(self, action_id, raw=None):
+        s = self.schema
+        if not s or "TriggerGameAction" not in s.methods or self.channel is None:
+            return False, "TriggerGameAction not available (game not connected or build < 5.0)"
+        if raw is None and isinstance(action_id, str) and not action_id.isdigit():
+            return await self.trigger_action(action_id)
+        try:
+            m, req = self._build_trigger(s, action_id, raw)
+            fn = self.channel.unary_unary(m["path"], request_serializer=m["req"].SerializeToString,
+                                          response_deserializer=m["resp"].FromString)
+            resp = await fn(req, timeout=3, metadata=self._metadata())
+            label = getattr(req, "action_name", "") if "action_name" in req.DESCRIPTOR.fields_by_name else ""
+            return self._format_trigger_resp(msg_to_py(resp), label)
+        except Exception as e:
+            return False, f"{type(e).__name__}: {getattr(e, 'details', lambda: e)()}"
+
+
+# --------------------------------------------------------------------------
+# Demo mode
+# --------------------------------------------------------------------------
+class Demo:
+    """Fake ship + player feed shaped like the reported 5.0 data."""
+
+    ACTIONS = [
+        ("toggle_landing_gear", "Landing Gear"), ("toggle_doors", "Doors"),
+        ("toggle_flight_assist", "Flight Assist (Coupled)"),
+        ("set_master_mode_scm", "Set Master Mode SCM"), ("set_master_mode_nav", "Set Master Mode NAV"),
+        ("set_operator_mode_mining", "Set Mining Operator Mode"), ("set_operator_mode_salvage", "Set Salvage Operator Mode"),
+        ("set_operator_mode_scanning", "Set Scanning Operator Mode"), ("set_operator_mode_quantum", "Set Quantum Operator Mode"),
+        ("toggle_quantum_drive", "Quantum Drive Spool"), ("toggle_quantum_dampener", "Toggle Quantum Dampener"),
+        ("toggle_lights", "Headlights"), ("flight_ready", "Flight Ready"),
+        ("toggle_power_all", "Toggle Power - All"), ("toggle_power_weapons", "Toggle Power - Weapons"),
+        ("toggle_power_shields", "Toggle Power - Shields"), ("toggle_power_thrusters", "Toggle Power - Thrusters"),
+        ("toggle_power_coolers", "Toggle Power - Coolers"),
+        ("power_weapons_increase", "Weapons - Increase"), ("power_weapons_decrease", "Weapons - Decrease"),
+        ("power_shields_increase", "Shields - Increase"), ("power_shields_decrease", "Shields - Decrease"),
+        ("power_thrusters_increase", "Engines - Increase"), ("power_thrusters_decrease", "Engines - Decrease"),
+        ("power_coolers_increase", "Coolers - Increase"), ("power_coolers_decrease", "Coolers - Decrease"),
+        ("power_reset_assignments", "Reset Power Assignments"), ("request_landing", "Request Landing"),
+    ]
+    MAXP = {"weapons": 4, "shields": 4, "thrusters": 5, "coolers": 3}
+
+    def __init__(self, hub: Hub, rate: float):
+        self.hub, self.rate = hub, rate
+        self.t0 = time.time()
+        self.s = dict(gear=True, doors=False, coupled=True, master="SCM", op="FLIGHT", qt=False, qd=False,
+                      lights=True, power=True)
+        self.sys_on = {k: True for k in self.MAXP}
+        self.alloc = {"weapons": 3, "shields": 3, "thrusters": 4, "coolers": 2}
+        self.h2, self.qt_fuel, self.hp, self.o2 = 0.82, 0.64, 1.0, 1.0
+        self.ammo = [1200, 1200, 8]
+        hub.trigger_handler = self.trigger
+        hub.set_actions([{"id": i, "label": lbl, "raw": {"id": aid, "display_name": lbl}}
+                         for i, (aid, lbl) in enumerate(self.ACTIONS)])
+        hub.meta = {**hub.meta, "schema": "DEMO (fake field names - real names come from your game's .proto)",
+                    "mode": "demo", "actions": "demo actions"}
+
+    async def trigger(self, action_id, raw=None):
+        aid = self.ACTIONS[int(action_id)][0]
+        s = self.s
+        simple = {"toggle_landing_gear": "gear", "toggle_doors": "doors", "toggle_flight_assist": "coupled",
+                  "toggle_quantum_drive": "qt", "toggle_quantum_dampener": "qd", "toggle_lights": "lights",
+                  "toggle_power_all": "power"}
+        if aid in simple:
+            s[simple[aid]] = not s[simple[aid]]
+        elif aid.startswith("set_master_mode_"):
+            s["master"] = aid.rsplit("_", 1)[1].upper()
+        elif aid.startswith("set_operator_mode_"):
+            m = aid.rsplit("_", 1)[1].upper()
+            s["op"] = "FLIGHT" if s["op"] == m else m  # toggles like the game's operator modes
+        elif aid.startswith("toggle_power_"):
+            k = aid.rsplit("_", 1)[1]
+            self.sys_on[k] = not self.sys_on[k]
+        elif aid.startswith("power_") and aid.endswith(("_increase", "_decrease")):
+            k = aid.split("_")[1]
+            d = 1 if aid.endswith("increase") else -1
+            self.alloc[k] = max(0, min(self.MAXP[k], self.alloc[k] + d))
+        elif aid == "power_reset_assignments":
+            self.alloc = {"weapons": 3, "shields": 3, "thrusters": 4, "coolers": 2}
+        elif aid == "flight_ready":
+            s["power"] = True
+            self.sys_on = {k: True for k in self.MAXP}
+        return True, f"demo: {aid} ok"
+
+    def frame(self) -> dict:
+        t = time.time() - self.t0
+        s = self.s
+        on = lambda k: s["power"] and self.sys_on[k]  # noqa: E731
+        cruise = 0 if s["gear"] else (1100 if s["master"] == "NAV" else 215)
+        if s["op"] in ("MINING", "SALVAGE"):
+            cruise = min(cruise, 40)
+        speed = max(0.0, cruise + 25 * math.sin(t / 3) + random.uniform(-2, 2)) if on("thrusters") else 0.0
+        self.h2 = max(0.05, self.h2 - speed * 2e-7) if self.h2 > 0.06 else 0.95
+        if s["qt"]:
+            self.qt_fuel = max(0.0, self.qt_fuel - 0.0008)
+        self.hp = min(1.0, max(0.3, self.hp + random.uniform(-0.002, 0.0018)))
+        self.o2 = 1.0 if not s["doors"] else max(0.2, self.o2 - 0.0005)
+        for i in range(2):
+            if random.random() < 0.15:
+                self.ammo[i] = max(0, self.ammo[i] - random.randint(1, 6))
+        heat = 0.55 + 0.45 * max(0, math.sin(t / 11))
+        overheat = heat > 0.93
+
+        def g(c, m):  # Gauge{current,max}
+            return {"current": round(c, 3), "max": m}
+        pwr = {k: g(self.alloc[k] if on(k) else 0, self.MAXP[k]) for k in self.MAXP}
+        pwr.update({"life_support": g(1 if s["power"] else 0, 1), "quantum_drive": g(2 if s["power"] and s["qt"] else 0, 2),
+                    "radar": g(1 if s["power"] else 0, 1), "quantum_dampener": g(2 if s["power"] and s["qd"] else 0, 2)})
+        sh = 1 if on("shields") else 0
+        return {
+            "vehicle": {
+                "name": "Gatac Hyun",
+                "flight_instruments": {
+                    "speed": round(speed, 2),
+                    "hydrogen_fuel": round(self.h2, 4),
+                    "quantum_fuel": round(self.qt_fuel, 4),
+                    "flight_assist": s["coupled"],
+                    "g_force": round(1 + 0.4 * math.sin(t), 2),
+                    "throttle": round(0.5 + 0.5 * math.sin(t / 5), 3),
+                },
+                "master_mode": s["master"],
+                "operator_mode": s["op"],
+                "power_on": s["power"],
+                "landing_gear": "DEPLOYED" if s["gear"] else "RETRACTED",
+                "doors_open": s["doors"],
+                "lights_on": s["lights"],
+                "quantum_dampener": {"active": s["qd"] and s["power"]},
+                "quantum_drive": {"state": "SPOOLING" if s["qt"] else "IDLE", "spool": round((t % 5) / 5 if s["qt"] else 0, 2)},
+                "power": pwr,
+                "systems_enabled": {k: on(k) for k in self.MAXP},
+                "shields": {"front": g(3200 * (0.7 + 0.3 * math.sin(t / 4)) * sh, 3200),
+                            "rear": g(3200 * sh, 3200), "left": g(3100 * sh, 3200), "right": g(2900 * sh, 3200)},
+                "hull": g(18500 * self.hp, 18500),
+                "warning_lights": {"overheat": overheat, "low_fuel": self.h2 < 0.15,
+                                   "missile_lock": (int(t) % 40) in range(30, 34),
+                                   "hull_breach": self.hp < 0.4, "shields_down": not sh,
+                                   "power_failure": not s["power"], "decoupled": not s["coupled"]},
+                "cooling": {"temperature": round(heat * 100, 1), "coolers_used": round(heat, 3)},
+                "weapons": [
+                    {"name": "S3 Ballistic Repeater L", "ammo": g(self.ammo[0], 1200), "heat": round(heat * 0.6, 2)},
+                    {"name": "S3 Ballistic Repeater R", "ammo": g(self.ammo[1], 1200), "heat": round(heat * 0.6, 2)},
+                    {"name": "Missile Rack S2", "ammo": g(self.ammo[2], 8), "heat": 0.0},
+                ],
+            },
+            "player": {
+                "health": g(100 * min(1, self.hp + 0.2), 100), "oxygen": g(100 * self.o2, 100),
+                "hunger": round(72 - (t / 60) % 40, 1), "thirst": round(64 - (t / 50) % 40, 1),
+                "body_temperature": round(36.8 + 0.3 * math.sin(t / 20), 2),
+                "heart_rate": int(72 + 25 * max(0, math.sin(t / 8)) + random.randint(-2, 2)),
+            },
+            "session": {"frame": int(t * self.rate), "game_time": round(t, 2), "build": "demo-5.0"},
+        }
+
+    async def run(self):
+        self.hub.set_status("live", "DEMO MODE - fake data, game not connected")
+        import apex
+        op = os.environ.get("APEX_DEMO_OP", "FLIGHT")
+        while True:
+            self.hub.apply_frame(apex.demo_frame(time.time() - self.t0, op))
+            await asyncio.sleep(1.0 / self.rate)
+
+
+class Replay:
+    """Mock feed built from a real /api/state snapshot (e.g. dev/sample_state_hyun.json):
+    replays the exact field names/values the game sent, with small live-looking changes."""
+
+    def __init__(self, hub: Hub, path: str, rate: float, cycle_alerts: bool = False):
+        self.hub, self.path, self.rate, self.cycle = hub, Path(path), max(1.0, min(rate, 20.0)), cycle_alerts
+        self.base = self.load(self.path)
+
+    @staticmethod
+    def load(path: Path) -> dict:
+        text = path.read_text(encoding="utf-8-sig")
+        try:
+            d = json.loads(text)
+            st = d.get("state", d) if isinstance(d, dict) else {}
+            if st:
+                return dict(st)
+        except ValueError:
+            pass
+        # truncated snapshot: salvage every complete "key": value pair after "state"
+        import re
+        part = text[text.find('"state"'):] if '"state"' in text else text
+        out = {}
+        for k, v in re.findall(r'"([A-Za-z0-9_.]+)":\s*("(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*|true|false|null)', part):
+            try:
+                out[k] = json.loads(v)
+            except ValueError:
+                pass
+        out.pop("state", None)
+        return out
+
+    def frame(self, t: float) -> dict:
+        st = dict(self.base)
+        def jit(key, fn):
+            if isinstance(st.get(key), (int, float)) and not isinstance(st.get(key), bool) and abs(st[key]) < 1e37:
+                st[key] = fn(st[key])
+        p = "vehicle.state.flight.instruments."
+        jit(p + "speed", lambda v: round(max(0.0, v + 0.6 * math.sin(t / 3) + random.uniform(-0.05, 0.05)), 4))
+        jit(p + "heading", lambda v: round((v + 2 * math.sin(t / 9)) % 360, 4))
+        jit(p + "hydrogen_fuel", lambda v: round(max(0.0, v - t * 0.0002), 4))
+        jit(p + "vertical_speed_indicator", lambda v: round(v + 0.3 * math.sin(t / 4), 3))
+        jit(p + "g_meter.current", lambda v: round(abs(v + 0.15 * math.sin(t / 2)), 3))
+        jit("actor.vitals.heart_rate", lambda v: round(v + 3 * math.sin(t / 6), 2))
+        if self.cycle and int(t) % 12 < 4:   # show what a red (MAJOR) light looks like
+            k = "vehicle.state.annunciators.hit"
+            if k in st:
+                st[k] = "ANNUNCIATOR_STATE_MAJOR_ON"
+        return st
+
+    async def run(self):
+        self.hub.meta["mode"] = "replay"
+        self.hub.meta["actions"] = "not offered by this game build"
+        self.hub.set_status("live", f"REPLAY of a real game snapshot ({self.path.name}, {len(self.base)} fields) - game not connected")
+        t0 = time.time()
+        while True:
+            self.hub.apply_flat(self.frame(time.time() - t0))
+            await asyncio.sleep(1.0 / self.rate)
+
+
+# --------------------------------------------------------------------------
+# Web server
+# --------------------------------------------------------------------------
+def lan_ips() -> list[str]:
+    ips = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("192.168.0.1", 9))  # no packet is sent
+        ips.append(s.getsockname()[0])
+        s.close()
+    except Exception:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not ip.startswith("127."):
+                ips.append(ip)
+    except Exception:
+        pass
+    return ips or ["127.0.0.1"]
+
+
+def ensure_cert(ips: list[str]) -> tuple[Path, Path]:
+    """Self-signed certificate for --https (kept in ./certs, re-made when the PC's IPs change)."""
+    d = HERE / "certs"
+    crt, key, sans_f = d / "sc-dash.crt", d / "sc-dash.key", d / "sans.txt"
+    sans = sorted(set(ips) | {"127.0.0.1"})
+    if crt.exists() and key.exists() and sans_f.exists() and sans_f.read_text().strip() == ",".join(sans):
+        return crt, key
+    try:
+        import datetime
+        import ipaddress
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+    except ImportError:
+        raise SystemExit("--https needs the 'cryptography' package. Install it once with:\n"
+                         "    .venv\\Scripts\\python.exe -m pip install cryptography\n"
+                         "then run start.bat --https again.")
+    d.mkdir(exist_ok=True)
+    k = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SC-DASH (self-signed)")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    alt = [x509.DNSName("localhost"), x509.DNSName(socket.gethostname())] + [x509.IPAddress(ipaddress.ip_address(i)) for i in sans]
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=800))
+            .add_extension(x509.SubjectAlternativeName(alt), critical=False)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .sign(k, hashes.SHA256()))
+    key.write_bytes(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                    serialization.NoEncryption()))
+    crt.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    sans_f.write_text(",".join(sans))
+    return crt, key
+
+
+def dash_mode_kind_key(bind: str) -> str | None:
+    """A keybinds.json button name -> toggle (mining cycle), salvage_toggle, exit, or None."""
+    from minemode import DASH_EXIT_KEYS, DASH_MINE_KEYS, DASH_SALVAGE_KEYS, DASH_SCAN_KEYS
+    if bind in DASH_MINE_KEYS:
+        return "toggle"
+    if bind in DASH_SALVAGE_KEYS:
+        return "salvage_toggle"
+    if bind in DASH_SCAN_KEYS:
+        return "scan_toggle"
+    if bind in DASH_EXIT_KEYS:
+        return "exit"
+    return None
+
+
+def dash_mode_kind_action(hub: "Hub", data: dict) -> tuple[str | None, str]:
+    """A game action sent from the dash (TriggerGameAction) -> (kind, label)."""
+    from minemode import action_kind
+    raw = data.get("raw") or {}
+    act = next((a for a in hub.actions if str(a.get("id")) == str(data.get("id"))), {})
+    label = " ".join(str(x) for x in (act.get("label"), (act.get("raw") or {}).get("id"),
+                                       raw.get("id") if isinstance(raw, dict) else raw,
+                                       raw.get("display_name") if isinstance(raw, dict) else "") if x)
+    return action_kind(label), str(act.get("label") or label)
+
+
+async def minemode_loop(hub: "Hub", args):
+    """Watch the mining-mode bind (read-only) and follow the seat in the telemetry."""
+    import minemode
+    w, tap, notes = None, None, []
+    if not args.no_mine_key:
+        try:
+            w, tap, notes = await asyncio.to_thread(minemode.build, {"actionmaps": args.actionmaps or ""})
+        except Exception as e:
+            notes = [f"mining-mode watcher failed: {e}"]
+    for n in notes:
+        log.info("mining-mode key: %s", n)
+    hub.meta["mine_trigger"] = ("from your mining-mode key: " + ", ".join(b.describe() for b in w.binds)) if w else \
+        ("off (--no-mine-key)" if args.no_mine_key else "mining-mode key not watched (" + (notes[-1] if notes else "?") + ")")
+    if w:
+        asyncio.create_task(minemode.watch(hub.mine, w, tap))
+    while True:                     # vehicle picks the cycle table; leaving the seat returns to normal
+        loc = hub.state.get("actor.state.locomotion")
+        hub.mine.vehicle_name(hub.state.get("vehicle.state.class_name"), hub.state.get("vehicle.state.name"))
+        hub.mine.seat(loc if isinstance(loc, str) else None)
+        await asyncio.sleep(0.5)
+
+
+def set_native_dash(hub, delta: int):
+    """A native (never-activating) Edge window connected/disconnected: with it, focus never leaves the game,
+    so 'auto' refocus becomes 'off' and the focus guard stops handing focus back (no focus bounces)."""
+    keys = getattr(hub, "keys", None)
+    hub.native_dash = max(0, getattr(hub, "native_dash", 0) + delta)
+    if keys is not None:
+        keys.native_dash = hub.native_dash
+    focus = getattr(hub, "focus", None)
+    if focus is not None:
+        focus.handback = (keys.effective_refocus() != "off") if keys is not None else not hub.native_dash
+    hub.meta["native_dash"] = hub.native_dash
+    log.info("native dash clients: %d (refocus %s)", hub.native_dash,
+             keys.effective_refocus() if keys is not None else "n/a")
+
+
+def emote_groups() -> list:
+    import dashmodel as dm
+    return [[g, [list(it) for it in items]] for g, items in dm.EMOTE_GROUPS]
+
+
+def make_app(hub: Hub) -> web.Application:
+    def set_native(delta):
+        set_native_dash(hub, delta)
+
+    async def ws_handler(request):
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        native = False
+        hub.clients.add(ws)
+        await ws.send_str(json.dumps(hub.hello(), default=str))
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if data.get("type") == "trigger" and hub.trigger_handler:
+                    kind, label = dash_mode_kind_action(hub, data)
+                    if kind and hub.mine:
+                        hub.mine.dash_begin()
+                    ok, text = await hub.trigger_handler(data.get("id"), data.get("raw"))
+                    if kind and hub.mine:
+                        hub.mine.dash_end(kind, ok, label)
+                    await ws.send_str(json.dumps({"type": "action_result", "id": data.get("id"),
+                                                  "ok": ok, "text": text}))
+                elif data.get("type") == "action":
+                    act_name = str(data.get("action_name", "")).strip()
+                    hold_ms = data.get("hold_ms")
+                    fb_bind = str(data.get("fallback_bind") or "").strip()
+                    gl = getattr(hub, "game_link", None)
+                    if gl is not None and gl.has_action(act_name):
+                        ok, text = await gl.trigger_action(act_name, hold_ms=hold_ms)
+                    elif fb_bind and hub.keys is not None:
+                        ok, text = await hub.keys.press(fb_bind, 1)
+                    else:
+                        ok, text = False, f"{act_name}: unavailable (5.0 telemetry not connected)"
+                    await ws.send_str(json.dumps({"type": "action_result", "id": act_name, "bind": fb_bind or None,
+                                                  "ok": ok, "text": text}))
+                elif data.get("type") == "emote":
+                    from keysender import send_chat_command
+                    ok, text = await send_chat_command(hub.keys, data.get("cmd"))
+                    await ws.send_str(json.dumps({"type": "emote_result", "cmd": data.get("cmd"), "ok": ok,
+                                                  "text": text, **({} if ok else {"error": text})}))
+                elif data.get("type") == "key":
+                    bind = str(data.get("bind", ""))
+                    times = int(data.get("times") or 1)
+                    grpc_act = BIND_TO_GRPC_ACTION.get(bind) if times == 1 else None
+                    gl = getattr(hub, "game_link", None)
+                    if grpc_act and gl is not None and gl.has_action(grpc_act):
+                        kind = dash_mode_kind_key(bind)
+                        if kind and hub.mine:
+                            hub.mine.dash_begin()
+                        ok, text = await gl.trigger_action(grpc_act)
+                        if kind and hub.mine:
+                            hub.mine.dash_end(kind, ok, grpc_act)
+                    elif hub.keys is None:
+                        ok, text = False, "keypress fallback is off"
+                    else:
+                        kind = dash_mode_kind_key(bind)
+                        if kind and hub.mine:
+                            hub.mine.dash_begin()
+                        ok, text = await hub.keys.press(bind, times)
+                        if kind and hub.mine:     # dry-run sends nothing to the game: don't switch the layout
+                            hub.mine.dash_end(kind, ok and not str(text).startswith("dry-run"), bind)
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": bind,
+                                                  "ok": ok, "text": text}))
+                elif data.get("type") == "minemode_set":
+                    ok = bool(hub.mine)
+                    if ok:
+                        hub.mine.set(bool(data.get("on")), str(data.get("why") or "dash MINE layout")[:60], "manual")
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "minemode", "ok": ok,
+                                                  "text": ("mining mode " + ("ON" if hub.mine.on else "OFF")) if ok else
+                                                  "mining-mode tracking is off"}))
+                elif data.get("type") == "minemode_cycle":
+                    ok = bool(hub.mine)
+                    if ok:
+                        hub.mine.cycle("dash long-press resync", "resync")
+                    mode = (hub.mine.mode if ok else "normal").upper()
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "minemode", "ok": ok,
+                                                  "text": (f"dash thinks {mode} (resync; game key not sent)") if ok else
+                                                  "mining-mode tracking is off"}))
+                elif data.get("type") == "sig_scan":
+                    ok = bool(hub.sig_burst and hub.sig_burst("tablet"))
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "scan", "ok": ok,
+                                                  "text": "reading the HUD for scan signatures" if ok else
+                                                  "signature reader is off (start the bridge with --ore-ocr)"}))
+                elif data.get("type") == "apex" and getattr(hub, "apex_ctl", None):
+                    ok, text = await hub.apex_ctl.handle(data)
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "apex", "ok": ok,
+                                                  "text": text}))
+                elif data.get("type") == "client":
+                    if data.get("native") and not native:
+                        native = True
+                        set_native(+1)
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "client", "ok": True,
+                                                  "text": "native dash attached (refocus "
+                                                  + (hub.keys.effective_refocus() if hub.keys else "n/a") + ")"}))
+                elif data.get("type") == "sync_controls":
+                    res = await sync_controls(hub, data)
+                    await ws.send_str(json.dumps({"type": "sync_controls_result", **res}, default=str))
+                elif data.get("type") == "ping":
+                    await ws.send_str(json.dumps({"type": "pong", "t": data.get("t")}))
+        finally:
+            hub.clients.discard(ws)
+            if native:
+                set_native(-1)
+        return ws
+
+    async def index(request):
+        return web.FileResponse(WEB_DIR / "apex.html", headers={"Cache-Control": "no-cache"})
+
+    async def classic(request):
+        return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+    async def mapping(request):
+        p = HERE / "mapping.json"
+        if p.exists():
+            return web.FileResponse(p, headers={"Cache-Control": "no-cache"})
+        return web.json_response({})
+
+    async def state(request):
+        return web.json_response({"status": hub.status, "meta": hub.meta, "frames": hub.frames,
+                                  "actions": hub.actions, "state": hub.state})
+
+    app = web.Application()
+    app.router.add_get("/", index)
+    app.router.add_get("/classic", classic)
+    app.router.add_get("/manifest.json", lambda r: web.FileResponse(WEB_DIR / "manifest.json"))
+    app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/mapping.json", mapping)
+    app.router.add_get("/api/state", state)
+
+    async def ore(request):
+        return web.json_response(hub.ore or {"state": "off"})
+    app.router.add_get("/api/ore", ore)
+
+    async def signatures(request):
+        # editable table for the tablet's signature number pad (signatures.json next to bridge.py)
+        p = Path(__file__).resolve().parent / "signatures.json"
+        try:
+            return web.Response(text=p.read_text(encoding="utf-8-sig"), content_type="application/json",
+                                headers={"Cache-Control": "no-cache"})
+        except FileNotFoundError:
+            return web.json_response({"types": []}, status=404)
+    app.router.add_get("/signatures.json", signatures)
+
+    async def shutdown(request):
+        peer = request.remote or ""
+        if peer not in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or "X-Forwarded-For" in request.headers:
+            return web.json_response({"ok": False, "error": "shutdown allowed from loopback only"}, status=403)
+        log.info("shutdown requested via /api/shutdown from %s", peer)
+        hub.broadcast({"type": "shutdown"})
+        ev = getattr(hub, "shutdown_event", None)
+        if ev is not None:
+            asyncio.get_running_loop().call_soon(ev.set)
+        return web.json_response({"ok": True, "text": "shutting down"})
+
+    app.router.add_post("/api/shutdown", shutdown)
+
+    async def emote_post(request):
+        from keysender import send_chat_command
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"ok": False, "error": "bad json"}, status=400)
+        cmd = body.get("cmd") if isinstance(body, dict) else None
+        ok, text = await send_chat_command(getattr(hub, "keys", None), cmd)
+        return web.json_response({"ok": ok, "cmd": cmd, "text": text, **({} if ok else {"error": text})})
+
+    app.router.add_post("/api/emote", emote_post)
+
+    # Power Level Presets shared with the native dash (power_presets.json). GET reads; POST saves one slot.
+    async def power_presets_get(request):
+        import power_presets as pp
+        store = pp.PowerPresets()
+        store.load()
+        ship = request.query.get("ship", "")
+        return web.json_response({"ok": True, "ship": pp.normalize_ship(ship), "scope": store.scope_key(ship),
+                                  "has_ship": store.has_ship(ship), "step_delay_ms": store.step_delay_ms,
+                                  "slots": store.slots_for(ship), "default_slots": store.slots_for(ship, "DEFAULT"),
+                                  "data": store.data}, headers={"Cache-Control": "no-cache"})
+
+    async def power_presets_post(request):
+        import power_presets as pp
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"ok": False, "error": "bad json"}, status=400)
+        n = str(body.get("slot", ""))
+        if n not in pp.SLOTS or not isinstance(body.get("data"), dict):
+            return web.json_response({"ok": False, "error": "slot must be 1, 2 or 3 with data"}, status=400)
+        store = pp.PowerPresets()
+        store.load()
+        scope = body.get("scope") if body.get("scope") in ("ship", "DEFAULT") else None
+        saved = store.set_slot(str(body.get("ship") or ""), n, body["data"], scope=scope, save=True)
+        return web.json_response({"ok": True, "slot": n, "saved": saved})
+
+    app.router.add_get("/api/power_presets", power_presets_get)
+    app.router.add_post("/api/power_presets", power_presets_post)
+    app.router.add_static("/static/", WEB_DIR)
+    return app
+
+
+async def sync_controls(hub: "Hub", data: dict) -> dict:
+    """CONFIG > SYNC SC CONTROLS: read the player's actionmaps.xml, merge into keybinds.json and reload
+    the keypress binds live (no restart). Works even if the bridge was started without --actionmaps."""
+    import actionmaps as am
+    args = getattr(hub, "args", None)
+    channel = str(data.get("channel") or "auto")
+    paths = data.get("paths") if isinstance(data.get("paths"), list) else None
+    extra = [args.actionmaps] if args is not None and getattr(args, "actionmaps", None) else []
+    kb_file = Path(getattr(args, "keybinds_file", None) or (HERE / "keybinds.json"))
+    j2k = getattr(args, "joytokey", None) if args is not None else None
+    try:
+        res = await asyncio.to_thread(am.sync_to_keybinds, paths, kb_file, channel, extra, None, j2k)
+    except Exception as e:
+        res = {"ok": False, "source": None, "channel": None, "total_binds": 0, "custom_count": 0,
+               "updated_count": 0, "unbound_count": 0, "conflicts": [], "message": f"Control sync failed: {e}"}
+    if res.get("ok") and hub.keys is not None:
+        try:
+            cfg = json.loads(kb_file.read_text(encoding="utf-8-sig"))
+            binds = {}
+            for name, b in (cfg.get("binds") or {}).items():
+                if name.startswith("_") or not isinstance(b, dict) or not b.get("keys"):
+                    continue
+                binds[name] = {"keys": b["keys"], "hold": bool(b.get("hold")), "taps": b.get("taps") or 1,
+                               "verified": bool(b.get("verified"))}
+            hub.keys.set_binds(binds)          # live: new keys take effect immediately
+            hub.meta["keybinds"] = hub.keys.status_text()
+        except Exception as e:
+            res["message"] += f" (saved, but live reload failed: {e})"
+    hub.meta["actionmaps"] = res.get("message", "")
+    hub.broadcast({"type": "keybinds", "keybinds": hub.keys.describe() if hub.keys else {}})
+    hub.broadcast({"type": "meta", "meta": hub.meta})
+    log.info("control sync: %s", res.get("message"))
+    return res
+
+
+async def actionmaps_sync_loop(hub: "Hub", args):
+    """Keep the keypress fallback in sync with the user's Star Citizen binds (+ JoyToKey)."""
+    import actionmaps as am
+    files = [Path(f) for f in (args.actionmaps, args.joytokey) if f]
+    last = None
+    while True:
+        try:
+            stamp = tuple((str(f), f.stat().st_mtime) for f in files if f.exists())
+            if stamp != last:
+                present = [f for f in files if f.exists()]
+                if not present:
+                    hub.meta["actionmaps"] = "not found: " + ", ".join(map(str, files))
+                else:
+                    user, j2k, notes = await asyncio.to_thread(am.load_files, present)
+                    if any("not recognised" in n for n in notes):
+                        # half-written file (game/JoyToKey still saving): keep the old binds, retry
+                        raise RuntimeError("; ".join(notes))
+                    res = am.resolve(user, j2k, am.load_defaults())
+                    binds = {n: {"keys": b["kb"]["combo"], "hold": b["kb"]["hold"], "taps": b["kb"]["taps"],
+                                 "verified": b["kb"]["from"] == "your actionmaps"}
+                             for n, b in res["buttons"].items() if b["kb"]}
+                    hub.keys.set_binds(binds)
+                    missing = [b["label"] for b in res["buttons"].values() if not b["kb"]]
+                    hub.meta["actionmaps"] = (f"synced {len(binds)} keys from {'; '.join(notes)}"
+                                              + (f"; no keyboard key: {', '.join(missing)}" if missing else "")
+                                              + (f"; {len(res['conflicts'])} conflict note(s), run actionmaps.py for details"
+                                                 if res["conflicts"] else ""))
+                    log.info("keybinds %s", hub.meta["actionmaps"])
+                    hub.meta["keybinds"] = hub.keys.status_text()
+                    hub.broadcast({"type": "keybinds", "keybinds": hub.keys.describe()})
+                last = stamp
+        except Exception as e:
+            log.warning("actionmaps sync failed: %s", e)
+            hub.meta["actionmaps"] = f"sync failed: {e}"
+        await asyncio.sleep(args.actionmaps_poll)
+
+
+async def main_async(args):
+    hub = Hub()
+    hub.meta = {"bridge": "sc-dash 1.1", "game": f"{args.game_host}:{args.game_port}"}
+    hub.args = args
+    try:
+        from keysender import KeySender
+        hub.keys = KeySender(Path(args.keybinds_file), force_enable=args.keybinds,
+                             force_dry_run=args.keybinds_dry_run)
+        hub.meta["keybinds"] = hub.keys.status_text()
+    except Exception as e:
+        log.warning("keybinds.json not loaded: %s", e)
+        hub.meta["keybinds"] = f"not loaded: {e}"
+    # tapping the Edge-window Dash must not take keyboard focus from the game (see focusguard.py)
+    hub.focus = hub.focus_watcher = None
+    kcfg = (hub.keys.cfg if hub.keys is not None else {}) or {}
+    if os.name == "nt" and kcfg.get("focus_guard", True):
+        try:
+            import focusguard
+            hub.focus, hub.focus_watcher = focusguard.start_watcher(str(kcfg.get("game_process", "StarCitizen.exe")))
+            if hub.keys is not None:
+                hub.keys.focus = hub.focus
+            hub.meta["focus_guard"] = ("on (NOACTIVATE + hand focus back to the game)" if hub.focus_watcher
+                                       else "unavailable")
+            log.info("focus guard: %s", hub.meta["focus_guard"])
+        except Exception as e:
+            log.warning("focus guard not started: %s", e)
+    app = make_app(hub)
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, args.host, args.port)
+    await site.start()
+    if args.https:
+        import ssl
+        crt, key = ensure_cert(lan_ips())
+        ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ctx.load_cert_chain(str(crt), str(key))
+        await web.TCPSite(runner, args.host, args.https_port, ssl_context=ctx).start()
+    bar = "=" * 64
+    print(bar)
+    print(" APEX DYNAMICS - FLIGHT DASH is running" + ("  [DEMO MODE]" if args.demo else "") + ("  [REPLAY]" if args.replay else ""))
+    print(" Open this on your tablet (same Wi-Fi / network):")
+    for ip in lan_ips():
+        print(f"     http://{ip}:{args.port}/")
+    print(f" On this PC:  http://localhost:{args.port}/")
+    if args.https:
+        for ip in lan_ips():
+            print(f"     https://{ip}:{args.https_port}/   (self-signed: accept the warning once; real screen wake lock)")
+    print(" Strip layout (Xeneon Edge): add ?layout=strip to the address")
+    print(f" Keypress fallback: {hub.meta.get('keybinds')}")
+    print(" Press Ctrl+C to stop.")
+    print(bar, flush=True)
+    tasks = [asyncio.create_task(hub.flush_loop(args.push_hz))]
+    import apex
+    steps = 20
+    try:
+        steps = int(json.loads(Path(args.keybinds_file).read_text(encoding="utf-8")).get("mining_power_steps", 20))
+    except Exception:
+        pass
+    hub.apex_ctl = apex.Apex(hub, steps)
+    tasks.append(asyncio.create_task(hub.apex_ctl.loop()))
+    if args.legacy_mine_keys:
+        # 4.x only: guess mining/scan mode from key presses. 5.0 PTU sends actor.state.operatorMode instead.
+        import minemode
+        cfg_path = Path(args.ore_config) if getattr(args, "ore_config", None) else None
+        hub.mine = minemode.MineMode(
+            on_change=lambda snap: hub.broadcast({"type": "minemode", "minemode": snap}),
+            cycles=minemode.load_cycles(path=cfg_path),
+        )
+        tasks.append(asyncio.create_task(minemode_loop(hub, args)))
+    if (args.actionmaps or args.joytokey) and hub.keys is not None:
+        tasks.append(asyncio.create_task(actionmaps_sync_loop(hub, args)))
+    if args.ore_ocr or args.ore_image:
+        from oreocr import OreScanner
+        hub.meta["ore_ocr"] = "starting"
+        tasks.append(asyncio.create_task(OreScanner(hub, Path(args.ore_config) if args.ore_config else None,
+                                                    image=args.ore_image).run()))
+    if args.replay:
+        tasks.append(asyncio.create_task(Replay(hub, args.replay, args.rate, args.replay_alerts).run()))
+    elif args.demo:
+        tasks.append(asyncio.create_task(Demo(hub, args.rate).run()))
+    else:
+        tasks.append(asyncio.create_task(GameLink(hub, args).run()))
+    hub.shutdown_event = asyncio.Event()
+    shutdown_waiter = asyncio.create_task(hub.shutdown_event.wait())
+    all_tasks = [shutdown_waiter, *tasks]
+    try:
+        done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in pending:
+            t.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for t in done:
+            if t is not shutdown_waiter and not t.cancelled():
+                exc = t.exception()
+                if exc is not None:
+                    raise exc
+    finally:
+        for ws in list(hub.clients):
+            try:
+                await ws.close()
+            except Exception:
+                pass
+        if getattr(hub, "focus_watcher", None) is not None:
+            stop = getattr(hub.focus_watcher, "stop", None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception:
+                    pass
+        await runner.cleanup()
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="Star Citizen telemetry -> tablet dashboard bridge")
+    p.add_argument("--demo", action="store_true", help="fake data, no game needed")
+    p.add_argument("--legacy-mine-keys", action="store_true",
+                   help="4.x only: guess mining/scan mode from key presses (5.0 uses telemetry operatorMode)")
+    p.add_argument("--no-mine-key", action="store_true",
+                   help="don't switch the MINE layout from your mining-mode key (read-only key watching)")
+    p.add_argument("--replay", metavar="STATE.json", help="mock feed from a saved /api/state snapshot (no game needed)")
+    p.add_argument("--replay-alerts", action="store_true", help="with --replay: blink the HIT light red every 12 s")
+    p.add_argument("--https", action="store_true", help="also serve https (self-signed) so the tablet gets a real screen Wake Lock")
+    p.add_argument("--https-port", type=int, default=8443, help="https port for --https (default 8443)")
+    p.add_argument("--ore-ocr", action="store_true",
+                   help="read the mining RESULTS panel and, after each ping (your ping bind), scan signatures from the screen (OCR)")
+    p.add_argument("--ore-config", help="ore_config.json path (region, OCR engine, your laser loadout)")
+    p.add_argument("--ore-image", metavar="SCREENSHOT", help="test the ore card with a saved screenshot instead of the screen")
+    p.add_argument("--proto", help="path to a .proto made by sc_make_proto")
+    p.add_argument("--exe", help="read schema from this StarCitizen.exe instead of the running one")
+    p.add_argument("--no-exe", action="store_true", default=True,
+                   help="don't read the schema from StarCitizen.exe (default: enabled)")
+    p.add_argument("--ptu-dir", default=DEFAULT_PTU_DIR,
+                   help="Star Citizen PTU folder (used to locate attributes.xml for the telemetry passphrase)")
+    p.add_argument("--passphrase", help="5.0 Game Telemetry passphrase (or set SC_TELEMETRY_PASSPHRASE)")
+    p.add_argument("--passphrase-file", help="path to Star Citizen attributes.xml containing GameTelemetryPassphrase")
+    p.add_argument("--no-reflection", action="store_true", help="don't try gRPC server reflection")
+    p.add_argument("--host", default="0.0.0.0", help="web server bind address (default 0.0.0.0)")
+    p.add_argument("--port", type=int, default=8765, help="web server port (default 8765)")
+    p.add_argument("--game-host", default="127.0.0.1")
+    p.add_argument("--game-port", type=int, default=2942)
+    p.add_argument("--retry", type=float, default=3.0, help="seconds between connection attempts")
+    p.add_argument("--rate", type=float, default=20.0, help="requested/demo update rate (Hz)")
+    p.add_argument("--push-hz", type=float, default=15.0, help="max websocket update rate (Hz)")
+    p.add_argument("--actions-refresh", type=float, default=10.0, help="seconds between action list refreshes")
+    p.add_argument("--request-json", help="exact TelemetryStream request as JSON (overrides auto request)")
+    p.add_argument("--no-auto-request", action="store_true", help="send an empty TelemetryStream request")
+    p.add_argument("--raw-path", help="gRPC path for schemaless raw mode")
+    p.add_argument("--keybinds", action="store_true",
+                   help="enable the keypress fallback (keys are pressed on THIS PC; see README)")
+    p.add_argument("--keybinds-dry-run", action="store_true", help="log keypresses instead of sending them")
+    p.add_argument("--keybinds-file", default=str(HERE / "keybinds.json"))
+    p.add_argument("--actionmaps", nargs="?", const=r"C:\Program Files\Roberts Space Industries\StarCitizen\PTU"
+                   r"\user\client\0\Profiles\default\actionmaps.xml",
+                   help="read your Star Citizen binds from actionmaps.xml (default LIVE path if no value) and keep "
+                        "the keypress fallback in sync when you rebind")
+    p.add_argument("--joytokey", help="JoyToKey profile (.cfg) that turns your stick buttons into keys")
+    p.add_argument("--actionmaps-poll", type=float, default=10.0, help="seconds between re-reading those files")
+    p.add_argument("--extract-proto", action="store_true",
+                   help="write schema/sc_telemetry_<version>.proto from the running game and exit")
+    p.add_argument("-v", "--verbose", action="store_true")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    if args.verbose is False:
+        logging.getLogger("aiohttp").setLevel(logging.WARNING)
+    if args.extract_proto:
+        if os.name != "nt" and not args.exe:
+            print("--extract-proto needs Windows with Star Citizen running (or --exe PATH)")
+            return 2
+        mp = _load_make_proto()
+        exe = args.exe
+        if not exe:
+            print("Waiting for StarCitizen.exe to start (load to the main menu)...")
+            while (exe := mp.find_exe_path()) is None:
+                time.sleep(2)
+        s = schema_from_exe(exe, save=True)
+        print(s.describe() if s else "no schema found")
+        return 0
+    try:
+        asyncio.run(main_async(args))
+    except KeyboardInterrupt:
+        print("stopped")
+    except OSError as e:
+        print(f"Could not start web server on {args.host}:{args.port}: {e}")
+        print("Is another copy already running? Try:  start.bat --port 8766")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

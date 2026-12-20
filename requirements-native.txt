@@ -1,0 +1,2 @@
+# optional: native never-activating Xeneon Edge window (nativedash.py). Widgets only - no QtWebEngine.
+PySide6_Essentials==6.12.1

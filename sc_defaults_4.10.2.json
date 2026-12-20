@@ -1,0 +1,1205 @@
+{
+ "_source": "Star Citizen 4.10.2-LIVE keyboard defaults: keybinds.io (https://keybinds.io/games/star-citizen) joined by in-game label to action ids from subliminal.gg (https://subliminal.gg/bindings/actions). Approximate; used for conflict hints and for actions your actionmaps.xml does not override.",
+ "actions": {
+  "crouch": {
+   "kb": "c",
+   "mode": "tap",
+   "label": "Crouch"
+  },
+  "customize": {
+   "kb": "j",
+   "mode": "tap",
+   "label": "Customize Weapon"
+  },
+  "cycle_chat_lobby": {
+   "kb": "tab",
+   "mode": "tap",
+   "label": "Cycle Chat Lobby"
+  },
+  "emote_cs_forward": {
+   "kb": "np_5",
+   "mode": "tap",
+   "label": "Forward"
+  },
+  "emote_cs_left": {
+   "kb": "left",
+   "mode": "tap",
+   "label": "Left"
+  },
+  "emote_cs_no": {
+   "kb": "np_6",
+   "mode": "tap",
+   "label": "No"
+  },
+  "emote_cs_right": {
+   "kb": "right",
+   "mode": "tap",
+   "label": "Right"
+  },
+  "emote_cs_stop": {
+   "kb": "np_2",
+   "mode": "tap",
+   "label": "Stop"
+  },
+  "emote_cs_yes": {
+   "kb": "np_4",
+   "mode": "tap",
+   "label": "Yes"
+  },
+  "eva_boost": {
+   "kb": "lshift",
+   "mode": "tap",
+   "label": "Boost"
+  },
+  "eva_brake": {
+   "kb": "x",
+   "mode": "hold",
+   "label": "Brake"
+  },
+  "eva_roll_left": {
+   "kb": "q",
+   "mode": "tap",
+   "label": "Roll Left"
+  },
+  "eva_roll_right": {
+   "kb": "e",
+   "mode": "tap",
+   "label": "Roll Right"
+  },
+  "eva_strafe_back": {
+   "kb": "s",
+   "mode": "hold",
+   "label": "Strafe Backward"
+  },
+  "eva_strafe_down": {
+   "kb": "lctrl",
+   "mode": "hold",
+   "label": "Strafe Down"
+  },
+  "eva_strafe_forward": {
+   "kb": "w",
+   "mode": "hold",
+   "label": "Strafe Forward"
+  },
+  "eva_strafe_left": {
+   "kb": "a",
+   "mode": "hold",
+   "label": "Strafe Left"
+  },
+  "eva_strafe_right": {
+   "kb": "d",
+   "mode": "hold",
+   "label": "Strafe Right"
+  },
+  "eva_strafe_up": {
+   "kb": "space",
+   "mode": "hold",
+   "label": "Strafe Up"
+  },
+  "eva_toggle_headlook_mode": {
+   "kb": "z",
+   "mode": "hold",
+   "label": "Freelook (Hold)"
+  },
+  "focus_on_chat_textinput": {
+   "kb": "enter",
+   "mode": "tap",
+   "label": "Chat Window Focus"
+  },
+  "foip_cyclechannel": {
+   "kb": "np_period",
+   "mode": "tap",
+   "label": "Cycle Through Audio Channels"
+  },
+  "foip_pushtotalk": {
+   "kb": "np_add",
+   "mode": "hold",
+   "label": "VOIP Push To Talk"
+  },
+  "foip_recalibrate": {
+   "kb": "np_multiply",
+   "mode": "tap",
+   "label": "FOIP Recalibrate"
+  },
+  "foip_viewownplayer": {
+   "kb": "np_subtract",
+   "mode": "hold",
+   "label": "FOIP Selfie Cam"
+  },
+  "force_respawn": {
+   "kb": "backspace",
+   "mode": "hold",
+   "label": "Force Re-spawn (E.V.A. / On Foot)"
+  },
+  "free_thirdperson_camera": {
+   "kb": "z",
+   "mode": "hold",
+   "label": "Free View Camera (Hold)"
+  },
+  "gp_crouch": {
+   "kb": "c",
+   "mode": "tap",
+   "label": "Crouch"
+  },
+  "gp_jump": {
+   "kb": "space",
+   "mode": "tap",
+   "label": "Jump"
+  },
+  "headtrack_enabled": {
+   "kb": "np_divide",
+   "mode": "tap",
+   "label": "Enable Head Tracking (Toggle)"
+  },
+  "headtrack_recenter_device": {
+   "kb": "np_5",
+   "mode": "tap",
+   "label": "Recenter Head Tracking Device (Except TrackIR)"
+  },
+  "hmd_recenter": {
+   "kb": "np_5",
+   "mode": "tap",
+   "label": "[Experimental] VR - Recenter Device"
+  },
+  "hmd_theater_mode_toggle": {
+   "kb": "lalt+np_5",
+   "mode": "tap",
+   "label": "[Experimental] VR - Toggle Theater Mode"
+  },
+  "hmd_toggle": {
+   "kb": "np_divide",
+   "mode": "tap",
+   "label": "[Experimental] VR - Toggle On / Off"
+  },
+  "holster": {
+   "kb": "r",
+   "mode": "hold",
+   "label": "Holster Weapon"
+  },
+  "jump": {
+   "kb": "space",
+   "mode": "tap",
+   "label": "Jump"
+  },
+  "jump_hold": {
+   "kb": "space",
+   "mode": "tap",
+   "label": "Jump Thrusters - Activate (Hold)"
+  },
+  "jump_release": {
+   "kb": "space",
+   "mode": "tap",
+   "label": "Jump Thrusters - Release"
+  },
+  "leanleft": {
+   "kb": "q",
+   "mode": "hold",
+   "label": "Lean Left"
+  },
+  "leanright": {
+   "kb": "e",
+   "mode": "hold",
+   "label": "Lean Right"
+  },
+  "ledgegrab": {
+   "kb": "space",
+   "mode": "hold",
+   "label": "Climb Ledges"
+  },
+  "mobiglas": {
+   "kb": "f1",
+   "mode": "tap",
+   "label": "MobiGlas (Toggle)"
+  },
+  "moveback": {
+   "kb": "s",
+   "mode": "hold",
+   "label": "Move Backwards"
+  },
+  "moveforward": {
+   "kb": "w",
+   "mode": "hold",
+   "label": "Move Forward"
+  },
+  "moveleft": {
+   "kb": "a",
+   "mode": "hold",
+   "label": "Move Left"
+  },
+  "moveright": {
+   "kb": "d",
+   "mode": "hold",
+   "label": "Move Right"
+  },
+  "notification_accept": {
+   "kb": "lbracket",
+   "mode": "tap",
+   "label": "Notifications - Accept Prompt"
+  },
+  "notification_decline": {
+   "kb": "rbracket",
+   "mode": "tap",
+   "label": "Notifications - Decline Prompt"
+  },
+  "pc_interaction_mode": {
+   "kb": "f",
+   "mode": "tap",
+   "label": "Interaction Mode"
+  },
+  "pc_personal_back": {
+   "kb": "np_0",
+   "mode": "tap",
+   "label": "Exit"
+  },
+  "pc_personal_thought": {
+   "kb": "lalt+f",
+   "mode": "tap",
+   "label": "Personal Inner Thought (PIT)"
+  },
+  "pc_pit_inventory": {
+   "kb": "i",
+   "mode": "tap",
+   "label": "Toggle Inventory (Short Press)"
+  },
+  "pc_pit_looting": {
+   "kb": "i",
+   "mode": "hold",
+   "label": "Toogle Loot Screen (Hold)"
+  },
+  "pc_pit_looting_toggle_view": {
+   "kb": "tab",
+   "mode": "tap",
+   "label": "Toggle Looting View"
+  },
+  "pc_pit_miningmode_actions": {
+   "kb": "lalt+m",
+   "mode": "tap",
+   "label": "Mining Mode Actions - PIT Category"
+  },
+  "pc_qs_consumables": {
+   "kb": "4",
+   "mode": "tap",
+   "label": "Consumable Select Radial Menu"
+  },
+  "pc_qs_grenades": {
+   "kb": "g",
+   "mode": "tap",
+   "label": "Throwable Select Radial Menu"
+  },
+  "pc_qs_weapons_pit_primary": {
+   "kb": "1",
+   "mode": "tap",
+   "label": "Weapon Select Radial Menu"
+  },
+  "pc_qs_weapons_pit_secondary": {
+   "kb": "1",
+   "mode": "tap",
+   "label": "Weapon Select Radial Menu"
+  },
+  "pc_qs_weapons_pit_sidearm": {
+   "kb": "1",
+   "mode": "tap",
+   "label": "Weapon Select Radial Menu"
+  },
+  "pc_screen_focus_down": {
+   "kb": "s",
+   "mode": "tap",
+   "label": "MFD Down"
+  },
+  "pc_screen_focus_left": {
+   "kb": "a",
+   "mode": "tap",
+   "label": "MFD Left"
+  },
+  "pc_screen_focus_right": {
+   "kb": "d",
+   "mode": "tap",
+   "label": "MFD Right"
+  },
+  "pc_screen_focus_up": {
+   "kb": "w",
+   "mode": "tap",
+   "label": "MFD Up"
+  },
+  "pl_exit": {
+   "kb": "y",
+   "mode": "tap",
+   "label": "Exit Seat"
+  },
+  "pl_hud_open_scoreboard": {
+   "kb": "f1",
+   "mode": "tap",
+   "label": "Scoreboard"
+  },
+  "prone": {
+   "kb": "lctrl",
+   "mode": "tap",
+   "label": "Prone"
+  },
+  "prone_rollleft": {
+   "kb": "q",
+   "mode": "tap",
+   "label": "Roll Left (While Prone)"
+  },
+  "prone_rollright": {
+   "kb": "e",
+   "mode": "tap",
+   "label": "Roll Right (While Prone)"
+  },
+  "reload": {
+   "kb": "r",
+   "mode": "tap",
+   "label": "Reload"
+  },
+  "respawn": {
+   "kb": "f",
+   "mode": "tap",
+   "label": "Re-spawn"
+  },
+  "select_gadget_pit": {
+   "kb": "5",
+   "mode": "tap",
+   "label": "Select Gadget"
+  },
+  "select_meleeweapon_pit": {
+   "kb": "v",
+   "mode": "tap",
+   "label": "Select Melee"
+  },
+  "select_primary_pit": {
+   "kb": "1",
+   "mode": "tap",
+   "label": "Select Primary Weapon"
+  },
+  "select_secondary_pit": {
+   "kb": "2",
+   "mode": "tap",
+   "label": "Select Secondary Weapon"
+  },
+  "select_sidearm_pit": {
+   "kb": "3",
+   "mode": "tap",
+   "label": "Select Sidearm"
+  },
+  "spectate_gen_nextmode": {
+   "kb": "f4",
+   "mode": "tap",
+   "label": "Spectator Camera Mode (Next)"
+  },
+  "spectate_toggle_hud": {
+   "kb": "b",
+   "mode": "tap",
+   "label": "Spectator Camera HUD (Toggle)"
+  },
+  "spectate_toggle_lock_target": {
+   "kb": "1",
+   "mode": "tap",
+   "label": "Spectator Camera Lock Target"
+  },
+  "sprint": {
+   "kb": "lshift",
+   "mode": "tap",
+   "label": "Sprint"
+  },
+  "stabilize": {
+   "kb": "lshift",
+   "mode": "hold",
+   "label": "Hold Breath (ADS)"
+  },
+  "thirdperson": {
+   "kb": "f4",
+   "mode": "tap",
+   "label": "Third Person View (Toggle)"
+  },
+  "toggle_chat": {
+   "kb": "f12",
+   "mode": "tap",
+   "label": "Chat Window (Toggle)"
+  },
+  "toggle_contact": {
+   "kb": "f11",
+   "mode": "tap",
+   "label": "CommLink App (Toggle)"
+  },
+  "toggle_flashlight": {
+   "kb": "t",
+   "mode": "tap",
+   "label": "Flashlight (Toggle)"
+  },
+  "toggle_lowered": {
+   "kb": "lalt+r",
+   "mode": "tap",
+   "label": "Weapon Stance (Toggle)"
+  },
+  "turret_change_position": {
+   "kb": "s",
+   "mode": "tap",
+   "label": "Change Turret Position"
+  },
+  "turret_gyromode": {
+   "kb": "e",
+   "mode": "tap",
+   "label": "Turret Gyro Stabilization (Toggle)"
+  },
+  "turret_mouse_mode_cycle": {
+   "kb": "q",
+   "mode": "tap",
+   "label": "Turret Mouse Mode - Cycle Modes"
+  },
+  "turret_pitch_down": {
+   "kb": "up",
+   "mode": "tap",
+   "label": "Pitch Down"
+  },
+  "turret_pitch_up": {
+   "kb": "down",
+   "mode": "tap",
+   "label": "Pitch Up"
+  },
+  "turret_recenter": {
+   "kb": "c",
+   "mode": "hold",
+   "label": "Recenter Turret (Hold)"
+  },
+  "turret_remote_cycle_next": {
+   "kb": "d",
+   "mode": "tap",
+   "label": "Next Remote Turret"
+  },
+  "turret_remote_cycle_prev": {
+   "kb": "a",
+   "mode": "tap",
+   "label": "Previous Remote Turret"
+  },
+  "turret_remote_exit": {
+   "kb": "y",
+   "mode": "tap",
+   "label": "Exit Remote Turret"
+  },
+  "turret_toggle_mouse_mode": {
+   "kb": "q",
+   "mode": "tap",
+   "label": "Toggle Turret Mouse Movement (VJoy, FPS Style)"
+  },
+  "turret_yaw_left": {
+   "kb": "left",
+   "mode": "tap",
+   "label": "Yaw Left"
+  },
+  "turret_yaw_right": {
+   "kb": "right",
+   "mode": "tap",
+   "label": "Yaw Right"
+  },
+  "ui_notification_accept": {
+   "kb": "lbracket",
+   "mode": "tap",
+   "label": "Accept Invite"
+  },
+  "ui_notification_decline": {
+   "kb": "rbracket",
+   "mode": "tap",
+   "label": "Reject Invite"
+  },
+  "ui_notification_ignore": {
+   "kb": "rbracket",
+   "mode": "hold",
+   "label": "Ignore Invite (Hold)"
+  },
+  "v_afterburner": {
+   "kb": "lshift",
+   "mode": "tap",
+   "label": "Boost"
+  },
+  "v_atc_loading_area_request": {
+   "kb": "ralt+n",
+   "mode": "tap",
+   "label": "Request Cargo Loading"
+  },
+  "v_atc_request": {
+   "kb": "lalt+n",
+   "mode": "tap",
+   "label": "Request Landing"
+  },
+  "v_auto_targeting_toggle_long": {
+   "kb": "t",
+   "mode": "hold",
+   "label": "Auto Targeting - Toggle On/Off (Long Press)"
+  },
+  "v_autoland": {
+   "kb": "n",
+   "mode": "hold",
+   "label": "Autoland"
+  },
+  "v_brake": {
+   "kb": "x",
+   "mode": "hold",
+   "label": "Brake"
+  },
+  "v_dock_toggle_view": {
+   "kb": "0",
+   "mode": "hold",
+   "label": "Toggle Docking Camera"
+  },
+  "v_eject": {
+   "kb": "ralt+y",
+   "mode": "tap",
+   "label": "Eject"
+  },
+  "v_emergency_exit": {
+   "kb": "lshift+u",
+   "mode": "tap",
+   "label": "Emergency Exit Seat"
+  },
+  "v_engineering_assignment_engine_decrease": {
+   "kb": "lalt+f6",
+   "mode": "tap",
+   "label": "Engines - Decrease (Tap)"
+  },
+  "v_engineering_assignment_engine_increase": {
+   "kb": "f6",
+   "mode": "tap",
+   "label": "Engines - Increase (Tap)"
+  },
+  "v_engineering_assignment_reset": {
+   "kb": "f8",
+   "mode": "tap",
+   "label": "Reset Assignments"
+  },
+  "v_engineering_assignment_shields_decrease": {
+   "kb": "lalt+f7",
+   "mode": "tap",
+   "label": "Shields - Decrease (Tap)"
+  },
+  "v_engineering_assignment_shields_increase": {
+   "kb": "f7",
+   "mode": "tap",
+   "label": "Shields - Increase (Tap)"
+  },
+  "v_engineering_assignment_weapons_decrease": {
+   "kb": "lalt+f5",
+   "mode": "tap",
+   "label": "Weapons - Decrease (Tap)"
+  },
+  "v_engineering_assignment_weapons_increase": {
+   "kb": "f5",
+   "mode": "tap",
+   "label": "Weapons - Increase (Tap)"
+  },
+  "v_flightready": {
+   "kb": "ralt+r",
+   "mode": "tap",
+   "label": "Flight / Systems Ready"
+  },
+  "v_horn": {
+   "kb": "space",
+   "mode": "tap",
+   "label": "Horn"
+  },
+  "v_hud_open_scoreboard": {
+   "kb": "f1",
+   "mode": "tap",
+   "label": "Scoreboard"
+  },
+  "v_ifcs_reset_gmeter_max": {
+   "kb": "ralt+c",
+   "mode": "tap",
+   "label": "Reset Flight Accelerometer"
+  },
+  "v_ifcs_throttle_swap_mode": {
+   "kb": "lalt+c",
+   "mode": "tap",
+   "label": "Throttle - Cruise Mode - Toggle"
+  },
+  "v_ifcs_vector_decoupling_toggle": {
+   "kb": "c",
+   "mode": "tap",
+   "label": "IFCS Vector Decoupling Toggle"
+  },
+  "v_invoke_ping": {
+   "kb": "tab",
+   "mode": "hold",
+   "label": "Activate Ping (Hold & Release)"
+  },
+  "v_jettison_volatile_cargo": {
+   "kb": "lalt+j",
+   "mode": "tap",
+   "label": "Jettison Cargo"
+  },
+  "v_light_amplification_toggle": {
+   "kb": "ralt+l",
+   "mode": "tap",
+   "label": "Light Amplification Toggle"
+  },
+  "v_lights": {
+   "kb": "l",
+   "mode": "tap",
+   "label": "Headlights (Toggle)"
+  },
+  "v_lock_rotation": {
+   "kb": "rshift",
+   "mode": "tap",
+   "label": "Lock Pitch / Yaw Movement (Toggle / Hold)"
+  },
+  "v_look_ahead_enable": {
+   "kb": "lalt+l",
+   "mode": "tap",
+   "label": "Enable / Disable Look Ahead"
+  },
+  "v_master_mode_cycle_long": {
+   "kb": "b",
+   "mode": "hold",
+   "label": "Cycle Master Mode (Long Press)"
+  },
+  "v_mfd_interact_cycle_backwards_short": {
+   "kb": "lalt+q",
+   "mode": "tap",
+   "label": "MFD - Cycle Page - Backwards (Short Press)"
+  },
+  "v_mfd_interact_cycle_forwards_short": {
+   "kb": "lalt+e",
+   "mode": "tap",
+   "label": "MFD - Cycle Page - Forwards (Short Press)"
+  },
+  "v_mgv_switch_brake_on_idle": {
+   "kb": "c",
+   "mode": "tap",
+   "label": "Toggle Auto Braking On Idle"
+  },
+  "v_mining_use_consumable1": {
+   "kb": "lalt+1",
+   "mode": "tap",
+   "label": "Activate Mining Module (Slot 1)"
+  },
+  "v_mining_use_consumable2": {
+   "kb": "lalt+2",
+   "mode": "tap",
+   "label": "Activate Mining Module (Slot 2)"
+  },
+  "v_mining_use_consumable3": {
+   "kb": "lalt+3",
+   "mode": "tap",
+   "label": "Activate Mining Module (Slot 3)"
+  },
+  "v_mining_use_permanent_modifier": {
+   "kb": "lalt+4",
+   "mode": "tap",
+   "label": "Toggle Laser Beam (High / Low)"
+  },
+  "v_move_back": {
+   "kb": "s",
+   "mode": "tap",
+   "label": "Drive Backward"
+  },
+  "v_move_forward": {
+   "kb": "w",
+   "mode": "tap",
+   "label": "Drive Forward"
+  },
+  "v_pitch_down": {
+   "kb": "up",
+   "mode": "tap",
+   "label": "Pitch Down"
+  },
+  "v_pitch_up": {
+   "kb": "down",
+   "mode": "tap",
+   "label": "Pitch Up"
+  },
+  "v_power_throttle_down": {
+   "kb": "f9",
+   "mode": "tap",
+   "label": "Decrease Throttle"
+  },
+  "v_power_throttle_max": {
+   "kb": "f10",
+   "mode": "double",
+   "label": "Increase Throttle to Max"
+  },
+  "v_power_throttle_min": {
+   "kb": "f9",
+   "mode": "double",
+   "label": "Decrease Throttle to Min"
+  },
+  "v_power_throttle_up": {
+   "kb": "f10",
+   "mode": "tap",
+   "label": "Increase Throttle"
+  },
+  "v_power_toggle": {
+   "kb": "u",
+   "mode": "tap",
+   "label": "Toggle Power - All"
+  },
+  "v_power_toggle_shields": {
+   "kb": "o",
+   "mode": "tap",
+   "label": "Toggle Power - Shields"
+  },
+  "v_power_toggle_thrusters": {
+   "kb": "i",
+   "mode": "tap",
+   "label": "Toggle Power - Thrusters"
+  },
+  "v_power_toggle_weapons": {
+   "kb": "p",
+   "mode": "tap",
+   "label": "Toggle Power - Weapons"
+  },
+  "v_roll_left": {
+   "kb": "q",
+   "mode": "tap",
+   "label": "Roll Left"
+  },
+  "v_roll_right": {
+   "kb": "e",
+   "mode": "tap",
+   "label": "Roll Right"
+  },
+  "v_salvage_reset_gimbal": {
+   "kb": "lalt+g",
+   "mode": "tap",
+   "label": "Salvage Mode Gimbal Reset"
+  },
+  "v_salvage_toggle_gimbal_mode": {
+   "kb": "g",
+   "mode": "tap",
+   "label": "Salvage Mode Gimbal (Toggle)"
+  },
+  "v_self_destruct": {
+   "kb": "backspace",
+   "mode": "hold",
+   "label": "Self Destruct"
+  },
+  "v_space_brake": {
+   "kb": "x",
+   "mode": "tap",
+   "label": "Spacebrake"
+  },
+  "v_starmap": {
+   "kb": "f2",
+   "mode": "tap",
+   "label": "Map"
+  },
+  "v_strafe_back": {
+   "kb": "s",
+   "mode": "tap",
+   "label": "Throttle - Decrease"
+  },
+  "v_strafe_down": {
+   "kb": "lctrl",
+   "mode": "tap",
+   "label": "Strafe Down (Abs.)"
+  },
+  "v_strafe_forward": {
+   "kb": "w",
+   "mode": "tap",
+   "label": "Throttle - Increase"
+  },
+  "v_strafe_left": {
+   "kb": "a",
+   "mode": "tap",
+   "label": "Strafe Left (Abs.)"
+  },
+  "v_strafe_right": {
+   "kb": "d",
+   "mode": "tap",
+   "label": "Strafe Right (Abs.)"
+  },
+  "v_strafe_trim_reset_long": {
+   "kb": "x",
+   "mode": "hold",
+   "label": "Throttle - Trim - Release (Long Press)"
+  },
+  "v_strafe_trim_reset_short": {
+   "kb": "x",
+   "mode": "tap",
+   "label": "Throttle - Trim - Release (Short Press)"
+  },
+  "v_strafe_up": {
+   "kb": "space",
+   "mode": "tap",
+   "label": "Strafe Up (Abs.)"
+  },
+  "v_target_cycle_all_fwd": {
+   "kb": "7",
+   "mode": "tap",
+   "label": "Cycle Lock - All - Forward"
+  },
+  "v_target_cycle_all_reset": {
+   "kb": "7",
+   "mode": "tap",
+   "label": "Cycle Lock - All - Reset to Closest"
+  },
+  "v_target_cycle_attacker_fwd": {
+   "kb": "4",
+   "mode": "tap",
+   "label": "Cycle Lock - Attackers - Forward"
+  },
+  "v_target_cycle_attacker_reset": {
+   "kb": "4",
+   "mode": "tap",
+   "label": "Cycle Lock - Attackers - Reset to Closest"
+  },
+  "v_target_cycle_friendly_fwd": {
+   "kb": "6",
+   "mode": "tap",
+   "label": "Cycle Lock - Friendlies - Forward"
+  },
+  "v_target_cycle_friendly_reset": {
+   "kb": "6",
+   "mode": "tap",
+   "label": "Cycle Lock - Friendlies - Reset to Closest"
+  },
+  "v_target_cycle_hostile_fwd": {
+   "kb": "5",
+   "mode": "tap",
+   "label": "Cycle Lock - Hostiles - Forward"
+  },
+  "v_target_cycle_hostile_reset": {
+   "kb": "5",
+   "mode": "tap",
+   "label": "Cycle Lock - Hostiles - Reset to Closest"
+  },
+  "v_target_cycle_in_view_fwd": {
+   "kb": "t",
+   "mode": "tap",
+   "label": "Cycle Lock - In View - Forward"
+  },
+  "v_target_cycle_in_view_reset": {
+   "kb": "t",
+   "mode": "tap",
+   "label": "Cycle Lock - In View - Under Reticle"
+  },
+  "v_target_cycle_subitem_fwd": {
+   "kb": "r",
+   "mode": "tap",
+   "label": "Cycle Lock - Sub-Target - Forward"
+  },
+  "v_target_cycle_subitem_reset": {
+   "kb": "lalt+r",
+   "mode": "tap",
+   "label": "Cycle Lock - Sub-Target - Reset to Main Target"
+  },
+  "v_target_hail": {
+   "kb": "9",
+   "mode": "tap",
+   "label": "Hail Target"
+  },
+  "v_target_remove_all_pins": {
+   "kb": "0",
+   "mode": "tap",
+   "label": "Remove All Pinned Targets"
+  },
+  "v_target_toggle_lock_index_1": {
+   "kb": "1",
+   "mode": "tap",
+   "label": "Pin Index 1 - Lock / Unlock Pinned Target"
+  },
+  "v_target_toggle_lock_index_2": {
+   "kb": "2",
+   "mode": "tap",
+   "label": "Pin Index 2 - Lock / Unlock Pinned Target"
+  },
+  "v_target_toggle_lock_index_3": {
+   "kb": "3",
+   "mode": "tap",
+   "label": "Pin Index 3 - Lock / Unlock Pinned Target"
+  },
+  "v_target_toggle_pin_index_1": {
+   "kb": "lalt+1",
+   "mode": "tap",
+   "label": "Pin Index 1 - Pin / Unpin Selected Target"
+  },
+  "v_target_toggle_pin_index_2": {
+   "kb": "lalt+2",
+   "mode": "tap",
+   "label": "Pin Index 2 - Pin / Unpin Selected Target"
+  },
+  "v_target_toggle_pin_index_3": {
+   "kb": "lalt+3",
+   "mode": "tap",
+   "label": "Pin Index 3 - Pin / Unpin Selected Target"
+  },
+  "v_target_unlock": {
+   "kb": "lalt+t",
+   "mode": "tap",
+   "label": "Unlock Current Target"
+  },
+  "v_toggle_all_portlocks": {
+   "kb": "ralt+k",
+   "mode": "tap",
+   "label": "Port Lock Toggle All"
+  },
+  "v_toggle_landing_system": {
+   "kb": "n",
+   "mode": "tap",
+   "label": "Landing System (Toggle)"
+  },
+  "v_toggle_mining_mode": {
+   "kb": "m",
+   "mode": "tap",
+   "label": "Toggle Mining Operator Mode"
+  },
+  "v_toggle_refuel_mode": {
+   "kb": "m",
+   "mode": "tap",
+   "label": "Toggle Refuel Operator Mode"
+  },
+  "v_toggle_salvage_mode": {
+   "kb": "m",
+   "mode": "tap",
+   "label": "Toggle Salvage Operator Mode"
+  },
+  "v_toggle_scan_mode": {
+   "kb": "v",
+   "mode": "tap",
+   "label": "Toggle Scanning Operator Mode"
+  },
+  "v_transform_cycle": {
+   "kb": "lalt+k",
+   "mode": "tap",
+   "label": "Cycle Configuration"
+  },
+  "v_view_cycle_fwd": {
+   "kb": "f4",
+   "mode": "tap",
+   "label": "Cycle Camera View"
+  },
+  "v_view_freelook_mode": {
+   "kb": "z",
+   "mode": "hold",
+   "label": "Freelook (Hold)"
+  },
+  "v_view_look_behind": {
+   "kb": "comma",
+   "mode": "hold",
+   "label": "Look Behind"
+  },
+  "v_vtol_toggle": {
+   "kb": "k",
+   "mode": "tap",
+   "label": "Toggle VTOL"
+  },
+  "v_weapon_aim_type_cycle": {
+   "kb": "ralt+g",
+   "mode": "tap",
+   "label": "Aim Mode - Cycle"
+  },
+  "v_weapon_countermeasure_decoy_burst_decrease": {
+   "kb": "lalt+h",
+   "mode": "tap",
+   "label": "Decoy - Decrease Burst Size (Tap)"
+  },
+  "v_weapon_countermeasure_decoy_burst_increase": {
+   "kb": "ralt+h",
+   "mode": "tap",
+   "label": "Decoy - Increase Burst Size (Tap)"
+  },
+  "v_weapon_countermeasure_decoy_launch": {
+   "kb": "h",
+   "mode": "tap",
+   "label": "Decoy - Launch Burst (Tap), Set and Launch Burst (Hold)"
+  },
+  "v_weapon_countermeasure_noise_launch": {
+   "kb": "j",
+   "mode": "tap",
+   "label": "Noise - Deploy (Tap)"
+  },
+  "v_weapon_gimbals_state_toggle": {
+   "kb": "g",
+   "mode": "tap",
+   "label": "Gimbal State - Toggle Locked / Unlocked"
+  },
+  "v_weapon_increase_max_missiles": {
+   "kb": "g",
+   "mode": "tap",
+   "label": "Increase Number of Armed Missiles"
+  },
+  "v_weapon_reset_max_missiles": {
+   "kb": "lalt+g",
+   "mode": "tap",
+   "label": "Reset Number of Armed Missiles"
+  },
+  "v_yaw_left": {
+   "kb": "left",
+   "mode": "tap",
+   "label": "Yaw Left"
+  },
+  "v_yaw_right": {
+   "kb": "right",
+   "mode": "tap",
+   "label": "Yaw Right"
+  },
+  "view_enable_camview_mode": {
+   "kb": "f4",
+   "mode": "tap",
+   "label": "Advanced Camera Controls Modifier (Hold)"
+  },
+  "view_fov_in": {
+   "kb": "np_add",
+   "mode": "tap",
+   "label": "Increase FoV"
+  },
+  "view_fov_out": {
+   "kb": "np_subtract",
+   "mode": "tap",
+   "label": "Decrease FoV"
+  },
+  "view_fstop_out": {
+   "kb": "end",
+   "mode": "tap",
+   "label": "Decrease DoF"
+  },
+  "view_load_view_1": {
+   "kb": "np_1",
+   "mode": "tap",
+   "label": "Load View 1"
+  },
+  "view_load_view_2": {
+   "kb": "np_2",
+   "mode": "tap",
+   "label": "Load View 2"
+  },
+  "view_load_view_3": {
+   "kb": "np_3",
+   "mode": "tap",
+   "label": "Load View 3"
+  },
+  "view_load_view_4": {
+   "kb": "np_4",
+   "mode": "tap",
+   "label": "Load View 4"
+  },
+  "view_load_view_5": {
+   "kb": "np_5",
+   "mode": "tap",
+   "label": "Load View 5"
+  },
+  "view_load_view_6": {
+   "kb": "np_6",
+   "mode": "tap",
+   "label": "Load View 6"
+  },
+  "view_load_view_7": {
+   "kb": "np_7",
+   "mode": "tap",
+   "label": "Load View 7"
+  },
+  "view_load_view_8": {
+   "kb": "np_8",
+   "mode": "tap",
+   "label": "Load View 8"
+  },
+  "view_load_view_9": {
+   "kb": "np_9",
+   "mode": "tap",
+   "label": "Load View 9"
+  },
+  "view_reset_saved": {
+   "kb": "np_0",
+   "mode": "hold",
+   "label": "Clear Saved View"
+  },
+  "view_restore_defaults": {
+   "kb": "np_multiply",
+   "mode": "tap",
+   "label": "Reset Current View"
+  },
+  "view_save_view_1": {
+   "kb": "np_1",
+   "mode": "hold",
+   "label": "Save View 1"
+  },
+  "view_save_view_2": {
+   "kb": "np_2",
+   "mode": "hold",
+   "label": "Save View 2"
+  },
+  "view_save_view_3": {
+   "kb": "np_3",
+   "mode": "hold",
+   "label": "Save View 3"
+  },
+  "view_save_view_4": {
+   "kb": "np_4",
+   "mode": "hold",
+   "label": "Save View 4"
+  },
+  "view_save_view_5": {
+   "kb": "np_5",
+   "mode": "hold",
+   "label": "Save View 5"
+  },
+  "view_save_view_6": {
+   "kb": "np_6",
+   "mode": "hold",
+   "label": "Save View 6"
+  },
+  "view_save_view_7": {
+   "kb": "np_7",
+   "mode": "hold",
+   "label": "Save View 7"
+  },
+  "view_save_view_8": {
+   "kb": "np_8",
+   "mode": "hold",
+   "label": "Save View 8"
+  },
+  "view_save_view_9": {
+   "kb": "np_9",
+   "mode": "hold",
+   "label": "Save View 9"
+  },
+  "view_switch_to_alternative": {
+   "kb": "f4",
+   "mode": "tap",
+   "label": "Advanced Camera Controls Modifier (Hold)"
+  },
+  "visor_wipe": {
+   "kb": "lalt+x",
+   "mode": "tap",
+   "label": "Wipe Helmet Visor"
+  },
+  "weapon_auxiliary_action": {
+   "kb": "u",
+   "mode": "tap",
+   "label": "FPS Underbarrel Attachment Action"
+  },
+  "weapon_change_firemode": {
+   "kb": "b",
+   "mode": "tap",
+   "label": "Change Fire Mode"
+  },
+  "weapon_zeroing_decrease": {
+   "kb": "pgdn",
+   "mode": "tap",
+   "label": "Weapon Zeroing Decrease"
+  },
+  "weapon_zeroing_increase": {
+   "kb": "pgup",
+   "mode": "tap",
+   "label": "Weapon Zeroing Increase / Auto"
+  },
+  "zgt_detach": {
+   "kb": "y",
+   "mode": "tap",
+   "label": "Detach From Surface"
+  },
+  "zgt_launch": {
+   "kb": "space",
+   "mode": "hold",
+   "label": "Launch From Surface"
+  },
+  "zgt_roll_left": {
+   "kb": "q",
+   "mode": "tap",
+   "label": "Roll Left"
+  },
+  "zgt_roll_right": {
+   "kb": "e",
+   "mode": "tap",
+   "label": "Roll Right"
+  }
+ }
+}

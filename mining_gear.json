@@ -1,0 +1,28 @@
+{
+  "_comment": "Editable. Fractions: -0.30 = -30%. Stats from the Star Citizen Wiki (starcitizen.tools) item pages, game version 4.10.3-LIVE.13165946, read 2026-11-27. Add your own lasers/modules the same way.",
+  "_source": "https://starcitizen.tools/<item name> (Helix_I_Mining_Laser, Rieger-C3_Module, Deluge_Module, Sabir, OptiMax, BoreMax, Okunis, Stalwart, WaveShift)",
+  "lasers": {
+    "Helix I": {"size": 1, "max_power": 3900, "min_power": 780, "resistance": -0.30, "charge_window": -0.40, "inert": -0.30,
+                "source": "https://starcitizen.tools/Helix_I_Mining_Laser"}
+  },
+  "modules": {
+    "Rieger-C3": {"type": "passive", "power": 0.25, "charge_window": -0.01,
+                  "source": "https://starcitizen.tools/Rieger-C3_Module"},
+    "Deluge":    {"type": "passive", "power": 0.15, "resistance": -0.155,
+                  "source": "https://starcitizen.tools/Deluge_Module"}
+  },
+  "gadgets": {
+    "Sabir":     {"resistance": -0.50, "instability": 0.15, "charge_window": 0.50,
+                  "effects": "-50% resistance, +15% instability, +50% charge window", "source": "https://starcitizen.tools/Sabir"},
+    "OptiMax":   {"resistance": -0.25, "charge_window": -0.30, "cluster": 0.60,
+                  "effects": "-25% resistance, -30% charge window, +60% cluster", "source": "https://starcitizen.tools/OptiMax"},
+    "BoreMax":   {"resistance": 0.10, "instability": -0.70, "cluster": 0.30,
+                  "effects": "+10% resistance, -70% instability, +30% cluster", "source": "https://starcitizen.tools/BoreMax"},
+    "Okunis":    {"charge_window": 0.50, "charge_rate": 1.00, "cluster": -0.20,
+                  "effects": "+50% charge window, +100% charge rate, -20% cluster", "source": "https://starcitizen.tools/Okunis"},
+    "Stalwart":  {"instability": -0.35, "charge_window": -0.30, "charge_rate": 0.50, "cluster": 0.30,
+                  "effects": "-35% instability, -30% charge window, +50% charge rate, +30% cluster", "source": "https://starcitizen.tools/Stalwart"},
+    "WaveShift": {"instability": -0.35, "charge_window": 1.00, "charge_rate": -0.30,
+                  "effects": "-35% instability, +100% charge window, -30% charge rate", "source": "https://starcitizen.tools/WaveShift"}
+  }
+}

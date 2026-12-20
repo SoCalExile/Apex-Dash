@@ -1,0 +1,76 @@
+name: Bug report
+description: Report something in the Apex Dynamics Flight Dash that isn't working right.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing the Apex Dynamics Flight Dash! Please fill in as much as you can.
+
+        > **Never paste your Star Citizen telemetry passphrase** (or any password or token) here. If a log line shows it, replace it with `[removed]` before posting.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A short summary of the problem, and what you expected to happen instead.
+      placeholder: e.g. The mining ore card stayed on "reading the HUD…" after a scan.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What were you doing just before it happened?
+      placeholder: |
+        1. Start the dash with ...
+        2. Enter the ship and ...
+        3. ...
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Dash mode / screen
+      description: Where did the problem happen?
+      options:
+        - Flight
+        - Mining
+        - FPS
+        - Betty / Audio
+        - Telemetry / Bridge
+        - Launcher / Setup
+        - Web / Tablet UI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: display
+    attributes:
+      label: Display / client setup
+      description: How do you run the dash? Include the screen or device and its resolution if you know it.
+      placeholder: e.g. Native Dash on the Xeneon Edge (2560x720) under the main monitor, or tablet browser (Kindle Fire, 1280x800)
+    validations:
+      required: false
+  - type: input
+    id: sc-version
+    attributes:
+      label: Star Citizen patch version
+      placeholder: e.g. 5.0 PTU, 4.11.3 LIVE
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log snippet
+      description: Paste the relevant lines from `nativedash.log`, `bridge.log`, or the `start.bat` window. **Never paste your Star Citizen telemetry passphrase.** Remove it first if it appears.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked that no telemetry passphrase, password, or other secret is included above.
+          required: true

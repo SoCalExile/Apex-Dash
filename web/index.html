@@ -1,0 +1,1677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#04080c">
+<title>Apex Dynamics · Flight Dash</title>
+<style>
+:root{
+  --bg:#03070b; --panel:#07111a; --panel2:#0a1824; --line:#14364a; --line2:#1f5674;
+  --cyan:#3fd6ff; --cyan2:#1b8fb3; --amber:#ffb23f; --red:#ff3b3b; --green:#41f2a0; --dim:#5f8597; --text:#cfe9f5;
+  --mono: "Cascadia Mono","Consolas","Roboto Mono","DejaVu Sans Mono",ui-monospace,monospace;
+  --sans: "Bahnschrift","Segoe UI","Roboto Condensed","Roboto","Helvetica Neue",Arial,sans-serif;
+  --gap: 10px; --rad: 6px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);
+  -webkit-user-select:none;user-select:none;touch-action:manipulation;overscroll-behavior:none}
+body{min-height:100vh;background:
+  radial-gradient(ellipse at 50% -20%, #0b2333 0%, transparent 60%),
+  repeating-linear-gradient(0deg, rgba(63,214,255,.025) 0 1px, transparent 1px 4px), var(--bg)}
+header{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,#081521,#050c13);position:sticky;top:0;z-index:5}
+.logo{font-weight:700;letter-spacing:.25em;color:var(--cyan);font-size:15px;white-space:nowrap}
+.logo b{color:var(--amber)}
+.logo{display:flex;align-items:center;gap:8px;min-width:0}
+.logo img{height:30px;width:auto;max-width:90px;object-fit:contain;display:block}
+.logo .wm{display:flex;flex-direction:column;line-height:1;min-width:0}
+.logo .wm1{letter-spacing:.22em;font-size:15px}
+.logo .wm1 b{padding:0 .15em;font-weight:700}
+.logo small{font:600 9px var(--mono);letter-spacing:.42em;color:var(--amber);margin-top:3px;opacity:.9}
+body.compact .logo img{height:24px;max-width:40px} body.compact .logo{gap:5px}
+body.compact .logo .wm1{font-size:13px;letter-spacing:.16em} body.compact .logo small{font-size:8px;letter-spacing:.3em}
+#ship{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line2);border-radius:999px;
+  font-size:12px;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--dim);display:inline-block}
+.pill.live i{background:var(--green);box-shadow:0 0 8px var(--green)}
+.pill.demo i{background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+.pill.searching i,.pill.connecting i,.pill.warn i,.pill.starting i{background:var(--amber);animation:blink 1s steps(2) infinite}
+.pill.error i,.pill.offline i{background:var(--red);animation:blink .6s steps(2) infinite}
+.pill.stale i{background:var(--amber)}
+#master{display:none;padding:4px 10px;border:1px solid var(--red);color:var(--red);border-radius:4px;font-weight:700;letter-spacing:.15em;font-size:12px}
+#master.on{display:inline-block;animation:flash .7s steps(2) infinite}
+.hbtn{background:transparent;border:1px solid var(--line2);color:var(--cyan);border-radius:4px;padding:6px 10px;font:600 12px var(--sans);letter-spacing:.1em;min-height:34px}
+.hbtn:active{background:var(--line)}
+#clock{font-family:var(--mono);color:var(--dim);font-size:13px}
+#statusbar{display:none;padding:10px 14px;border-bottom:1px solid #4a3410;background:#1a1206;color:var(--amber);font-size:14px;line-height:1.35}
+#statusbar.show{display:block}
+#statusbar.err{background:#200808;border-color:#5a1414;color:#ff8a8a}
+#statusbar small{display:block;color:#c9a46a;margin-top:2px}
+main{display:grid;gap:var(--gap);padding:var(--gap);
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);
+  grid-template-areas:"flight power controls" "flight power modes" "defense warn vitals" "weapons actions actions" "raw raw raw"}
+.panel{position:relative;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+  border-radius:var(--rad);padding:10px 12px 12px;min-width:0;min-height:0;overflow:hidden}
+.panel::before,.panel::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--cyan2);pointer-events:none}
+.panel::before{top:-1px;left:-1px;border-right:0;border-bottom:0}
+.panel::after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.panel h2{margin:0 0 8px;font-size:12px;letter-spacing:.28em;color:var(--cyan);font-weight:600;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+.panel h2 span{color:var(--dim);letter-spacing:.1em;font-weight:400}
+#p-flight{grid-area:flight}#p-power{grid-area:power}#p-controls{grid-area:controls}#p-defense{grid-area:defense}
+#p-warn{grid-area:warn}#p-modes{grid-area:modes}#p-vitals{grid-area:vitals}#p-weapons{grid-area:weapons}#p-actions{grid-area:actions}#p-raw{grid-area:raw}
+
+#p-weapons.scanmode{display:flex;flex-direction:column;min-height:0;overflow:auto}
+#p-weapons.scanmode #weapons{display:none}
+#scanresults{display:none;flex:1 1 auto;min-height:0;flex-direction:column;gap:8px}
+#p-weapons.scanmode #scanresults{display:flex}
+.scanresults .st{font:600 11px var(--mono);letter-spacing:.12em;color:var(--dim)}
+.scanresults .st.live{color:var(--green)}
+.scanresults .sv{font:800 clamp(28px,4.4vw,56px)/1 var(--mono);color:var(--text);letter-spacing:.03em}
+.scanresults .sd{font:600 16px/1.3 var(--sans);color:var(--green)}
+.scanresults .sd small,.scanresults .sempty{display:block;font:600 13px/1.35 var(--sans);color:var(--dim)}
+.scanrows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.scanrow{border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:72px;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.scanrow .k{font:700 11px var(--mono);letter-spacing:.1em;color:var(--dim);text-transform:uppercase}
+.scanrow .n{font:800 26px/1.1 var(--mono);color:var(--dim)}
+.scanrow.on{border-color:#1d6b47;background:#08261a}
+.scanrow.on .n{color:var(--green)}
+.scanships{font:600 16px/1.35 var(--sans);color:var(--text)}
+.scanresults .sbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.empty{color:var(--dim);font-size:13px;padding:6px 0;font-style:italic}
+
+/* gauges */
+.flightwrap{display:flex;flex-direction:column;align-items:center;gap:6px;height:100%}
+.speed{position:relative;width:100%;max-width:340px;aspect-ratio:1.35}
+.speed svg,.mini svg{width:100%;height:100%;display:block}
+.speed .num{position:absolute;left:0;right:0;top:40%;text-align:center;font:700 clamp(34px,6.5vw,64px)/1 var(--mono);color:var(--text);text-shadow:0 0 14px rgba(63,214,255,.45)}
+.speed .unit{position:absolute;left:0;right:0;top:67%;text-align:center;color:var(--dim);font-size:12px;letter-spacing:.3em}
+.speed .sub{position:absolute;left:0;right:0;top:79%;text-align:center;color:var(--amber);font:600 14px var(--mono);letter-spacing:.15em}
+.minis{display:flex;gap:10px;width:100%;justify-content:center}
+.mini{position:relative;flex:1;max-width:160px;aspect-ratio:1.25}
+.mini .num{position:absolute;left:0;right:0;top:40%;text-align:center;font:700 clamp(18px,3vw,28px)/1 var(--mono)}
+.mini .lbl{position:absolute;left:0;right:0;top:72%;text-align:center;color:var(--dim);font-size:11px;letter-spacing:.25em}
+.trk{fill:none;stroke:#0f2635;stroke-linecap:round}
+.val{fill:none;stroke:var(--cyan);stroke-linecap:round;transition:stroke-dasharray .15s linear,stroke .3s}
+.val.warn{stroke:var(--amber)}.val.crit{stroke:var(--red)}
+.tick{stroke:#1d4a62;stroke-width:2}
+.kv{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:center;font:12px var(--mono);color:var(--dim)}
+.kv b{color:var(--text);font-weight:600}
+
+/* bars */
+.bars{display:flex;flex-direction:column;gap:7px}
+.bar{display:grid;grid-template-columns:minmax(70px,34%) 1fr 56px;align-items:center;gap:8px;font-size:12px}
+.bar .n{color:var(--text);text-transform:uppercase;letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t{height:14px;background:#0c1f2b;border:1px solid var(--line);border-radius:3px;overflow:hidden;position:relative}
+.bar .f{height:100%;background:linear-gradient(90deg,var(--cyan2),var(--cyan));width:0;transition:width .15s linear}
+.bar .t.pips{background:repeating-linear-gradient(90deg,transparent 0 calc(var(--pw) - 2px),#03070b calc(var(--pw) - 2px) var(--pw)),#0c1f2b}
+.bar .t.pips .f{background:repeating-linear-gradient(90deg,var(--cyan) 0 calc(var(--pw) - 2px),transparent calc(var(--pw) - 2px) var(--pw))}
+.bar .v{font:12px var(--mono);text-align:right;color:var(--dim)}
+.bar.warn .f{background:var(--amber)}.bar.crit .f{background:var(--red)}
+.shieldgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.hullrow{margin-top:10px}
+
+/* warnings */
+.warns{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px}
+.wl{border:1px solid var(--line);border-radius:4px;padding:8px 6px;text-align:center;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#3b5866;background:#06101a;min-height:38px;display:flex;align-items:center;justify-content:center;line-height:1.15}
+.wl.on{color:#fff;background:#5a0b0b;border-color:var(--red);box-shadow:0 0 12px rgba(255,59,59,.5);animation:flash .7s steps(2) infinite}
+.wl.amber.on{background:#4a3206;border-color:var(--amber);box-shadow:0 0 12px rgba(255,178,63,.4)}
+
+/* controls */
+.toggles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tg{position:relative;border:1px solid var(--line2);border-radius:6px;background:#06121c;color:var(--text);
+  min-height:74px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-family:var(--sans)}
+.tg .tl{font-size:12px;letter-spacing:.2em;color:var(--dim)}
+.tg .ts{font:700 15px var(--mono);letter-spacing:.04em;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tg .led{position:absolute;top:7px;right:8px;width:9px;height:9px;border-radius:50%;background:#173040}
+.tg.on{border-color:var(--cyan);background:linear-gradient(180deg,#0b2a3a,#07141e)}
+.tg.on .led{background:var(--green);box-shadow:0 0 8px var(--green)}
+.tg.on .ts{color:var(--cyan)}
+.tg.alert{border-color:var(--amber)} .tg.alert .ts{color:var(--amber)}
+.noact{opacity:.6}
+.tg.noact::after,.mb.noact::after,.pbig.noact::after{content:"N/A";position:absolute;bottom:3px;left:0;right:0;text-align:center;font-size:8px;letter-spacing:.2em;color:#35596b}
+.kb{position:absolute;bottom:3px;left:0;right:0;text-align:center;font:600 9px var(--mono);letter-spacing:.05em;color:var(--amber)}
+.kb.unv{color:#ff8a5c}
+/* modes */
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mb{position:relative;border:1px solid var(--line2);border-radius:6px;background:#06121c;color:var(--text);min-height:64px;padding:6px 4px 14px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-family:var(--sans)}
+.mb .ml{font:700 15px var(--mono);letter-spacing:.08em}
+.mb .ms{font-size:9px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+.mb.on{border-color:var(--amber);background:linear-gradient(180deg,#3a2808,#140e04);box-shadow:inset 0 0 0 1px var(--amber)}
+.mb.on .ml{color:var(--amber)}
+.mb:active,.pbig:active,.pt:active,.pm:active{transform:scale(.97);background:#103246}
+.mb.sent,.pbig.sent,.pt.sent,.pm.sent{animation:sent .5s}
+/* power controls */
+.pwrtop{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.pbig{position:relative;border:1px solid var(--line2);border-radius:6px;background:#06121c;color:var(--text);min-height:56px;padding:4px 4px 14px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-family:var(--sans)}
+.pbig .tl{font-size:10px;letter-spacing:.18em;color:var(--dim)} .pbig .ts{font:700 14px var(--mono)}
+.pbig .led{position:absolute;top:6px;right:7px;width:9px;height:9px;border-radius:50%;background:#173040}
+.pbig.on{border-color:var(--green)} .pbig.on .led{background:var(--green);box-shadow:0 0 8px var(--green)} .pbig.on .ts{color:var(--green)}
+.pbig.off{border-color:var(--red)} .pbig.off .ts{color:var(--red)}
+.prow{display:grid;grid-template-columns:minmax(84px,30%) 48px minmax(0,1fr) 48px;gap:6px;align-items:center;margin-bottom:6px}
+.prow .pt{position:relative;min-height:48px;border:1px solid var(--line2);border-radius:5px;background:#06121c;color:var(--text);font:700 12px var(--sans);letter-spacing:.1em;padding:4px 6px 12px 18px;text-align:left}
+.prow .pt .led{position:absolute;left:7px;top:50%;margin-top:-8px;width:7px;height:7px;border-radius:50%;background:#173040}
+.prow .pt.on{border-color:var(--cyan)} .prow .pt.on .led{background:var(--green);box-shadow:0 0 6px var(--green)}
+.prow .pt .kb{left:auto;right:4px;text-align:right}
+.prow .pm{min-height:48px;border:1px solid var(--line2);border-radius:5px;background:#06121c;color:var(--cyan);font:700 24px/1 var(--mono);position:relative}
+.prow .pm .kb{display:none}
+.prow .pbar{display:flex;flex-direction:column;gap:3px;min-width:0}
+.prow .pbar .t{height:16px;background:#0c1f2b;border:1px solid var(--line);border-radius:3px;overflow:hidden;position:relative}
+.prow .pbar .t.pips{background:repeating-linear-gradient(90deg,transparent 0 calc(var(--pw) - 2px),#03070b calc(var(--pw) - 2px) var(--pw)),#0c1f2b}
+.prow .pbar .f{height:100%;background:linear-gradient(90deg,var(--cyan2),var(--cyan));transition:width .15s linear}
+.prow .pbar .t.pips .f{background:repeating-linear-gradient(90deg,var(--cyan) 0 calc(var(--pw) - 2px),transparent calc(var(--pw) - 2px) var(--pw))}
+.prow .pbar .v{font:11px var(--mono);color:var(--dim);text-align:center}
+.prow.off .pt{border-color:#5a1414;color:#ff8a8a}
+.pextra{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.tg:active,.ab:active{transform:scale(.97);background:#103246}
+.tg.sent{animation:sent .5s}
+@keyframes sent{0%{box-shadow:0 0 0 0 rgba(63,214,255,.8)}100%{box-shadow:0 0 0 14px rgba(63,214,255,0)}}
+
+/* vitals */
+.vitals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.vt{border:1px solid var(--line);border-radius:5px;padding:8px;background:#06101a;text-align:center}
+.vt .vl{font-size:10px;letter-spacing:.22em;color:var(--dim)}
+.vt .vv{font:700 22px var(--mono);margin:3px 0}
+.vt .vb{height:5px;background:#0c1f2b;border-radius:3px;overflow:hidden}
+.vt .vb i{display:block;height:100%;background:var(--green);width:0;transition:width .2s}
+.vt.warn .vv{color:var(--amber)} .vt.warn .vb i{background:var(--amber)}
+.vt.crit .vv{color:var(--red)} .vt.crit .vb i{background:var(--red)}
+.vt.crit{animation:flashb 1s steps(2) infinite}
+.heart{display:inline-block;color:var(--red)}
+
+/* weapons */
+.wp{display:grid;grid-template-columns:1fr 90px;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
+.wp:last-child{border-bottom:0}
+.wp .wn{font-size:13px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wp .wa{font:600 13px var(--mono);text-align:right}
+.wp .wx{grid-column:1/3;font:11px var(--mono);color:var(--dim)}
+.wp .bar{grid-column:1/3}
+
+/* actions */
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;max-height:300px;overflow:auto}
+.ab{border:1px solid var(--line2);background:#06121c;color:var(--text);border-radius:5px;min-height:46px;padding:6px;font:600 12px var(--sans);letter-spacing:.06em;text-transform:uppercase}
+
+/* raw */
+#p-raw .rawtools{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+#p-raw input[type=search]{flex:1;min-width:140px;background:#06101a;border:1px solid var(--line2);color:var(--text);padding:8px;border-radius:4px;font:13px var(--mono);-webkit-user-select:text;user-select:text}
+#p-raw label{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:5px}
+.rawtbl{font:12px/1.5 var(--mono);column-width:340px;column-gap:24px;-webkit-user-select:text;user-select:text}
+.rawtbl div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #0b1c27;break-inside:avoid}
+.rawtbl span:first-child{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rawtbl span:last-child{color:var(--text);white-space:nowrap}
+.rawtbl .chg span:last-child{color:var(--cyan)}
+#meta{font:11px var(--mono);color:var(--dim);margin-top:8px;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+#p-raw.collapsed .rawbody{display:none}
+
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0a1c28;border:1px solid var(--cyan2);color:var(--text);
+  padding:10px 16px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:20;max-width:90vw}
+#toast.show{opacity:1}#toast.bad{border-color:var(--red);color:#ffb0b0}
+
+@keyframes blink{50%{opacity:.25}}
+@keyframes flash{50%{filter:brightness(.45)}}
+@keyframes flashb{50%{border-color:var(--red)}}
+
+/* ---------- fit to viewport (no page scrolling, any size) ---------- */
+html,body{height:100vh;height:100dvh;overflow:hidden;min-height:0}
+body{min-height:0;position:fixed;inset:0}
+#app{position:absolute;left:0;top:0;width:100vw;height:100vh;height:100dvh;transform-origin:0 0;display:flex;flex-direction:column;overflow:hidden}
+#app > header{position:relative;flex:0 0 auto}
+#app > main{flex:1 1 auto;min-height:0;align-content:stretch}
+.panel.hide{display:none}
+#p-raw{position:absolute;inset:56px 10px 10px 10px;z-index:8;display:none;overflow:auto;background:var(--panel)}
+body.rawopen #p-raw{display:block}
+/* signature pad overlay */
+#p-sig{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,94%);z-index:9;display:none;box-shadow:0 10px 40px #000c}
+body.sigopenx #p-sig{display:block}
+#p-sig .sigwrap{display:flex;gap:14px;align-items:stretch}
+#p-sig .sigleft{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:8px}
+#p-sig .sigdisp{font:700 40px var(--mono);color:var(--text);text-align:right;border:1px solid var(--line2);border-radius:4px;padding:6px 10px;background:#06101a;letter-spacing:.04em}
+#p-sig .sigres{font:600 18px/1.35 var(--sans);color:var(--green)}
+#p-sig .sigres.none{color:var(--amber)}
+#p-sig .sigres small{display:block;font:12px/1.4 var(--sans);color:var(--dim);margin-top:4px}
+#p-sig .sigocr{font:12px/1.4 var(--sans);color:var(--dim)}
+#p-sig .sigocr b{color:var(--cyan)}
+#p-sig .sigpad{display:grid;grid-template-columns:repeat(3,64px);gap:6px;flex:0 0 auto}
+#p-sig .sigpad .hbtn{font:700 20px var(--mono);min-height:52px}
+#p-sig .sigpad .sigclose{grid-column:1 / span 3;font-size:13px}
+#p-sig .sigscan{align-self:flex-start;font-size:13px}
+.sigtrig{font:11px/1.35 var(--sans);color:var(--dim)}
+.sigbig .sbtns{display:flex;gap:8px;flex-wrap:wrap}
+.sigscan.busy{color:var(--green);border-color:#1d6b47;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.55}}
+#p-ore{position:relative}
+#p-ore h2 .sigopen{position:absolute;top:2px;right:6px;padding:2px 10px;font-size:11px;z-index:2;background:var(--panel)}
+#p-ore h2{padding-right:70px}
+.sigline{color:var(--green);font:600 12px var(--sans);margin-top:4px}
+#p-raw.collapsed .rawbody{display:block}
+/* context layouts (ON FOOT / SHIP / MINING): panels not in the current context's grid are hidden */
+.panel.ctxoff{display:none !important}
+#p-me{grid-area:me} #p-sigauto{grid-area:sig}
+body.strip[data-ctx=mine] #p-ore, body[data-ctx=mine] #p-ore{grid-area:ore;overflow:auto}
+#ctxbtn{min-width:76px} #ctxbtn b{color:var(--cyan);font-weight:700}
+#ctxbtn.man b{color:var(--amber)}
+#sigchip{display:none;font:700 13px var(--mono);color:var(--green);border:1px solid #1d6b47;border-radius:4px;padding:3px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;background:#08261a;cursor:pointer}
+#sigchip.on{display:inline-block} #sigchip.held{color:var(--dim);border-color:var(--line2);background:transparent}
+body[data-ctx=mine] #sigchip{display:none}
+.sigbig{display:flex;flex-direction:column;gap:6px;height:calc(100% - 26px);min-height:0}
+.sigbig .sv{font:800 clamp(34px,5.2vw,64px)/1 var(--mono);color:var(--text);letter-spacing:.03em}
+.sigbig .sd{font:700 22px/1.25 var(--sans);color:var(--green)}
+.sigbig .sd small{display:block;font:600 13px var(--sans);color:var(--dim);margin-top:2px}
+.sigbig .st{font:600 11px var(--mono);letter-spacing:.12em;color:var(--dim)}
+.sigbig .st.live{color:var(--green)} .sigbig .st.held{color:var(--amber)}
+.sigbig .salt{font:12px/1.4 var(--sans);color:var(--amber)}
+.sigbig .shist{margin-top:auto;font:12px/1.5 var(--mono);color:var(--dim);border-top:1px solid var(--line);padding-top:4px}
+.sigbig .shist b{color:var(--text);font-weight:600}
+.sigbig .sempty{font:14px/1.4 var(--sans);color:var(--dim)}
+.sigbig .hbtn{align-self:flex-start;font-size:12px;padding:4px 12px}
+#p-sigauto h2 span{color:var(--dim)}
+.me{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.me .mi{border:1px solid var(--line);border-radius:4px;padding:6px 8px;min-width:0}
+.me .mi span{display:block;font:10px var(--sans);letter-spacing:.12em;color:var(--dim)}
+.me .mi b{display:block;font:700 16px var(--mono);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me .mi.wide{grid-column:1 / -1}
+.me .mi .ok{color:var(--green)} .me .mi .bad{color:var(--red)}
+/* mining: ore readout and crack advisor bigger */
+body[data-ctx=mine] .orehead .rock{font-size:22px}
+body[data-ctx=mine] .orestats b{font-size:20px}
+body[data-ctx=mine] .verdict{font-size:20px;padding:10px 12px}
+body[data-ctx=mine] .verdict small{font-size:14px}
+body[data-ctx=mine] .orerow{font-size:14px;padding:4px 0}
+body[data-ctx=mine] .oretotal{font-size:18px}
+body[data-ctx=foot] #p-vitals, body[data-ctx=foot] #p-me{display:flex;flex-direction:column;min-height:0}
+body[data-ctx=foot] #p-vitals .vitals, body[data-ctx=foot] #p-me .me{flex:1 1 auto;min-height:0;align-content:stretch}
+body[data-ctx=foot] .vitals{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:10px}
+body[data-ctx=foot] .vt{display:flex;flex-direction:column;justify-content:center;height:100%;min-height:0;padding:12px 10px}
+body[data-ctx=foot] .vt .vl{font-size:12px}
+body[data-ctx=foot] .vt .vv{font-size:34px;margin:8px 0}
+body[data-ctx=foot] .vt .vb{height:8px;margin-top:auto}
+body[data-ctx=foot] .me{grid-auto-rows:minmax(min-content,1fr);align-content:stretch}
+body[data-ctx=foot] .me .mi{display:flex;flex-direction:column;justify-content:center;padding:10px 12px;overflow:visible}
+body[data-ctx=foot] .me .mi span{font-size:11px}
+body[data-ctx=foot] .me .mi b{font-size:20px;white-space:normal;overflow:visible;text-overflow:unset;line-height:1.25}
+.speed .num{font-size:clamp(34px,7vmin,64px)}
+/* size the speed digits to the dial itself (the page is scaled as a whole, so viewport units double-count) */
+body:not(.strip) .speed{container-type:inline-size}
+body:not(.strip) .speed .num{font-size:clamp(26px,17cqw,64px);top:36%}
+body:not(.strip) .speed .unit{top:66%}
+#p-flight{display:flex;flex-direction:column}
+/* ore scan card (oreocr.py, --ore-ocr) */
+#p-ore{grid-area:ore}
+body.strip.has-ore #p-ore{grid-area:vitals;overflow:auto} body.strip.has-ore #p-vitals{display:none}
+.orehead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.orehead .rock{font:700 17px var(--mono);letter-spacing:.06em;color:#c9a2ff}
+.diff{border:1px solid var(--line2);border-radius:4px;padding:2px 8px;font:700 12px var(--mono);letter-spacing:.12em}
+.diff.easy{color:var(--green);border-color:#1d6b47}.diff.medium{color:var(--cyan)}.diff.hard{color:var(--amber);border-color:#8a6416}
+.diff.extreme,.diff.impossible{color:#fff;background:#7a1010;border-color:var(--red)}
+.orewarn{color:var(--amber);font:600 11px var(--mono)}
+.uns{font-style:normal;color:var(--amber);text-decoration:underline dotted}
+.orestats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:6px}
+.orestats span{border:1px solid var(--line);border-radius:4px;padding:4px;text-align:center;font:10px var(--sans);letter-spacing:.12em;color:var(--dim)}
+.orestats b{display:block;font:700 15px var(--mono);color:var(--text);letter-spacing:0}
+.orestats .na,.oretotal .na{color:var(--dim);font-style:normal}
+.orestats sup{font-size:9px;color:var(--dim);margin-left:2px}
+.orehead .osrc{font:700 10px var(--sans);letter-spacing:.12em;color:var(--dim);border:1px solid var(--line2);border-radius:3px;padding:2px 5px}
+.verdict{border:2px solid var(--line2);border-radius:6px;padding:7px 10px;margin-bottom:6px;font:800 16px var(--sans);letter-spacing:.08em;text-align:center}
+.verdict small{display:block;font:400 12px/1.35 var(--sans);letter-spacing:0;margin-top:4px;color:var(--text);text-align:left}
+.verdict .ratio{font-size:.8em;opacity:.85;margin-left:6px}.verdict .ref{opacity:.7;font-style:normal;font-size:11px}
+.verdict.ok{border-color:var(--green);color:var(--green);background:#08261a}
+.verdict.need{border-color:var(--amber);color:var(--amber);background:#2a1d06}
+.verdict.no{border-color:var(--red);color:#ff8a8a;background:#2a0909}
+.verdict.unk{color:var(--dim)}
+.orerow{display:grid;grid-template-columns:46px minmax(52px,1fr) 34px 44px 66px;gap:4px 5px;align-items:center;font:12px var(--mono);padding:3px 0;border-bottom:1px dashed var(--line);position:relative}
+.orerow .on{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--sans);font-weight:600;letter-spacing:.04em}
+.orerow .r{text-align:right}
+.orerow .pb{position:absolute;left:0;bottom:-1px;height:2px;background:#9a6bff}
+.orerow.inert{color:var(--dim)} .orerow.inert .pb{background:#3b5866}
+.orerow.hd{color:var(--dim);font-size:10px;letter-spacing:.1em;border-bottom:1px solid var(--line)}
+.oretotal{display:flex;justify-content:space-between;align-items:baseline;margin-top:6px;font:700 15px var(--mono)}
+.oretotal span{color:var(--green)}
+.orenote{font:10px/1.35 var(--sans);color:var(--dim);margin-top:3px}
+.orenote summary{cursor:pointer;list-style:none;min-height:22px} .orenote summary::-webkit-details-marker{display:none}
+/* mining focus: while a scan is on screen, the ore card takes the weapons slot on portrait/landscape tablets */
+body[data-shape=portrait] #ore{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:12px;align-items:start}
+body[data-shape=portrait] #ore .verdict{margin-bottom:0}
+body.has-ore[data-shape=portrait] #p-weapons, body.has-ore[data-shape=land] #p-weapons{display:none}
+body:not(.strip) .flights{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+body:not(.strip) .plights{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
+#p-flight .flightwrap{height:auto;flex:1 1 auto;min-height:0}
+body.strip .plights{display:none}
+/* compact: small screens. Fewer decorations, bigger minimum text (clamp + vmin keep it readable) */
+body.compact #kbbar{padding:4px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.compact #kbbar small,body.compact #kbbar .long{display:none !important} body.compact #kbbar .short{display:inline !important}
+body.compact #statusbar{padding:4px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.compact #statusbar small{display:none}
+body.compact header{padding:4px 10px;gap:8px}
+body.compact #clock{display:none}
+body.compact main{gap:6px;padding:6px}
+body.compact .panel{padding:6px 8px 8px}
+body.compact .panel h2{margin-bottom:5px}
+body.compact .speed{max-width:250px}
+body.compact .mini{max-width:120px}
+body.compact .mb .ms{display:none}
+body.compact .vt{padding:4px}
+body.compact .vt .vv{font-size:18px}
+body.compact .al{padding:5px 1px}
+body.compact .al small{display:none}
+body.compact .wrow{padding:3px 0}
+body.compact .pwrtop{margin-bottom:5px}
+body.compact .flights{gap:3px}
+body.compact .fli{padding:4px 2px 4px 12px;min-height:0}
+body.compact .kv{font-size:13px}
+body.compact .tg .tl,body.compact .pbig .tl{font-size:clamp(11px,1.6vmin,13px)}
+body.compact .fli,body.compact .dot,body.compact .kb{font-size:clamp(10px,1.5vmin,12px)}
+/* tap targets: at least 44 CSS px on screen after the fit scale (--s) */
+.tg,.mb,.pbig,.prow .pt,.prow .pm,.ab,.hbtn{min-height:max(44px, calc(44px / var(--s,1))) !important}
+.prow{grid-template-columns:minmax(84px,30%) max(48px, calc(44px / var(--s,1))) minmax(0,1fr) max(48px, calc(44px / var(--s,1)))}
+/* ---------- portrait tablet ---------- */
+@media (max-aspect-ratio: 1/1){
+  main{grid-template-columns:1fr 1fr;
+    grid-template-areas:"flight flight" "controls modes" "power power" "warn defense" "vitals vitals" "weapons actions" "raw raw"}
+  .flightwrap{flex-direction:row;flex-wrap:wrap;justify-content:center;height:auto}
+  .speed{max-width:360px}
+  .minis{max-width:360px}
+}
+@media (max-width: 640px){
+  main{grid-template-columns:1fr;grid-template-areas:"flight" "controls" "modes" "power" "warn" "defense" "vitals" "weapons" "actions" "raw"}
+  .vitals{grid-template-columns:repeat(2,1fr)}
+}
+/* ---------- strip: Xeneon Edge 2560x720 (32:9) ---------- */
+body.strip{overflow:hidden}
+body.strip header{padding:4px 10px;gap:10px}
+body.strip .logo{font-size:12px} body.strip .logo .wm1{font-size:12px} body.strip .logo small{display:none}
+body.strip #statusbar.show{position:fixed;bottom:6px;left:50%;transform:translateX(-50%);z-index:9;border:1px solid #4a3410;border-radius:6px;padding:6px 14px;font-size:13px;max-width:70vw}
+body.strip main{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.95fr) minmax(0,.9fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);
+  grid-template-areas:"flight power controls modes defense vitals" "flight power controls modes warn vitals"}
+body.strip #p-weapons,body.strip #p-actions{display:none}
+body.strip .flightwrap{height:calc(100% - 22px);justify-content:space-evenly}
+body.strip .speed{height:60%;width:auto;max-width:100%}
+body.strip .minis{height:34%}
+body.strip .mini{height:100%;width:auto;flex:0 1 auto}
+body.strip .speed .num{font-size:clamp(36px,6vh,64px)}
+body.strip .tg{min-height:0}
+body.strip .toggles{height:calc(100% - 24px);grid-template-rows:repeat(2,1fr)}
+body.strip .vitals{grid-template-columns:repeat(2,1fr)}
+body.strip .vt{padding:5px}
+body.strip .vt .vv{font-size:18px}
+body.strip .warns{grid-template-columns:repeat(2,1fr)}
+body.strip .kv{display:none}
+body.strip .shieldgrid{grid-template-columns:1fr}
+body.strip .bar{grid-template-columns:minmax(0,42%) minmax(0,1fr) 40px;gap:6px}
+body.strip .tg .ts{font-size:13px}
+body.strip .tg .tl{font-size:10px;letter-spacing:.12em}
+body.strip .bars{gap:5px}
+body.strip #p-power{overflow:auto}
+body.strip .prow{grid-template-columns:minmax(70px,30%) 40px minmax(0,1fr) 40px;gap:4px;margin-bottom:4px}
+body.strip .prow .pt,body.strip .prow .pm{min-height:40px}
+body.strip .pbig{min-height:46px}
+body.strip .modes{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+body.strip .mb{min-height:0}
+body.strip .modes{height:calc(100% - 24px);grid-template-rows:repeat(3,minmax(0,1fr))}
+body.strip .mb .ml{font-size:13px}
+body.strip #p-modes h2 span{display:none}
+body.strip .wl{min-height:26px;padding:3px;font-size:10px}
+body.strip #p-warn,body.strip #p-defense{overflow:auto}
+body.strip .pextra .bar{font-size:10px}
+/* annunciator warning-light grid (real 4.10 feed: vehicle.state.annunciators.*) */
+.ann{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.al{border:1px solid #13232c;border-radius:4px;padding:9px 2px;text-align:center;font:700 13px var(--mono);letter-spacing:.08em;color:#24363f;background:#050b0f;text-transform:uppercase}
+.al small{display:block;font:9px var(--sans);letter-spacing:.06em;opacity:.8;margin-top:2px}
+.al.ok{color:var(--green);background:#0b2a1d;border-color:#1d6b47;box-shadow:inset 0 0 10px rgba(65,242,160,.2)}
+.al.minor{color:var(--amber);background:#33240a;border-color:#8a6416;box-shadow:inset 0 0 10px rgba(255,178,63,.25)}
+.al.major{color:#fff;background:#8a1010;border-color:var(--red);box-shadow:0 0 12px rgba(255,59,59,.6);animation:flash .6s steps(2) infinite}
+/* flight status lights */
+.flights{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin-top:6px}
+.fli{position:relative;border:1px solid var(--line);border-radius:4px;padding:6px 2px 6px 14px;font:700 10px var(--sans);letter-spacing:.08em;color:#4b6d7c;background:#06101a;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:30px}
+.fli .led{position:absolute;left:5px;top:50%;margin-top:-3px;width:6px;height:6px;border-radius:50%;background:#173040}
+.fli.on{color:var(--text);border-color:#1d6b47}.fli.on .led{background:var(--green);box-shadow:0 0 6px var(--green)}
+.fli.amb{color:var(--amber);border-color:#8a6416}.fli.amb .led{background:var(--amber);box-shadow:0 0 6px var(--amber)}
+.fli.na{opacity:.45}
+.fli[data-key],.fli[data-act]{cursor:pointer;border-style:solid;border-color:var(--line2)}
+/* power system lights */
+.plights{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:2px 0 8px}
+.prow .pbar.na{align-items:center;justify-content:center;height:48px;border:1px dashed var(--line);border-radius:4px}
+.prow .pbar.na .s{font:700 14px var(--mono);letter-spacing:.1em}
+.prow .pbar.na .s.on{color:var(--green)}.prow .pbar.na .s.off{color:#ff8a8a}
+/* weapons (real feed) */
+.whead{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;font:600 11px var(--mono);letter-spacing:.06em}
+.chip{border:1px solid var(--line2);border-radius:999px;padding:3px 9px;color:var(--text);white-space:nowrap}
+.chip.amb{border-color:#8a6416;color:var(--amber)}.chip.ok{border-color:#1d6b47;color:var(--green)}
+.wrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.wrow:last-child{border-bottom:0}
+.wrow .wn{text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{display:inline-flex;align-items:center;gap:4px;font:600 10px var(--mono);color:#4b6d7c}
+.dot i{width:9px;height:9px;border-radius:50%;background:#173040;display:inline-block}
+.dot.on{color:var(--text)}.dot.on i{background:var(--green);box-shadow:0 0 6px var(--green)}
+.dot.amb{color:var(--amber)}.dot.amb i{background:var(--amber)}
+.dot.bad{color:#ff8a8a}.dot.bad i{background:var(--red)}
+/* "keypresses are off" prompt */
+#kbbar{display:none;padding:9px 14px;border-bottom:1px solid #12455c;background:#061a24;color:var(--cyan);font-size:14px;line-height:1.35}
+#kbbar.show{display:block}
+#kbbar code{font:600 13px var(--mono);color:#fff;background:#0c2a38;padding:1px 6px;border-radius:3px}
+#kbbar small{display:block;color:var(--dim);margin-top:2px}
+#kbbar button{float:right;margin-left:8px}
+/* awake indicator + hidden no-sleep video */
+#awake{color:var(--dim);border-color:var(--line)}
+#awake.lock,#awake.video{color:var(--green);border-color:#1d6b47}
+#awake.off{color:var(--amber);border-color:#8a6416}
+#nosleep{position:fixed;left:0;top:0;width:100vw;height:100vh;opacity:.01;pointer-events:none;z-index:-1;object-fit:cover}
+body.strip .ann{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+body.strip .al{padding:4px 1px;font-size:11px}
+body.strip .al small{display:none}
+body.strip .flights{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+body.strip .fli{font-size:9px;padding:3px 1px 3px 11px;min-height:0}
+.flights,.flightwrap .kv{width:100%}
+body.strip .flights{display:none}
+body.strip #kbbar{padding:3px 10px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.strip #kbbar small,body.strip #kbbar .long,body:not(.strip) #kbbar .short{display:none}
+body.strip #kbbar code{font-size:11px}
+body.strip #kbbar button{min-height:22px;padding:2px 8px;font-size:10px}
+body.strip .plights{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+</style>
+<script>(function(){var d=document.documentElement,q=location.search,on=/[?&]keys=1/.test(q)||(!/[?&]keys=0/.test(q)&&localStorage.getItem("scdash_keys")==="1");if(!on)d.classList.add("nokb");
+window.addEventListener("DOMContentLoaded",function(){var b=document.getElementById("kbtoggle");if(!b)return;
+function lbl(){var h=d.classList.contains("nokb");b.style.opacity=h?"0.5":"1";}
+b.addEventListener("click",function(e){e.stopPropagation();d.classList.toggle("nokb");localStorage.setItem("scdash_keys",d.classList.contains("nokb")?"0":"1");lbl();});lbl();});})();</script>
+<style>.nokb .kb{display:none!important}</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <!-- Apex Dynamics wordmark. To use a logo image, put it at web/logo.png (about 2:1 or square, transparent PNG);
+       it is shown in front of the wordmark automatically. Add ?logo=0 to the address to hide it. -->
+  <div class="logo" id="brand"><span class="wm"><span class="wm1">APEX<b>·</b>DYNAMICS</span><small>FLIGHT DASH</small></span></div>
+  <div id="ship">—</div>
+  <span id="master">MASTER CAUTION</span>
+  <span id="sigchip" title="Scan signature read from your HUD - tap for the number pad"></span>
+  <span id="pill" class="pill starting"><i></i><span id="pilltxt">starting</span></span>
+  <span id="clock"></span>
+  <button class="hbtn" id="awake" title="Keep the screen awake">☾ SLEEP OK</button>
+  <button class="hbtn" id="kbtoggle" type="button" title="Show/hide keybinds">⌨ KEYS</button>
+  <button class="hbtn" id="sigbtn" title="Identify a radar scan signature">SIG</button>
+  <button class="hbtn man" id="ctxbtn" type="button" title="Layout: FOOT or SHIP (saved on this tablet). Tap to switch. Mining mode shows the MINE screen while in SHIP.">SHIP</button>
+  <button class="hbtn" id="rawbtn">RAW</button>
+  <button class="hbtn" id="layoutbtn" title="Change layout">AUTO</button>
+  <button class="hbtn" id="fsbtn" title="Full screen">⛶</button>
+</header>
+<div id="statusbar"></div>
+<div id="kbbar"></div>
+<main>
+  <section class="panel" id="p-flight"><h2>Flight <span id="flightinfo"></span></h2>
+    <div class="flightwrap">
+      <div class="speed" id="g-speed"></div>
+      <div class="minis"><div class="mini" id="g-h2"></div><div class="mini" id="g-qt"></div></div>
+      <div class="flights" id="flights"></div>
+      <div class="kv" id="flightkv"></div>
+    </div>
+  </section>
+  <section class="panel" id="p-power"><h2>Power <span id="powersum"></span></h2><div id="power"></div></section>
+  <section class="panel" id="p-controls"><h2>Controls <span id="actinfo"></span></h2><div class="toggles" id="toggles"></div></section>
+  <section class="panel" id="p-modes"><h2>Modes <span id="modenow"></span></h2><div class="modes" id="modes"></div></section>
+  <section class="panel" id="p-defense"><h2>Shields / Hull</h2><div class="shieldgrid" id="shields"></div><div class="hullrow bars" id="hull"></div></section>
+  <section class="panel" id="p-warn"><h2>Warnings <span id="warncount"></span></h2><div class="warns" id="warns"></div></section>
+  <section class="panel" id="p-vitals"><h2>Vitals</h2><div class="vitals" id="vitals"></div></section>
+  <section class="panel" id="p-weapons"><h2 id="weaponshead">Weapons / Turrets</h2><div id="weapons"></div><div id="scanresults" class="scanresults" hidden></div></section>
+  <section class="panel" id="p-actions"><h2>Game Actions <span id="actcount"></span></h2><div class="acts" id="acts"></div></section>
+  <section class="panel ctxoff" id="p-me"><h2>Personal <span id="meinfo"></span></h2><div class="me" id="me"></div></section>
+  <section class="panel ctxoff" id="p-sigauto"><h2>Scan Signature <span id="sigage"></span></h2><div class="sigbig" id="sigbig"></div></section>
+  <section class="panel hide" id="p-ore"><h2>Ore Scan <span id="oreinfo"></span><span id="oremode"></span><button class="hbtn sigopen" type="button">SIG #</button></h2><div id="ore"></div></section>
+  <section class="panel" id="p-raw"><h2 id="rawhead">Raw feed <span id="rawcount"></span></h2>
+    <div class="rawbody">
+      <div class="rawtools"><input type="search" id="rawfilter" placeholder="filter keys…">
+        <label><input type="checkbox" id="rawall"> show mapped too</label>
+        <button class="hbtn" id="rawclose">CLOSE</button></div>
+      <div class="rawtbl" id="raw"></div>
+      <div id="meta"></div>
+    </div>
+  </section>
+</main>
+<!-- radar signature number pad: type the number a scan ping shows, get the rock type and count -->
+<section class="panel" id="p-sig"><h2>Scan signature <span id="sigsrc"></span></h2>
+  <div class="sigwrap">
+    <div class="sigleft">
+      <div class="sigdisp" id="sigdisp">—</div>
+      <div class="sigres" id="sigres">Type the signature number from your scan ping.</div>
+      <div class="sigocr" id="sigocr"></div>
+      <button class="hbtn sigscan" type="button" title="Read the HUD for scan signatures now (same as pinging)">◎ SCAN HUD NOW</button>
+      <div class="sigtrig" id="sigtrig"></div>
+    </div>
+    <div class="sigpad" id="sigpad">
+      <button class="hbtn">7</button><button class="hbtn">8</button><button class="hbtn">9</button>
+      <button class="hbtn">4</button><button class="hbtn">5</button><button class="hbtn">6</button>
+      <button class="hbtn">1</button><button class="hbtn">2</button><button class="hbtn">3</button>
+      <button class="hbtn" data-k="C">C</button><button class="hbtn">0</button><button class="hbtn" data-k="B">⌫</button>
+      <button class="hbtn sigclose" data-k="X">CLOSE</button>
+    </div>
+  </div>
+</section>
+</div>
+<div id="toast"></div>
+<!-- 4-second black clip (generated with ffmpeg, no CDN): played muted + looped after the first tap so
+     browsers without Wake Lock over plain http (Kindle Fire Silk, Chrome on http://192.168…) keep the screen on -->
+<video id="nosleep" muted loop playsinline webkit-playsinline preload="auto" aria-hidden="true" tabindex="-1">
+  <source type="video/webm" src="data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAOyEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggOc7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAr0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIWsqy4XLc2o6cgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIWsqy4XLc2o5nyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1QfPngQCjqIEAAICwAgCdASpAACQAAEcIhYWIhYSIAgIABo5PzMeb8VgA/v+rUICjloEAyADRAQABEBAAGAAYWC/0AAiMAACjloEBkADRAQABEBAAGAAYWC/0AAiMAACjloECWADRAQABEBAAGAAYWC/0AAiMAACjloEDIADRAQABEBAAGAAYWC/0AAiMAACjloED6ADRAQABEBAAGAAYWC/0AAiMAACjloEEsADRAQABEBAAGAAYWC/0AAiMAACjlYEFeACxAQABEBAUYABhYL/QACIwAKOWgQZAANEBAAEQEAAYABhYL/QACIwAAKOWgQcIANEBAAEQEAAYABhYL/QACIwAAKOWgQfQANEBAAEQEAAYABhYL/QACIwAAKOWgQiYANEBAAEQEAAYABhYL/QACIwAAKOWgQlgANEBAAEQEAAYABhYL/QACIwAAKOWgQooANEBAAEQEAAYABhYL/QACIwAAKOWgQrwANEBAAEQEAAYABhYL/QACIwAAKOWgQu4ANEBAAEQEAAYABhYL/QACIwAAKOWgQyAANEBAAEQEAAYABhYL/QACIwAAKOWgQ1IANEBAAEQEAAYABhYL/QACIwAAKOVgQ4QALEBAAEQEBRgAGFgv9AAIjAAo5aBDtgA0QEAARAQABgAGFgv9AAIjAAAHFO7a5G7j7OBALeK94EB8YIBo/CBAw==">
+  <source type="video/mp4" src="data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAN0bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAD6AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAp90cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAD6AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAAAkAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAA+gAAAAAAABAAAAAAIXbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAoABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABwm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAYJzdGJsAAAAunN0c2QAAAAAAAAAAQAAAKphdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAJABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAAMGF2Y0MBQsAK/+EAGGdCwArZBH+fARAAAAMAEAAAAwCg8SJkgAEABWjLg8TIAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAABsAAAAAAAAAAGHN0dHMAAAAAAAAAAQAAABQAAAgAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAABQAAAABAAAAZHN0c3oAAAAAAAAAAAAAABQAAAKPAAAACwAAAAsAAAALAAAACwAAAAsAAAALAAAACwAAAAsAAAALAAAACwAAAAsAAAALAAAACwAAAAsAAAALAAAACwAAAAsAAAALAAAACwAAABRzdGNvAAAAAAAAAAEAAAOkAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2MS43LjEwMwAAAAhmcmVlAAADaG1kYXQAAAJyBgX//27cRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTY0IHIzMTA4IDMxZTE5ZjkgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weWxlZnQgMjAwMy0yMDIzIC0gaHR0cDovL3d3dy52aWRlb2xhbi5vcmcveDI2NC5odG1sIC0gb3B0aW9uczogY2FiYWM9MCByZWY9MyBkZWJsb2NrPTE6LTM6LTMgYW5hbHlzZT0weDE6MHgxMTEgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTIuMDA6MC43MCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTQgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTUgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjIwAIAAAAAVZYiEBTOcmKAAP78nJyddddddddeAAAAAB0GaOApnONgAAAAHQZpUApnONgAAAAdBmmAUznGwAAAAB0GagBTOcbAAAAAHQZqgFM5xsAAAAAdBmsAUznGwAAAAB0Ga4BTOcbAAAAAHQZsAFM5xsAAAAAdBmyAUznGwAAAAB0GbQBTOcbAAAAAHQZtgFM5xsAAAAAdBm4AUznGwAAAAB0GboBTOcbAAAAAHQZvAFM5xsAAAAAdBm+AUznGwAAAAB0GaABTOcbAAAAAHQZogFM5xsAAAAAdBmkATznGwAAAAB0GaYBLOcbA=">
+</video>
+<script>
+"use strict";
+// optional org logo: web/logo.png, shown if the file exists (?logo=0 hides it)
+if (!/[?&]logo=0/.test(location.search)) fetch("/static/logo.png", {method: "HEAD", cache: "no-store"}).then(r => {
+  if (!r.ok) return;
+  const im = new Image(); im.src = "/static/logo.png"; im.alt = "Apex Dynamics";
+  im.onload = () => { document.getElementById("brand").prepend(im); if (typeof refit === "function") refit(0); };
+}).catch(() => {});
+/* ======================= state & connection ======================= */
+let ORE = null;
+let S = {}, KEYB = {}, ACTIONS = [], STATUS = {level:"starting", text:"connecting to bridge…"}, META = {};
+let wsOK = false, lastData = 0, dirty = true, rawDirty = true, changed = new Set();
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+let ws, backoff = 500;
+function connect(){
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => { wsOK = true; backoff = 500; dirty = true; };
+  ws.onclose = () => { wsOK = false; dirty = true; setTimeout(connect, backoff); backoff = Math.min(backoff * 1.6, 5000); };
+  ws.onerror = () => { try{ ws.close(); }catch(e){} };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "minemode"){ mineModeIn(m.minemode); }
+    if (m.type === "ore"){ ORE = m.ore; if (ORE && ORE.state === "scan") ctxSeen.ore = Date.now(); }
+    if (m.type === "sig"){ sigIn(m.sig); sigSeen(); updateCtx(); renderSigOcr(); }
+    if (m.type === "sigscan"){ sigScanUntil = m.active ? Date.now() + (m.s || 6) * 1000 : 0; sigScanWhy = m.why ? m.why + (m.phase === "press" ? " down" : " released") : ""; renderSigOcr(); }
+    if (m.type === "hello"){ if (m.minemode) mineModeIn(m.minemode, true); ORE = m.ore || null; META = m.meta || {}; sigIn(m.sig || null); if (ORE && ORE.state === "scan") ctxSeen.ore = Date.now(); sigSeen(); renderSigOcr(); KEYB = m.keybinds || {}; S = m.state || {}; ACTIONS = m.actions || []; STATUS = m.status || STATUS; META = m.meta || {}; lastData = Date.now(); }
+    else if (m.type === "delta"){ for (const k in m.set){ S[k] = m.set[k]; changed.add(k); } for (const k of m.del) delete S[k]; lastData = Date.now(); }
+    else if (m.type === "status"){ STATUS = m.status; }
+    else if (m.type === "actions"){ ACTIONS = m.actions || []; }
+    else if (m.type === "keybinds"){ KEYB = m.keybinds || {}; }
+    else if (m.type === "action_result" && m.bind === "scan"){ toast((m.ok ? "◎ " : "✗ ") + m.text, !m.ok); }
+    else if (m.type === "action_result"){ toast(m.bind ? (m.ok ? "⌨ " + m.text : "✗ " + m.text) : (m.ok ? ("✓ " + labelOf(m.id)) : ("✗ " + m.text)), !m.ok); }
+    dirty = rawDirty = true;
+  };
+}
+function send(o){ if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function labelOf(id){ const a = ACTIONS.find(a => a.id === id); return a ? a.label : "action"; }
+let toastT;
+function toast(t, bad){ const e = $("toast"); e.textContent = t; e.className = "show" + (bad ? " bad" : ""); clearTimeout(toastT); toastT = setTimeout(() => e.className = "", 2200); }
+function trigger(id, el){ if (id == null) return; send({type:"trigger", id}); if (navigator.vibrate) navigator.vibrate(15);
+  if (el){ el.classList.remove("sent"); void el.offsetWidth; el.classList.add("sent"); } }
+
+/* ======================= field mapping ======================= */
+// Each widget searches the flattened keys with these patterns (first match wins).
+// Override any of them in mapping.json next to bridge.py, e.g. {"speed": "vehicle\\.flight\\.velocity$"}
+const R = (s) => s instanceof RegExp ? s : new RegExp(s, "i");
+let MAP = {
+  speed:      [/(^|\.)flight\.instruments\.speed$/i, /flight_instruments\.speed$/i, /(^|\.)(speed|velocity|airspeed|scm_speed)$/i],
+  speedMax:   [/(speed_limit|max_speed|scm_max|speed_max|max_scm)$/i],
+  hydrogen:   [/(^|\.)instruments\.hydrogen_fuel$/i, /hydrogen/i, /(^|\.)h2(_fuel)?$/i, /(^|\.)fuel(_level)?$/i],
+  quantum:    [/(^|\.)instruments\.quantum_fuel$/i, /quantum_fuel|qt_fuel|quantum.*fuel/i],
+  power:      [/(^|\.)(power|power_distribution|power_allocation|pips|power_pips|power_triangle)\./i, /(^|\.)power[^.]*\.\d+(\.|$)/i],
+  shields:    [/shield/i],
+  hull:       [/(^|\.)hull|structural|(vehicle|ship)\.(health|hp|integrity)$/i],
+  annunciators:[/(^|\.)annunciators\.[^.]+$/i],
+  powerSystems:[/^vehicle\.state\.power\.[a-z_]+$/i],
+  warnParent: [/(^|\.)(annunciators|warnings?|warning_lights|alerts?|alarms?|cautions?|caution_lights|master_caution|indicators)(\.|$)/i],
+  warnExclude:[/ready_to_fire|staggered_fire|(^|\.)settings\./i],
+  warnName:   [/overheat|fire|breach|missile|lock(ed)?_?on|low_|critical|malfunction|emergency|alarm|warning|incoming|damage/i],
+  masterMode: [/master_?mode|flight_mode|(^|\.)(nav|scm)_mode$|(^|\.)mode$/i],
+  operatorMode:[/operator_?mode|op_?mode|seat_?mode|operator\.(mode|state)$/i],
+  shipPower:  [/(^|\.)vehicle\.state\.power\.(powerplants?|power_plants?)$/i, /(^|\.)(power_on|powered|is_powered|ship_power|main_power|power_state|power_enabled)$/i, /(^|\.)power\.(on|enabled|state|status)$/i],
+  shipName:   [/^vehicle\.state\.name$/i, /^vehicle\.state\.class_name$/i, /(vehicle|ship)\.(name|display_name|vehicle_name|model|class_name)$/i, /(vehicle_name|ship_name)$/i],
+  vitalsExclude: [/(^|\.)(vehicle|ship|turret|weapon)s?\./i],
+  weapons:    [/^(.*?(?:weapons?|turrets?|guns?|missiles?|hardpoints?|torpedo(?:e?s)?|launchers?)(?:\.\d+)?)(?:\.|$)/i],
+};
+const TOGGLES = [
+  {id:"gear",   label:"GEAR",   pat:[/(^|\.)flight\.state\.gear$/i, /landing_?gear|(^|\.)gear(_state|_down|_deployed)?$/i]},
+  {id:"doors",  label:"DOORS",  pat:[/doors?(_open|_state|_status)?$|(^|\.)doors?\./i]},
+  {id:"fa",     label:"COUPLED",pat:[/ifcs_coupled\.active$/i, /flight_assist|(^|\.)coupled|decoupl/i], invertIf:/decoupl/i},
+  {id:"qd",     label:"QD DAMPENER", pat:[/quantum_?damp|dampener|interdiction|(^|\.)(qed|qid)s?(\.|_|$)/i], exclude:[/(^|\.)power\./i]},
+  {id:"qt",     label:"QUANTUM",pat:[/quantum(_drive)?\.(state|status|mode|engaged|active|spool(ing)?|spool_state)$|quantum_(state|engaged|active|spooling|drive_state)$/i]},
+  {id:"lights", label:"LIGHTS", pat:[/(^|\.)vehicle\.state\.lights_enabled$/i, /(^|\.)(lights?|lights_on|headlights?|exterior_lights|light_state)$/i]},
+];
+// Master / operator mode buttons. state = how to recognise the active mode in the telemetry value.
+const MODES = [
+  {id:"scm",     label:"SCM",     sub:"combat",   group:"master",   state:/scm/i},
+  {id:"nav",     label:"NAV",     sub:"cruise",   group:"master",   state:/nav/i},
+  {id:"mining",  label:"MINING",  sub:"operator", group:"operator", state:/min(e|ing)/i},
+  {id:"salvage", label:"SALVAGE", sub:"operator", group:"operator", state:/salvag/i},
+  {id:"scan",    label:"SCAN",    sub:"operator", group:"operator", state:/scan/i},
+  {id:"qtmode",  label:"QUANTUM", sub:"operator", group:"operator", state:/quantum|(^|_)qt($|_)/i},
+];
+// real 4.10 feed: vehicle.state.annunciators.<code> = ANNUNCIATOR_STATE_*
+const ANN_LABEL = {pwr:"PWR", wpn:"WPN", thr:"THR", shld:"SHLD", cool:"COOL", qdrv:"QDRV", radr:"RADR", prox:"PROX", hit:"HIT", misl:"MISL"};
+const ANN_TITLE = {pwr:"power", wpn:"weapons", thr:"thrusters", shld:"shields", cool:"coolers", qdrv:"quantum", radr:"radar", prox:"proximity", hit:"hit", misl:"missile"};
+function annClass(v){ const s = String(v).toUpperCase();
+  if (/MAJOR|CRITICAL|CRIT|FAIL|DANGER|ALARM|WARN|ERROR|RED/.test(s)) return "major";
+  if (/MINOR|CAUTION|AMBER|DEGRAD/.test(s)) return "minor";
+  if (/NOMINAL|(^|_)OK$|GREEN|(^|_)ON$|NORMAL/.test(s)) return "ok";
+  return ""; }   // OFF / UNSPECIFIED / unknown = dark
+// flight status lights: base key -> lit when .active (or the bool itself) is true
+const FLIGHTS = [
+  {label:"COUPLED",   pat:/ifcs_coupled\.active$/i, offAmber:true, ctl:"fa"},
+  {label:"CRUISE",    pat:/ifcs_cruise_mode\.active$/i},
+  {label:"SPD LIMIT", pat:/ifcs_speed_limiter\.active$/i},
+  {label:"ESP",       pat:/ifcs_esp\.active$/i},
+  {label:"G-SAFE",    pat:/ifcs_g_safe\.active$/i},
+  {label:"PROX ASST", pat:/ifcs_proximity_assist\.active$/i},
+  {label:"GEAR",      pat:/flight\.state\.gear$/i, dep:true, ctl:"gear"},
+  {label:"VTOL",      pat:/flight\.state\.vtol$/i, dep:true},
+  {label:"LANDED",    pat:/flight\.state\.is_landed$/i},
+  {label:"LIGHTS",    pat:/vehicle\.state\.lights_enabled$/i, ctl:"lights"},
+];
+// numbers under the gauges; 3.4028e38 (float max) = "not available" in the game feed
+const FLIGHTKV = [
+  {label:"ALT",   pat:/instruments\.altitude$/i, unit:"m"},
+  {label:"RADAR ALT", pat:/instruments\.radar_altitude$/i, unit:"m"},
+  {label:"V/S",   pat:/instruments\.vertical_speed_indicator$/i, unit:"m/s", d:1},
+  {label:"HDG",   pat:/instruments\.heading$/i, unit:"°"},
+  {label:"G",     pat:/instruments\.g_meter$/i, d:1, max:true},
+  {label:"BOOST", pat:/instruments\.boost\.reserves$/i, pct:true},
+  {label:"ATMO",  pat:/instruments\.atmospheric_density$/i, d:2},
+];
+const PWRSYS = {powerplants:"POWER PLANT", power_plants:"POWER PLANT", engines:"ENGINES", weapons:"WEAPONS", coolers:"COOLERS", life_support:"LIFE SUPP",
+  gravity_generators:"GRAVITY", sensors:"SENSORS", shield_generators:"SHIELD GEN", shield_emitters:"SHIELD EMIT"};
+const MFR = {GAMA:"Gatac",BEHR:"Behring",JOKR:"Joker",AEGS:"Aegis",ANVL:"Anvil",DRAK:"Drake",MISC:"MISC",ORIG:"Origin",CRUS:"Crusader",ARGO:"Argo",CNOU:"C.O.",ESPR:"Esperia",BANU:"Banu",XIAN:"Aopoa",XNAA:"Aopoa",KRIG:"Kruger",TMBL:"Tumbril",MRAI:"Mirai",GRIN:"Greycat",RSI:"RSI",AMRS:"Amon & Reese",KLWE:"Klaus & Werner",APAR:"Apocalypse Arms",GATS:"Gallenson",HRST:"Hurston",MXOX:"MaxOx",KBAR:"KnightBridge",PRAR:"Preacher",KSAR:"Kastak Arms",TOAG:"Torral Aggregate",NOVP:"Nova Pyrotechnica"};
+const prettyItem = s => { let t = String(s).replace(/_\d{6,}$/, ""); const m = t.match(/^([A-Z]{3,4})_/); if (m && MFR[m[1]]) t = MFR[m[1]] + "_" + t.slice(m[0].length); return t.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim(); };
+const NA_SENTINEL = v => typeof v === "number" && Math.abs(v) > 1e37;
+const PSYS = [
+  {id:"weapons", label:"WEAPONS", re:/weapon|guns?/i},
+  {id:"shields", label:"SHIELDS", re:/shield(_generators?)?$|shields?/i},
+  {id:"engines", label:"ENGINES", re:/engine|thruster/i},
+  {id:"coolers", label:"COOLERS", re:/cooler|cooling/i},
+];
+// How each control finds a game action (TriggerGameAction) in the list the game sends.
+// Matched against the action's label + raw fields, lower-cased, with _ . - : turned into spaces.
+// key = keybinds.json bind used when the game has no matching action and the keypress fallback is on.
+const SYSW = {weapons:"weapons?|guns?", shields:"shields?", engines:"engines?|thrusters?", coolers:"coolers?|cooler rate|cooling"};
+const CTRL = {
+  gear:    {act:[/landing (gear|system)/, /\bgear\b/], not:/request/, key:"landing_gear"},
+  doors:   {act:[/(toggle|open close|open\/close).{0,12}doors?|doors?.{0,12}toggle/, /\bdoors?\b/], not:/\block|unlock|close all|open all/, key:"doors_toggle"},
+  fa:      {act:[/decoupl|\bcoupled\b|flight assist|\bifcs\b/], not:/reset/, key:"decoupled_toggle"},
+  qd:      {act:[/quantum damp|dampener|\bqed\b|interdiction (field|device|toggle)|toggle interdiction/], not:/preset|weapon|fire/, key:"quantum_dampener"},
+  // QUANTUM tile never fires a jump: it spools / toggles quantum mode only
+  qt:      {act:[/quantum (drive )?spool|toggle quantum (drive|mode)|quantum (drive )?(toggle|arm)/, /quantum operator mode/], not:/engage|jump|hold|damp|jammer|fuel|snare|interdict|qid/, key:"quantum_mode"},
+  lights:  {act:[/headlight/, /\blights?\b/], not:/cabin|amplif|running/, key:"headlights"},
+  cycle:   {act:[/cycle master mode/, /master mode (toggle|cycle)/], key:"master_mode_cycle"},
+  scm:     {act:[/master mode (to )?scm|set .{0,20}\bscm\b/, /\bscm\b/], fb:"cycle", key:"master_mode_scm"},
+  nav:     {act:[/master mode (to )?nav|set .{0,20}\bnav\b/, /\bnav\b/], fb:"cycle", key:"master_mode_nav"},
+  mining:  {act:[/set mining operator mode|mining operator mode/, /mining (operator )?mode/, /\boperator mode\b.{0,20}mining/], not:/laser|module|jettison|\bpit\b|actions|power/, key:"mining_mode"},
+  salvage: {act:[/set salvage operator mode|salvage operator mode/, /salvage (operator )?mode/, /\boperator mode\b.{0,20}salvage/], not:/gimbal|beam|modifier|head|tool|fire|reset|axis/, key:"salvage_mode"},
+  scan:    {act:[/scan(ning)? operator mode/, /scan(ning)? mode/], key:"scanning_mode"},
+  qtmode:  {act:[/quantum operator mode/, /\boperator mode\b.{0,20}quantum/], key:"quantum_mode"},
+  power_all:   {act:[/toggle power all|power all\b/, /ship power|main power|\bpower (toggle|on off)\b|^toggle power\b(?! (weapons|shields|thrusters|engines|coolers))/], key:"power_all"},
+  flight_ready:{act:[/flight (\/ )?(systems )?ready|systems ready/], key:"flight_ready"},
+  power_reset: {act:[/reset (power )?assign|power reset|reset power/], not:/shield reset/, key:"power_reset"},
+};
+for (const id in SYSW){ const w = SYSW[id];
+  CTRL["power_" + id]           = {act:[new RegExp(`toggle power (${w})|power (${w}) toggle|(${w}) power toggle|toggle (${w}) power`)], key:"power_" + id};
+  CTRL["power_" + id + "_up"]   = {act:[new RegExp(`\\b(${w})\\b.{0,20}increase|increase.{0,20}\\b(${w})\\b`)], not:/laser|mining|throttle|distance/, key:"power_" + id + "_up"};
+  CTRL["power_" + id + "_down"] = {act:[new RegExp(`\\b(${w})\\b.{0,20}decrease|decrease.{0,20}\\b(${w})\\b`)], not:/laser|mining|throttle|distance/, key:"power_" + id + "_down"}; }
+const normAct = a => a._n || (a._n = (a.label + " " + JSON.stringify(a.raw || {})).toLowerCase().replace(/[_.\-:"{},]+/g, " ").replace(/\s+/g, " "));
+function findAction(spec){
+  if (!spec || !spec.act) return null;
+  for (const re of spec.act){ const a = ACTIONS.find(a => re.test(normAct(a)) && !(spec.not && spec.not.test(normAct(a)))); if (a) return a; }
+  return null;
+}
+// -> {attr, via:"game"|"key"|null, badge}
+function ctl(id){
+  const spec = CTRL[id];
+  const cycle = id === "mining" ? ` data-minecycle="1"` : "";
+  let a = findAction(spec);
+  if (!a && spec && spec.fb) a = findAction(CTRL[spec.fb]);
+  if (a) return {attr:`data-act="${a.id}"${cycle}`, via:"game", badge:""};
+  for (const k of [spec && spec.key, spec && spec.fb && CTRL[spec.fb].key]){
+    if (k && KEYB[k]) return {attr:`data-key="${k}"${cycle}`, via:"key", badge:`<span class="kb ${KEYB[k].verified ? "" : "unv"}">⌨ ${esc(KEYB[k].keys.toUpperCase())}${KEYB[k].hold ? " HOLD" : ""}${KEYB[k].taps > 1 ? " ×" + KEYB[k].taps : ""}</span>`};
+  }
+  return {attr:`data-na="${id}"${cycle}`, via:null, badge:""};
+}
+const VITALS = [
+  {id:"health", label:"HEALTH", pat:[/(player|character|actor|pawn|body)[^.]*\.(.*\.)?health$|(^|\.)health$/i], unit:"%", fr:true},
+  {id:"oxygen", label:"OXYGEN", pat:[/oxygen|(^|\.)o2(_level)?$/i], unit:"%", fr:true},
+  {id:"hunger", label:"HUNGER", pat:[/hunger|nutrition|(^|\.)food/i], unit:"%", fr:true},
+  {id:"thirst", label:"THIRST", pat:[/thirst|hydration/i], unit:"%", fr:true},
+  {id:"temp",   label:"BODY TEMP", pat:[/body_?temp|core_?temp|(player|character|actor)[^.]*\.(.*\.)?temp/i, /(^|\.)temp(erature)?$/i], unit:"°C"},
+  {id:"heart",  label:"HEART", pat:[/heart|bpm|pulse/i], unit:"bpm"},
+];
+fetch("/mapping.json").then(r => r.json()).then(j => {
+  for (const k in j){ if (k.startsWith("_")) continue; const v = j[k]; MAP[k] = (Array.isArray(v) ? v : [v]).map(R);
+    const t = TOGGLES.find(t => t.id === k); if (t) t.pat = MAP[k];
+    const tv = VITALS.find(t => t.id === k); if (tv) tv.pat = MAP[k];
+    if (k.endsWith("_action")){ const c = CTRL[k.slice(0, -7)]; if (c){ c.act = MAP[k]; c.not = null; } } }
+  dirty = true;
+}).catch(() => {});
+
+/* index: group flat keys by "base" (strip .current/.max/.value) */
+let IDX, USED;
+function buildIndex(){
+  IDX = new Map(); USED = new Set();
+  for (const k of Object.keys(S)){
+    const m = k.match(/^(.*)\.(current|value|val|amount|level|max|maximum|capacity|min)$/i);
+    const base = m ? m[1] : k;
+    let e = IDX.get(base); if (!e){ e = {base}; IDX.set(base, e); }
+    if (!m){ if (e.vk === undefined){ e.v = S[k]; e.vk = k; } }
+    else { const t = m[2].toLowerCase();
+      if (t === "max" || t === "maximum" || t === "capacity"){ e.max = S[k]; e.mk = k; }
+      else if (t === "min"){ e.min = S[k]; e.mink = k; }
+      else { e.v = S[k]; e.vk = k; } }
+    if (NA_SENTINEL(S[k]) && e.vk === k){ e.v = null; e.na = true; }
+  }
+}
+function use(e){ if (!e) return e; USED.add(e.vk); if (e.mk) USED.add(e.mk); if (e.mink) USED.add(e.mink); return e; }
+const isNum = v => typeof v === "number" && isFinite(v);
+function find(pats, {num=false, exclude=null, any=false}={}){
+  for (const p of pats){
+    for (const e of IDX.values()){
+      if (e.vk === undefined || USED.has(e.vk)) continue;
+      if (num && !isNum(e.v)) continue;
+      if (exclude && exclude.some(x => x.test(e.base))) continue;
+      if (p.test(e.base)) return e;
+    }
+  }
+  return null;
+}
+function findAll(pats, {num=false, exclude=null}={}){
+  const out = [];
+  for (const e of IDX.values()){
+    if (e.vk === undefined || USED.has(e.vk)) continue;
+    if (num && !isNum(e.v)) continue;
+    if (exclude && exclude.some(x => x.test(e.base))) continue;
+    if (pats.some(p => p.test(e.base))) out.push(e);
+  }
+  return out;
+}
+function frac(e){
+  if (!e || !isNum(e.v)) return null;
+  if (isNum(e.max) && e.max > 0) return Math.max(0, Math.min(1, (e.v - (e.min||0)) / (e.max - (e.min||0))));
+  if (e.v >= 0 && e.v <= 1.0001) return e.v;
+  if (e.v >= 0 && e.v <= 100) return e.v / 100;
+  return null;
+}
+// label for an entry inside a list item: use the item's name field if it has one
+function itemName(base){ const m = base.match(/^(.*\.\d+)(\.|$)/); if (!m) return null;
+  for (const f of ["name","display_name","label","system","type","id"]){ const v = S[m[1] + "." + f]; if (typeof v === "string" && v) return v; } return null; }
+const lastSeg = b => b.split(".").filter(s => !/^\d+$/.test(s)).pop() || b;
+const nice = s => String(s).replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+function fmt(v, d=0){ if (!isNum(v)) return v === undefined ? "—" : String(v); return Math.abs(v) >= 1e5 ? (v/1000).toFixed(0)+"k" : v.toFixed(d); }
+
+/* ======================= SVG arc gauges ======================= */
+function arcPath(cx, cy, r, a0, a1){
+  const p = a => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const [x0,y0] = p(a0), [x1,y1] = p(a1); const large = (a1 - a0) > Math.PI ? 1 : 0;
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function makeGauge(el, {big=false, label=""}={}){
+  const W = 200, H = 150, cx = 100, cy = 100, r = big ? 82 : 78, sw = big ? 12 : 14;
+  const a0 = Math.PI * 0.8, a1 = Math.PI * 2.2;
+  let ticks = "";
+  if (big) for (let i = 0; i <= 10; i++){ const a = a0 + (a1 - a0) * i / 10, r1 = r + 9, r2 = r + (i % 5 ? 13 : 17);
+    ticks += `<line class="tick" x1="${cx + r1*Math.cos(a)}" y1="${cy + r1*Math.sin(a)}" x2="${cx + r2*Math.cos(a)}" y2="${cy + r2*Math.sin(a)}"/>`; }
+  el.innerHTML = `<svg viewBox="-12 -12 ${W+24} ${H+12}" preserveAspectRatio="xMidYMid meet">${ticks}
+    <path class="trk" d="${arcPath(cx,cy,r,a0,a1)}" stroke-width="${sw}" pathLength="100"/>
+    <path class="val" d="${arcPath(cx,cy,r,a0,a1)}" stroke-width="${sw}" pathLength="100" stroke-dasharray="0 100"/></svg>
+    <div class="num">—</div>${big ? '<div class="unit">M/S</div><div class="sub"></div>' : `<div class="lbl">${label}</div>`}`;
+  return {val: el.querySelector(".val"), num: el.querySelector(".num"), sub: el.querySelector(".sub"),
+    set(f, text, cls=""){ const p = f == null ? 0 : Math.max(0, Math.min(1, f)) * 100;
+      this.val.setAttribute("stroke-dasharray", `${p.toFixed(1)} 100`); this.val.setAttribute("class", "val " + cls);
+      this.num.textContent = text; }};
+}
+const gSpeed = makeGauge($("g-speed"), {big:true}), gH2 = makeGauge($("g-h2"), {label:"HYDROGEN"}), gQT = makeGauge($("g-qt"), {label:"QUANTUM"});
+let speedScale = 250;
+const QT_REAL = new Set((() => { try { return JSON.parse(localStorage.getItem("scdash.qtreal") || "[]"); } catch (e) { return []; } })());
+
+/* ======================= renderers ======================= */
+function barHTML(name, f, valText, cls="", pips=0){
+  const pw = pips > 0 ? `style="--pw:calc(100% / ${pips})"` : "";
+  return `<div class="bar ${cls}"><span class="n">${esc(name)}</span><div class="t ${pips ? "pips" : ""}" ${pw}><div class="f" style="width:${((f ?? 0) * 100).toFixed(1)}%"></div></div><span class="v">${esc(valText)}</span></div>`;
+}
+const lvl = (f, warn=.35, crit=.15) => f == null ? "" : f <= crit ? "crit" : f <= warn ? "warn" : "";
+let lastHTML = {};
+function setHTML(id, html){ if (lastHTML[id] !== html){ $(id).innerHTML = html; lastHTML[id] = html; } }
+function setText(id, t){ const e = $(id); if (e.textContent !== t) e.textContent = t; }
+
+function render(){
+  buildIndex();
+  // ship name
+  const sn = find(MAP.shipName); use(sn); setText("ship", sn && sn.v ? prettyItem(sn.v) : (Object.keys(S).length ? "ship telemetry" : "no data"));
+
+  // controls first (so warnings don't steal gear/door/FA keys)
+  const wEx = MAP.warnParent;
+  let tg = "", nLinked = 0;
+  for (const t of TOGGLES){
+    const e = find(t.pat, {exclude: wEx.concat(t.exclude || [])}); use(e);
+    const c = ctl(t.id);
+    if (c.via) nLinked++;
+    let on = false, txt = "—", cls = "";
+    if (e){
+      const v = e.v;
+      if (typeof v === "boolean"){ on = t.invertIf && t.invertIf.test(e.base) ? !v : v; txt = on ? "ON" : "OFF"; }
+      else if (isNum(v)){ on = v > 0; txt = on ? "ON" : "OFF"; }
+      else { const s = String(v).replace(/^.*?_(?=[A-Z]+$)/, ""); txt = s.length > 11 ? s.slice(0, 11) : s;
+        on = /deploy|down|open|^on$|enable|true|active|engag|spool|coupled|lower|extend/i.test(String(v)) && !/decoupl|retract|close|disabl|inactive|idle|^off$|^up$/i.test(String(v)); }
+      if (t.id === "gear") txt = on ? "DOWN" : "UP";
+      if (t.id === "doors") txt = on ? "OPEN" : "CLOSED";
+      if (t.id === "fa"){ txt = on ? "COUPLED" : "DECOUP"; if (!on) cls = "alert"; }
+    }
+    tg += `<button class="tg ${on ? "on" : ""} ${cls} ${c.via ? "" : "noact"}" ${c.attr}><i class="led"></i><span class="tl">${t.label}</span><span class="ts">${esc(txt)}</span>${c.badge}</button>`;
+  }
+  setHTML("toggles", tg);
+  setText("actinfo", `${nLinked}/${TOGGLES.length} linked`);
+
+  // master + operator modes
+  const mm = find(MAP.masterMode, {exclude: wEx}); use(mm);
+  const om = find(MAP.operatorMode, {exclude: wEx}); use(om);
+  const modeText = [mm && mm.v, om && om.v].filter(v => v != null && v !== "").map(v => String(v).replace(/^.*?_(?=[A-Z]+$)/, "")).join(" · ");
+  const dashMode = MINEMODE.mode && MINEMODE.mode !== "normal" ? "dash: " + String(MINEMODE.mode).toUpperCase() : "";
+  setText("modenow", modeText || dashMode || (Object.keys(S).length ? "no mode field in feed" : ""));
+  let mh = "";
+  for (const md of MODES){
+    const src = md.group === "master" ? mm : om;
+    const fromFeed = !!(src && md.state.test(String(src.v)));
+    const fromDash = !!(MINEMODE && MINEMODE.mode && MINEMODE.mode !== "normal" && md.id === MINEMODE.mode);
+    const active = fromFeed || fromDash;
+    const c = ctl(md.id);
+    mh += `<button class="mb ${active ? "on" : ""} ${c.via ? "" : "noact"}" ${c.attr}><span class="ml">${md.label}</span><span class="ms">${esc(md.sub)}</span>${c.badge}</button>`;
+  }
+  setHTML("modes", mh);
+
+  // flight
+  const sp = find(MAP.speed, {num:true}); use(sp);
+  const spMax = find(MAP.speedMax, {num:true}); use(spMax);
+  if (sp){ const v = Math.abs(sp.v);
+    let max = spMax && spMax.v > 0 ? spMax.v : speedScale;
+    if (!spMax && v > speedScale * 0.98){ speedScale = Math.ceil(v * 1.25 / 250) * 250; max = speedScale; }
+    gSpeed.set(v / max, v >= 1000 ? (v/1000).toFixed(2) + "k" : v.toFixed(v < 10 ? 1 : 0), spMax && v > max ? "warn" : "");
+    gSpeed.sub.textContent = spMax ? `LIMIT ${fmt(spMax.v)}` : `SCALE ${max}`;
+  } else { gSpeed.set(null, "—"); gSpeed.sub.textContent = ""; }
+  const h2 = find(MAP.hydrogen, {num:true, exclude:[/quantum/i]}); use(h2);
+  const fh = frac(h2); gH2.set(fh, fh == null ? (h2 ? fmt(h2.v, 1) : "—") : Math.round(fh * 100) + "%", lvl(fh, .25, .1));
+  const qt = find(MAP.quantum, {num:true}); use(qt);
+  /* Star Citizen 4.10 telemetry sends instruments.quantum_fuel = 0.0 all the time (the HUD showed Q-FUEL 81%
+     while the feed said 0.0), so a 0 is "not sent", not an empty tank - unless this ship has sent a real
+     value before (then 0 really is empty). */
+  const fq = frac(qt), qtShip = String(S["vehicle.state.class_name"] || "");
+  if (fq > 0 && qtShip && !QT_REAL.has(qtShip)){ QT_REAL.add(qtShip); try { localStorage.setItem("scdash.qtreal", JSON.stringify([...QT_REAL])); } catch (e) {} }
+  const qtNA = qt && fq === 0 && !QT_REAL.has(qtShip);
+  gQT.set(qtNA ? null : fq, qtNA ? "--" : fq == null ? (qt ? fmt(qt.v, 1) : "—") : Math.round(fq * 100) + "%", qtNA ? "" : lvl(fq, .25, .1));
+  $("g-qt").title = qtNA ? "Quantum fuel: the game's telemetry sends 0 for this ship (not filled in), so it isn't shown. Check Q-FUEL on the HUD." : "";
+  // extra flight numbers under the gauges (other numeric flight_instruments fields)
+  let fl = "";
+  for (const f of FLIGHTS){
+    let e = null; for (const x of IDX.values()) if (f.pat.test(x.base)){ e = x; break; }
+    if (!e){ continue; }
+    use(e); const en = /\.active$/.test(e.base) ? S[e.base.replace(/\.active$/, ".enabled")] : undefined;
+    if (/\.active$/.test(e.base)) USED.add(e.base.replace(/\.active$/, ".enabled"));
+    let on = f.dep ? /DEPLOYED|DOWN|EXTENDED|DEPLOYING/i.test(String(e.v)) && !/RETRACT/i.test(String(e.v)) : e.v === true;
+    let cls = on ? "on" : f.offAmber ? "amb" : "";
+    if (f.dep && /ING$/i.test(String(e.v))) cls = "amb";
+    if (en === false) cls = "na";
+    const c = f.ctl ? ctl(f.ctl) : null, attr = c && c.via ? c.attr : "";
+    const st = f.dep ? String(e.v).replace(/^.*_/, "") : on ? "ON" : "OFF";
+    fl += `<div class="fli ${cls}" ${attr} title="${esc(f.label + ": " + st + (en === false ? " (not available)" : ""))}"><i class="led"></i>${f.label}${f.offAmber && !on ? " OFF" : ""}</div>`;
+  }
+  setHTML("flights", fl);
+  let kv = "";
+  for (const f of FLIGHTKV){
+    let e = null; for (const x of IDX.values()) if (!USED.has(x.vk) && f.pat.test(x.base)){ e = x; break; }
+    if (!e) continue; use(e);
+    let t;
+    if (e.na || !isNum(e.v)) t = "N/A";
+    else if (f.pct) t = Math.round(e.v * (e.v <= 1.0001 ? 100 : 1)) + "%";
+    else t = fmt(e.v, f.d || 0) + (f.unit ? " " + f.unit : "") + (f.max && isNum(e.max) ? ` / ${fmt(e.max, f.d || 0)}` : "");
+    kv += `<span>${f.label} <b>${esc(t)}</b></span>`;
+  }
+  if (!kv) for (const e of findAll([/flight_instruments|flight\./i], {num:true}).slice(0, 6)){ use(e); kv += `<span>${esc(nice(lastSeg(e.base)))} <b>${fmt(e.v, Math.abs(e.v) < 10 ? 2 : 0)}</b></span>`; }
+  setHTML("flightkv", kv);
+
+  // power: ship power + per-system controls, with telemetry bars where they exist
+  let ptot = 0, pmax = 0;
+  const pents = findAll(MAP.power, {num:true}); pents.forEach(use);
+  const plabel = e => nice(itemName(e.base) || (MAP.power[0].test(e.base) ? e.base.replace(MAP.power[0], "$1|").split("|").pop() : lastSeg(e.base))).replace(/^\./, "").replace(/^[A-Z_]+?_(?=[A-Z]+$)/, "");
+  for (const e of pents){ ptot += e.v; if (isNum(e.max)) pmax += e.max; }
+  const shipOn = find(MAP.shipPower, {exclude: wEx}); use(shipOn);
+  const spOn = shipOn ? (typeof shipOn.v === "boolean" ? shipOn.v : isNum(shipOn.v) ? shipOn.v > 0 : /on|enable|true|active/i.test(String(shipOn.v)) && !/off|disab/i.test(String(shipOn.v))) : null;
+  const cAll = ctl("power_all"), cReady = ctl("flight_ready"), cReset = ctl("power_reset");
+  let pw = `<div class="pwrtop">
+    <button class="pbig ${spOn ? "on" : spOn === false ? "off" : ""} ${cAll.via ? "" : "noact"}" ${cAll.attr}><i class="led"></i><span class="tl">SHIP POWER</span><span class="ts">${spOn == null ? "—" : spOn ? "ON" : "OFF"}</span>${cAll.badge}</button>
+    <button class="pbig ${cReady.via ? "" : "noact"}" ${cReady.attr}><span class="tl">FLIGHT</span><span class="ts">READY</span>${cReady.badge}</button>
+    <button class="pbig ${cReset.via ? "" : "noact"}" ${cReset.attr}><span class="tl">POWER</span><span class="ts">RESET</span>${cReset.badge}</button></div>`;
+  const usedP = new Set();
+  for (const sy of PSYS){
+    const e = pents.find(e => !usedP.has(e) && sy.re.test(plabel(e)));
+    if (e) usedP.add(e);
+    // enabled flag from a bool like systems_enabled.weapons / weapons_on, else power > 0
+    let en = null;
+    for (const x of IDX.values()){
+      if (typeof x.v !== "boolean" || USED.has(x.vk) || wEx.some(p => p.test(x.base))) continue;
+      if (sy.re.test(lastSeg(x.base)) && /enabl|(^|[._])on($|[._])|power|state|active/i.test(x.base) || new RegExp(`(${sy.re.source})[^.]*_(on|enabled|powered)$`, "i").test(x.base)){ en = x.v; use(x); break; }
+    }
+    if (en === null && e && isNum(e.v)) en = e.v > 0;
+    const f = e ? frac(e) : null;
+    const pips = e && isNum(e.max) && e.max > 0 && e.max <= 12 && Number.isInteger(e.max) ? e.max : 0;
+    const cT = ctl("power_" + sy.id), cU = ctl("power_" + sy.id + "_up"), cD = ctl("power_" + sy.id + "_down");
+    pw += `<div class="prow ${en === false ? "off" : ""}">
+      <button class="pt ${en ? "on" : ""} ${cT.via ? "" : "noact"}" ${cT.attr} title="toggle ${sy.label}"><i class="led"></i>${sy.label}${cT.badge}</button>
+      <button class="pm ${cD.via ? "" : "noact"}" ${cD.attr} title="less power">−</button>
+      ${e ? `<div class="pbar"><div class="t ${pips ? "pips" : ""}" ${pips ? `style="--pw:calc(100% / ${pips})"` : ""}><div class="f" style="width:${((f ?? 0) * 100).toFixed(1)}%"></div></div>
+        <span class="v">${isNum(e.max) ? `${fmt(e.v, e.v % 1 ? 1 : 0)}/${fmt(e.max)}` : fmt(e.v, 2)}</span></div>`
+        : `<div class="pbar na" title="this game build reports on/off only, no power allocation numbers; − / + still send your keys"><span class="s ${en === true ? "on" : en === false ? "off" : ""}">${en == null ? "—" : en ? "ON" : "OFF"}</span></div>`}
+      <button class="pm ${cU.via ? "" : "noact"}" ${cU.attr} title="more power">+</button></div>`;
+  }
+  // every per-system on/off boolean the game sends (vehicle.state.power.*)
+  let pl = "";
+  for (const x of IDX.values()){
+    if (typeof x.v !== "boolean" || !MAP.powerSystems.some(p => p.test(x.base))) continue;
+    USED.add(x.vk); const k = lastSeg(x.base);
+    pl += `<div class="fli ${x.v ? "on" : ""}" title="${esc(k)}: ${x.v ? "on" : "off"}"><i class="led"></i>${esc(PWRSYS[k] || nice(k).toUpperCase())}</div>`;
+  }
+  if (pl) pw = pw.replace('</div>', '</div>' + `<div class="plights">${pl}</div>`);
+  let extra = "";
+  for (const e of pents){ if (usedP.has(e)) continue; const pips = isNum(e.max) && e.max > 0 && e.max <= 12 && Number.isInteger(e.max) ? e.max : 0;
+    extra += barHTML(plabel(e), frac(e), isNum(e.max) ? `${fmt(e.v, e.v % 1 ? 1 : 0)}/${fmt(e.max)}` : fmt(e.v, 2), "", pips); }
+  setHTML("power", pw + (extra ? `<div class="bars pextra">${extra}</div>` : ""));
+  setText("powersum", pmax ? `${fmt(ptot)}/${fmt(pmax)}` : "");
+
+  // shields + hull
+  let sh = "";
+  for (const e of findAll(MAP.shields, {num:true, exclude: wEx})){ use(e); const f = frac(e);
+    sh += barHTML(nice(lastSeg(e.base)).replace(/shields? ?/i, "") || "shield", f, f == null ? fmt(e.v) : Math.round(f * 100) + "%", lvl(f)); }
+  setHTML("shields", sh || `<div class="empty">no shield data</div>`);
+  let hl = "";
+  for (const e of findAll(MAP.hull, {num:true, exclude: wEx}).slice(0, 4)){ use(e); const f = frac(e);
+    hl += barHTML(nice(lastSeg(e.base)), f, f == null ? fmt(e.v) : Math.round(f * 100) + "%", lvl(f, .5, .25)); }
+  setHTML("hull", hl);
+  const hideDef = !sh && !hl;
+
+  // warnings
+  let ah = "", nMajor = 0;
+  for (const e of IDX.values()){
+    if (e.vk === undefined || typeof e.v !== "string" || !MAP.annunciators.some(p => p.test(e.base))) continue;
+    use(e); const code = lastSeg(e.base).toLowerCase(), c = annClass(e.v); if (c === "major") nMajor++;
+    const st = String(e.v).replace(/^ANNUNCIATOR_STATE_/i, "").replace(/_/g, " ");
+    ah += `<div class="al ${c}" title="${esc(ANN_TITLE[code] || code)}: ${esc(st)}">${esc(ANN_LABEL[code] || code.toUpperCase())}<small>${esc(st)}</small></div>`;
+  }
+  let wl = "", nOn = nMajor;
+  for (const e of IDX.values()){
+    if (e.vk === undefined || USED.has(e.vk)) continue;
+    const v = e.v, inParent = wEx.some(p => p.test(e.base)), named = MAP.warnName.some(p => p.test(lastSeg(e.base)));
+    if (!(inParent || (named && (typeof v === "boolean" || typeof v === "string")))) continue;
+    if (!inParent && MAP.warnExclude.some(p => p.test(e.base))) continue;
+    if (typeof v === "object") continue;
+    use(e);
+    const on = v === true || (isNum(v) && v > 0) || (typeof v === "string" && !/^(|off|none|inactive|false|0|ok|normal|unknown|clear|idle)$|_(none|off|ok|unspecified|inactive|clear|normal)$|unspecified/i.test(v));
+    if (on) nOn++;
+    const amber = /low|decoupl|caution|shields?_down|fuel/i.test(e.base);
+    const wname = /^(critical|warning|alarm|active|on)$/i.test(lastSeg(e.base)) ? e.base.split(".").slice(-2).join(" ") : lastSeg(e.base);
+    wl += `<div class="wl ${on ? "on" : ""} ${amber ? "amber" : ""}">${esc(nice(wname))}${typeof v === "string" && on ? "<br>" + esc(v) : ""}</div>`;
+  }
+  setHTML("warns", (ah ? `<div class="ann" style="grid-column:1/-1">${ah}</div>` : "") + (wl || (ah ? "" : `<div class="empty">no warning lights in feed</div>`)));
+  setText("warncount", nOn ? `${nOn} ACTIVE` : "");
+  $("master").classList.toggle("on", nOn > 0);
+
+  // vitals
+  let vh = "";
+  for (const t of VITALS){
+    const e = find(t.pat, {num:true, exclude: MAP.vitalsExclude.concat(wEx)}); use(e);
+    let val = "—", f = null, cls = "";
+    if (e){
+      if (t.fr){ f = frac(e); val = f == null ? fmt(e.v) : Math.round(f * 100) + "%"; cls = lvl(f, .3, .15); }
+      else if (t.id === "heart"){ val = fmt(e.v); f = Math.min(1, e.v / 200); cls = e.v > 160 ? "crit" : e.v > 130 ? "warn" : ""; }
+      else { val = fmt(e.v, 1) + (Math.abs(e.v) < 60 ? "°" : ""); f = Math.max(0, Math.min(1, (e.v - 30) / 12)); cls = e.v > 39.5 || e.v < 35 ? "warn" : ""; }
+    }
+    vh += `<div class="vt ${cls}"><div class="vl">${t.id === "heart" ? '<span class="heart">♥</span> ' : ""}${t.label}</div><div class="vv">${esc(val)}</div><div class="vb"><i style="width:${((f ?? 0) * 100).toFixed(0)}%"></i></div></div>`;
+  }
+  setHTML("vitals", vh);
+
+  // weapons / turrets: real 4.10 shape first (weapons.weapons.N.*, weapons.countermeasures.N.*)
+  const realW = [...IDX.values()].filter(e => /(^|\.)weapons\.weapons\.\d+\.name$/i.test(e.base));
+  let wreal = "";
+  if (realW.length){
+    const pre = realW[0].base.replace(/weapons\.\d+\.name$/i, "");   // "weapons."
+    const g = k => { const e = IDX.get(pre + k); if (e) use(e); return e ? e.v : undefined; };
+    const pname = g("preset_name"), pidx = g("preset_index"), gl = g("settings.gimbals_locked");
+    let hd = `<span class="chip">PRESET ${esc(pname || (pidx != null ? "#" + (pidx + 1) : "—"))}</span>`;
+    if (gl != null) hd += `<span class="chip ${gl ? "amb" : "ok"}">GIMBALS ${gl ? "LOCKED" : "FREE"}</span>`;
+    for (const e of [...IDX.values()].filter(e => /countermeasures\.\d+\.type$/i.test(e.base))){
+      use(e); const a = IDX.get(e.base.replace(/\.type$/, "")) || IDX.get(e.base.replace(/type$/, "amount")); if (a) use(a);
+      hd += `<span class="chip ${a && a.v === 0 ? "amb" : ""}">${esc(String(e.v).replace(/^COUNTERMEASURE_TYPE_/i, ""))} ${a ? fmt(a.v) : ""}</span>`;
+    }
+    let rows = "";
+    for (const ne of realW){
+      use(ne); const b = ne.base.replace(/name$/i, ""), f = k => { const e = IDX.get(b + k); if (e) use(e); return e ? e.v : undefined; };
+      const pw = f("is_powered"), rd = f("ready_to_fire"), inp = f("contained_in_preset");
+      rows += `<div class="wrow"><span class="wn" title="${esc(ne.v)}">${esc(prettyItem(ne.v))}</span>
+        <span class="dot ${pw ? "on" : "bad"}"><i></i>PWR</span><span class="dot ${rd ? "on" : pw ? "amb" : ""}"><i></i>RDY</span>
+        <span class="dot ${inp ? "on" : ""}" title="in current preset"><i></i>PRE</span></div>`;
+    }
+    wreal = `<div class="whead">${hd}</div>${rows}`;
+  }
+  const groups = new Map();
+  for (const e of IDX.values()){
+    if (e.vk === undefined || USED.has(e.vk)) continue;
+    if (realW.length) break;
+    const m = e.base.match(MAP.weapons[0]); if (!m) continue;
+    const g = m[1]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(e);
+  }
+  let wh = "";
+  for (const [g, list] of groups){
+    list.forEach(use);
+    const nameE = list.find(e => /(name|label|class|type)$/i.test(e.base) && typeof e.v === "string");
+    const ammo = list.find(e => /ammo|rounds|count|magazine|capacity/i.test(e.base) && isNum(e.v));
+    const name = nameE ? nameE.v : nice(g.split(".").slice(-2).join(" "));
+    const f = frac(ammo);
+    const others = list.filter(e => e !== nameE && e !== ammo).slice(0, 4).map(e => `${nice(lastSeg(e.base))} ${typeof e.v === "number" ? fmt(e.v, Math.abs(e.v) < 10 ? 2 : 0) : esc(e.v)}`).join(" · ");
+    wh += `<div class="wp"><span class="wn">${esc(name)}</span><span class="wa">${ammo ? fmt(ammo.v) + (isNum(ammo.max) ? "/" + fmt(ammo.max) : "") : ""}</span>` +
+      (ammo && f != null ? barHTML("ammo", f, Math.round(f * 100) + "%", lvl(f, .25, .1)) : "") + (others ? `<span class="wx">${others}</span>` : "") + `</div>`;
+  }
+  setHTML("weapons", wreal + wh || `<div class="empty">no weapon data</div>`);
+
+  // actions
+  setHTML("acts", ACTIONS.length ? ACTIONS.map(a => `<button class="ab" data-act="${a.id}">${esc(a.label)}</button>`).join("")
+    : `<div class="empty">${esc(META.actions || "No actions listed (needs game build 5.0+ with TriggerGameAction)")}</div>`);
+  setText("actcount", ACTIONS.length ? String(ACTIONS.length) : "");
+  const hasOre = renderOre();
+  if (CTX === "mine") renderOreMode();
+  if (!hasOre && CTX === "mine") setHTML("ore", `<div class="empty">No mining scan on screen. Point the mining scanner at a rock - the RESULTS panel is read automatically${META.ore_ocr ? "" : " (start the bridge with --ore-ocr)"}.</div>`);
+  const showOre = CTX === "mine";  // ore card lives on the MINE screen only (not a 5th SHIP column)
+  renderMe(); renderSigCard(); renderScanPanel();
+  const vis = (hideDef ? "d" : "D") + (ACTIONS.length ? "A" : "a") + (showOre ? "O" : "o") + CTX + (sigActive() ? "S" : "s");
+  if (vis !== render.vis){ render.vis = vis; $("p-defense").classList.toggle("hide", hideDef); $("p-actions").classList.toggle("hide", !ACTIONS.length);
+    $("p-ore").classList.toggle("hide", !showOre); document.body.classList.toggle("has-ore", hasOre); refit(0); }
+}
+
+function renderRaw(){
+  if (!document.body.classList.contains("rawopen")) return;
+  const q = $("rawfilter").value.trim().toLowerCase(), all = $("rawall").checked;
+  const keys = Object.keys(S).filter(k => (all || !USED.has(k)) && (!q || k.toLowerCase().includes(q))).sort();
+  let h = "";
+  for (const k of keys.slice(0, 1500)){ const v = S[k]; h += `<div class="${changed.has(k) ? "chg" : ""}"><span title="${esc(k)}">${esc(k)}</span><span>${esc(typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(3)) : JSON.stringify(v))}</span></div>`; }
+  changed.clear();
+  $("raw").innerHTML = h || `<div><span>${Object.keys(S).length ? "everything is mapped to a widget (tick 'show mapped too')" : "no fields received yet"}</span><span></span></div>`;
+  setText("rawcount", `${keys.length} ${all ? "fields" : "unmapped"} / ${Object.keys(S).length} total`);
+  $("meta").textContent = Object.entries(META).map(([k, v]) => `${k}: ${v}`).join("\n");
+}
+
+function renderStatus(){
+  let level = STATUS.level || "starting", text = STATUS.text || "";
+  const stale = wsOK && level === "live" && Date.now() - lastData > 4000;
+  if (!wsOK){ level = "offline"; text = "Bridge offline - is bridge.py / start.bat still running on the PC? Reconnecting…"; }
+  const isDemo = META.mode === "demo" || META.mode === "replay";
+  const pill = $("pill"), pc = "pill " + (stale ? "stale" : isDemo && level === "live" ? "demo" : level); if (pill.className !== pc) pill.className = pc;
+  setText("pilltxt", !wsOK ? "bridge offline" : stale ? "no data" : isDemo ? META.mode : level === "searching" ? "no game" : level);
+  const sb = $("statusbar");
+  const show = !wsOK || stale || level !== "live" || isDemo;
+  const sc = show ? "show" + (level === "error" || level === "offline" ? " err" : "") : ""; if (sb.className !== sc) sb.className = sc;
+  if (show){ const t = stale ? "Connected to the game but no data for a few seconds (loading screen / menu?)" : text;
+    const html = esc(t) + (STATUS.hint && level !== "live" ? `<small>${esc(STATUS.hint)}</small>` : "");
+    if (sb.innerHTML !== html) sb.innerHTML = html; }
+}
+
+/* ore scan card: data from oreocr.py (screen OCR of the mining RESULTS panel) */
+const fmtN = (v, d=0) => v == null || !isFinite(v) ? "?" : Number(v).toLocaleString("en-US", {minimumFractionDigits:d, maximumFractionDigits:d});
+/* ---- radar scan signatures (signatures.json from the bridge; built-in copy if it isn't there) ---- */
+let SIG = null, SIGTAB = null, sigVal = "";
+const SIG_DEFAULT = {"types":[["Quantainium",3170,2],["Stileron",3185,2],["Savrilium",3200,2],["Ouratite",3370,3],["Riccite",3385,3],["Lindinium",3400,3],["Beryl",3540,4],["Taranite",3555,4],["Borase",3570,4],["Gold",3585,4],["Bexalite",3600,4],["Laranite",3825,5],["Aslarite",3840,5],["Titanium",3855,5],["Tungsten",3870,5],["Agricium",3885,5],["Torite",3900,5],["Hephaestanite",4180,6],["Tin",4195,6],["Quartz",4210,6],["Corundum",4225,6],["Copper",4240,6],["Silicon",4255,6],["Iron",4270,6],["Aluminium",4285,6],["Ice",4300,6],["Gems (ROC)",4000,25,"ROC"],["Gems (FPS)",3000,25,"FPS"],["Salvage",2000,15,"SALVAGE"],["Salvage",1700,1,"SALVAGE"],["Salvage",1850,1,"SALVAGE"],["Salvage",2400,1,"SALVAGE"],["Salvage",3000,1,"SALVAGE"]]};   // SCMDB, 2026-11-27
+function sigTable(){ return SIGTAB || {types: SIG_DEFAULT.types.map(([name, base, max, category]) => ({name, base, max, category: category || "SHIP"})), near_tolerance: 0.10,
+  _source: "built-in copy of SCMDB (scmdb.net), 2026-11-27"}; }
+fetch("/signatures.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(j => { if (j && j.types && j.types.length) SIGTAB = j; }).catch(() => {});
+function sigLookup(v){
+  const t = sigTable(), tol = +t.near_tolerance || 0.10, exact = [], near = [];
+  for (const ty of t.types) for (let n = 1; n <= ty.max; n++){
+    const x = ty.base * n, m = {name: ty.name, n, value: x, category: ty.category || "SHIP"};
+    if (x === v) exact.push(m); else if (Math.abs(x - v) <= tol * v) near.push({...m, diff: x - v});
+  }
+  near.sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff) || a.n - b.n);
+  const seen = new Set();   // a wreck and one panel both read 2,000: show "Salvage ×1" once
+  return {exact: exact.filter(m => { const k = sigLabel(m); return seen.has(k) ? false : (seen.add(k), true); }), near: near.slice(0, 3)};
+}
+const fmtSig = v => Number(v).toLocaleString("en-US");
+/* ship rocks: "2× Gold"; ROC / FPS gems and salvage: just "Gems (ROC) ×4" (no gem type or wreck name) */
+const sigShip = m => !m.category || m.category === "SHIP";
+const sigLabel = m => sigShip(m) ? `${m.n}× ${esc(m.name)}` : `${esc(m.name)} ×${m.n}`;
+function sigText(v){
+  const r = sigLookup(v);
+  if (r.exact.length) return {ok: true, html: `${fmtSig(v)} = ${r.exact.map(sigLabel).join(" · ")}`};
+  if (r.near.length) return {ok: false, html: `${fmtSig(v)}: no exact match<small>nearest: ${r.near.map(m => `${fmtSig(m.value)} = ${sigLabel(m)} (${m.diff > 0 ? "+" : ""}${fmtSig(m.diff)})`).join("<br>")}</small>`};
+  return {ok: false, html: `${fmtSig(v)}: no match in signatures.json`};
+}
+function renderSig(){
+  $("sigdisp").textContent = sigVal ? fmtSig(+sigVal) : "—";
+  const el = $("sigres");
+  if (!sigVal || +sigVal < 1000){ el.className = "sigres"; el.innerHTML = "Type the signature number from your scan ping."; }
+  else { const t = sigText(+sigVal); el.className = "sigres" + (t.ok ? "" : " none"); el.innerHTML = t.html; }
+  $("sigsrc").textContent = SIGTAB ? "" : "(built-in table)";
+}
+function renderSigOcr(){
+  const f = (SIG && SIG.found) || [];
+  const html = f.length ? "From the HUD: " + f.map(x => `<b>${esc(x.text)}</b>`).join("<br>") : "";
+  if ($("sigocr")) $("sigocr").innerHTML = html;
+  if ($("oresig")) $("oresig").innerHTML = f.length ? f.map(x => esc(x.text)).join(" · ") : "";
+  const chip = $("sigchip");
+  if (chip){ chip.className = f.length ? (SIG.state === "held" ? "on held" : "on") : "";
+    chip.textContent = f.length ? "◉ " + f[0].text + (SIG.state === "held" ? ` (${Math.round(SIG.age || 0)}s ago)` : "") : ""; }
+  if ($("sigtrig")) $("sigtrig").innerHTML = sigTrigText();
+  document.querySelectorAll(".sigscan").forEach(b => { b.classList.toggle("busy", sigScanning()); b.textContent = sigScanning() ? "◎ READING HUD…" : "◎ SCAN HUD NOW"; });
+  renderSigCard();
+}
+$("sigpad").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const k = b.dataset.k || b.textContent.trim();
+  if (k === "X"){ document.body.classList.remove("sigopenx"); return; }
+  if (k === "C") sigVal = ""; else if (k === "B") sigVal = sigVal.slice(0, -1);
+  else if (/^\d$/.test(k) && sigVal.length < 6) sigVal = (sigVal + k).replace(/^0+/, "");
+  renderSig();
+});
+document.addEventListener("click", e => { if (e.target.closest("#sigbtn, .sigopen")){ document.body.classList.add("sigopenx"); renderSig(); renderSigOcr(); } });
+document.addEventListener("keydown", e => {   // a keyboard works too (desktop)
+  if (!document.body.classList.contains("sigopenx")) return;
+  if (/^\d$/.test(e.key) && sigVal.length < 6) sigVal = (sigVal + e.key).replace(/^0+/, "");
+  else if (e.key === "Backspace") sigVal = sigVal.slice(0, -1);
+  else if (e.key === "Escape") document.body.classList.remove("sigopenx");
+  else return;
+  e.preventDefault(); renderSig();
+});
+let oreNoteOpen = false;
+document.addEventListener("toggle", e => { if (e.target.id === "orenote"){ oreNoteOpen = e.target.open; refit(0); } }, true);
+function renderOreMode(){
+  const el = $("oremode"); if (!el) return;
+  const c = ctl("mining");
+  const h = c.via ? `<button class="hbtn" type="button" ${c.attr} title="Tap: send your Mining Operator Mode key (toggles or cycles the MINE layout). Long-press: resync the dash's notion only, no game key.">⛏ MODE${c.badge}</button>` : "";
+  if (el._h !== h){ el.innerHTML = h; el._h = h; }
+}
+/* the ore advisor only reads while mining mode is on: "off" = paused (last read kept, stale),
+   "waiting" = mining on, idle until a ping or mid-burst ("why": "idle" | "ping") */
+function renderOre(){
+  if (ORE && (ORE.state === "off" || ORE.state === "waiting" || ORE.state === "miss")){
+    const off = ORE.state === "off", P = ORE, last = ORE.last, miss = ORE.state === "miss";
+    const pinging = !off && !miss && ORE.why === "ping";
+    let card = "";
+    // render the last scan into a string first (setHTML), then wrap it - never prepend onto
+    // el.innerHTML, which would stack another "MINING MODE OFF" banner on every dirty frame.
+    if (last && last.state === "scan"){ ORE = last; try { if (renderOreCard()) card = $("ore").innerHTML; } finally { ORE = P; } }
+    const onHead = miss ? "MINING MODE ON · couldn't read this ping"
+      : pinging ? "MINING MODE ON · reading this ping…" : "MINING MODE ON · ping to read the HUD…";
+    const onHint = miss ? (ORE.text ? esc(ORE.text) : "The RESULTS panel was visible but could not be parsed. Ping again.")
+      : pinging ? "Reading the RESULTS panel for a couple of seconds after your ping."
+      : "The ore advisor reads the RESULTS panel when you ping (Tab / your ping bind), only in mining mode.";
+    const ban = `<div class="verdict ${off ? "unk" : "need"}" style="margin-bottom:6px">${off ? "MINING MODE OFF" : onHead}<small>${off
+      ? "The ore advisor reads the HUD only in mining mode (your mining-mode key or the dash's MODE / MINE button). Ping (Tab / your ping bind) captures the RESULTS panel." : onHint}${card ? `<br>Last read below is stale (${new Date(last.ts * 1000).toTimeString().slice(0, 5)}).` : ""}</small></div>`;
+    if (card) setHTML("ore", ban + `<div style="opacity:.5">${card}</div>`);
+    else { renderOreMode(); setHTML("ore", ban); }
+    // off: keep the stale card in the MINE layout only. Showing it on SHIP/FOOT adds a 5th
+    // column (and, before the wrap fix, a growing banner) and collapses the tablet layout.
+    return off ? CTX === "mine" : true;
+  }
+  return renderOreCard();
+}
+function renderOreCard(){
+  renderOreMode();
+  if (ORE && ORE.state === "unreadable"){      // a panel seems to be there but can't be read: say so, show no numbers
+    setHTML("ore", `<div class="orel"><div class="orehead"><span class="rock">ORE PANEL</span><span class="orewarn">⚠ can't read the HUD</span></div>
+      <div class="verdict need">HUD NOT READABLE<small>${esc(ORE.text || "")}</small></div></div>`);
+    setText("oreinfo", ORE.ts ? new Date(ORE.ts * 1000).toTimeString().slice(0, 8) : "");
+    return true;
+  }
+  if (!ORE || ORE.state !== "scan" || !ORE.scan) return false;
+  const sc = ORE.scan, cr = ORE.crack || {}, va = ORE.value || {};
+  const dcls = String(sc.difficulty || "").toLowerCase().replace(/\s+/g, "");
+  const vcls = cr.tier ? ({easy: "ok", possible: "need", impossible: "no"}[cr.tier] || "unk") : /^CRACKABLE/.test(cr.verdict) ? "ok" : /^NOT|^TOO HEAVY/.test(cr.verdict) ? "no" : (/^NEEDS/.test(cr.verdict) || cr.partial) ? "need" : "unk";
+  const info = sc.source === "info", fromScan = sc.from_scan || [];
+  // a number that isn't on screen: a dash, not "?"
+  const nv = (key, v, d, suf) => v == null ? `<i class="na" title="not on screen">—</i>` : q(key, fmtN(v, d) + (suf || "")) + (fromScan.includes(key) ? `<sup title="from the last RESULTS scan of this rock">s</sup>` : "");
+  const probs = (sc.problems || []).filter(p => p !== "layout");
+  const U = sc.unsure || {};
+  // a value the OCR couldn't confirm: amber with a "?" and the reason on long-press/hover
+  const q = (key, html) => U[key] ? `<em class="uns" title="${esc(U[key])}">${html}?</em>` : html;
+  let h = `<div class="orel"><div class="orehead"><span class="rock">${esc(sc.rock || "ROCK")}</span>${sc.difficulty ? `<span class="diff ${dcls}">${esc(sc.difficulty)}</span>` : ""}${info ? `<span class="osrc" title="read from the target INFO panel (the RESULTS panel was empty)">INFO PANEL${sc.pct_seen != null && sc.pct_seen < 99 ? ` · ${fmtN(sc.pct_seen, 1)}% in view` : ""}</span>` : ""}
+    ${probs.length ? `<span class="orewarn" title="OCR was unsure about these">⚠ check ${esc(probs.join(", "))}</span>` : ""}</div>
+    <div class="orestats"><span>MASS<b>${nv("mass", sc.mass, 0)}</b></span><span>RES<b>${nv("res", sc.res, 0, "%")}</b></span><span>INST<b>${nv("inst", sc.inst, 2)}</b></span><span>COMP<b>${nv("comp_scu", sc.comp_scu, 2, " SCU")}</b></span></div>
+    <div class="verdict ${vcls}">${esc(cr.verdict || "UNKNOWN")}${cr.ratio != null ? ` <span class="ratio">${Math.round(cr.ratio * 100)}%</span>` : ""}<small>${esc(cr.why || "")}${cr.note ? "<br>" + esc(cr.note) : ""}${cr.ref ? `<br><i class="ref">${esc(cr.ref)}</i>` : ""}</small></div></div>
+    <div class="orer"><div class="orerow hd"><span>%</span><span>ORE</span><span class="r">QUAL</span><span class="r">SCU</span><span class="r">≈ aUEC</span></div>`;
+  (va.rows || []).forEach((r, i) => {
+    const inert = /INERT/i.test(r.name || "");
+    h += `<div class="orerow ${inert ? "inert" : ""}"><span>${q(`ores[${i}].pct`, fmtN(r.pct, 2) + "%")}</span><span class="on" title="${esc(r.name || "")}">${q(`ores[${i}].name`, esc(String(r.name || "?").replace(/\s*\((ORE|RAW)\)\s*$/i, "").replace(/^INERT MATERIALS?$/i, "INERT")))}</span><span class="r">${info && r.quality == null ? "—" : q(`ores[${i}].quality`, r.quality == null ? "?" : fmtN(r.quality))}</span>
+      <span class="r">${r.scu == null ? "—" : fmtN(r.scu, 2)}</span><span class="r">${r.value == null ? (inert || r.scu == null ? "—" : "no price") : fmtN(r.value)}</span><i class="pb" style="width:${Math.max(0, Math.min(100, r.pct || 0))}%"></i></div>`;
+  });
+  h += `<div class="sigline" id="oresig"></div>`;
+  h += sc.comp_scu == null ? `<div class="oretotal">EST. VALUE <span class="na">needs a mining scan (SCU)</span></div>`
+    : `<div class="oretotal">EST. VALUE <span>≈ ${fmtN(va.total)} aUEC${va.complete ? "" : " +"}</span></div>`;
+  h += `
+    <details class="orenote" id="orenote"${oreNoteOpen ? " open" : ""}><summary>ⓘ estimates · prices ${esc(va.as_of || "")} (ore_prices.json) · setup: ${esc(cr.setup || "?")}</summary>
+    Value = SCU × ${esc(va.basis || "price")}; prices: ${esc(va.source || "ore_prices.json")} ${esc(va.as_of || "")} - edit ore_prices.json.
+    Crack verdict is an estimate (${esc(cr.formula || "community formula")}), setup: ${esc(cr.setup || "?")}.</details></div>`;
+  setHTML("ore", h);
+  renderSigOcr();
+  setText("oreinfo", ORE.ts ? new Date(ORE.ts * 1000).toTimeString().slice(0, 8) : "");
+  return true;
+}
+
+/* "buttons need keypresses" prompt: this game build offers no remote actions */
+function renderKbBar(){
+  const bar = $("kbbar");
+  const kbOff = !Object.keys(KEYB).length, dry = /DRY RUN/i.test(META.keybinds || "");
+  const need = wsOK && !ACTIONS.length && (kbOff || dry) && META.mode !== "demo" && sessionStorage.getItem("scdash.kbbar") !== "hide";
+  const cls = need ? "show" : ""; if (bar.className !== cls) bar.className = cls;
+  if (!need) return;
+  const html = dry
+    ? `<button class="hbtn" id="kbhide">HIDE</button>Keypress fallback is in <b>DRY RUN</b>: buttons are only logged on the PC, nothing reaches the game. Restart without <code>--keybinds-dry-run</code>.`
+    : `<button class="hbtn" id="kbhide">HIDE</button><span class="short"><b>Buttons view-only:</b> keypresses OFF. Run <code>start.bat --keybinds --actionmaps</code></span><span class="long"><b>Buttons are view-only right now.</b> This game build doesn't accept remote commands (remote actions are ${esc(META.actions || "not offered")}), and the keypress fallback is OFF.
+       To make the buttons press your Star Citizen keys, close the bridge window on the PC and run <code>start.bat --keybinds --actionmaps</code>
+       <small>Keys go to whatever window is focused - keep Star Citizen focused. --actionmaps reads your own binds from the game's actionmaps.xml.</small></span>`;
+  if (bar._h !== html){ bar.innerHTML = html; bar._h = html; }
+}
+document.addEventListener("click", ev => { if (ev.target.id === "kbhide"){ sessionStorage.setItem("scdash.kbbar", "hide"); renderKbBar(); } });
+
+/* ======================= keep the tablet awake ======================= */
+// 1) Screen Wake Lock API: only in a secure context (https:// or localhost).
+// 2) Fallback for plain http (Kindle Fire Silk, Chrome via a plain http LAN address): a muted, looping,
+//    inline video covering the page at 1% opacity, started by the first tap (NoSleep.js technique).
+//    Chromium keeps the screen on while a visible video is playing.
+let wakeLock = null, awakeMode = "none", awakeWanted = localStorage.getItem("scdash.awake") !== "off";
+const nsv = $("nosleep");
+function setAwake(m){ awakeMode = m; const b = $("awake");
+  b.className = "hbtn " + (m === "lock" || m === "video" ? m : awakeWanted ? "off" : "");
+  b.textContent = m === "lock" ? "☀ AWAKE" : m === "video" ? "☀ AWAKE·V" : awakeWanted ? "☾ TAP TO KEEP AWAKE" : "☾ SLEEP OK";
+  b.title = m === "lock" ? "Screen Wake Lock active" : m === "video" ? "Kept awake by a hidden looping video (http fallback)" : "Screen may turn off"; }
+async function startVideo(){
+  try { nsv.muted = true; nsv.setAttribute("muted", ""); await nsv.play(); setAwake("video"); return true; }
+  catch (e){ console.warn("no-sleep video failed", e); return false; }
+}
+async function keepAwake(fromTap){
+  if (!awakeWanted || document.visibilityState !== "visible") return;
+  if ("wakeLock" in navigator && window.isSecureContext){
+    try { if (!wakeLock){ wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; if (awakeMode === "lock") setAwake("none"); }); }
+      setAwake("lock"); if (!nsv.paused) nsv.pause(); return;
+    } catch (e){ console.warn("wake lock refused", e); }
+  }
+  if (!nsv.paused){ setAwake("video"); return; }
+  // play() of a muted video normally works without a tap, but Silk/Fire may insist on one
+  if (!(await startVideo()) && !fromTap) setAwake("none");
+}
+nsv.addEventListener("timeupdate", () => { if (nsv.currentTime > 3.5) nsv.currentTime = 0.1; }); // never hit the end
+nsv.addEventListener("pause", () => { if (awakeMode === "video" && document.visibilityState === "visible" && awakeWanted) nsv.play().catch(() => setAwake("none")); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(false); else if (awakeMode === "video") setAwake("none"); });
+// any tap (first one included) re-arms it: user gesture satisfies autoplay rules
+for (const ev of ["pointerdown", "touchend", "click"]) document.addEventListener(ev, () => { if (awakeMode === "none" && awakeWanted) keepAwake(true); }, {capture:true, passive:true});
+$("awake").onclick = ev => { ev.stopPropagation();
+  if (awakeMode === "lock" || awakeMode === "video"){ awakeWanted = false; localStorage.setItem("scdash.awake", "off");
+    if (wakeLock) wakeLock.release().catch(() => {}); wakeLock = null; nsv.pause(); setAwake("none"); toast("Screen may sleep now (tap ☾ to keep it awake)"); }
+  else { awakeWanted = true; localStorage.setItem("scdash.awake", "on"); keepAwake(true).then(() => toast(awakeMode === "none" ? "Could not keep the screen awake - see README (Fire tablet tips)" : "Screen will stay on", awakeMode === "none")); } };
+setAwake("none"); keepAwake(false);
+
+/* ======================= UI wiring ======================= */
+/* Long-press ⛏ MODE / MINING: cycle the dash's mining/salvage notion only (resync), no game key. */
+(function(){
+  const HOLD_MS = 700;
+  let timer = 0, fired = false;
+  function mineBtn(ev){ return ev.target && ev.target.closest && ev.target.closest("[data-minecycle]"); }
+  document.addEventListener("pointerdown", ev => {
+    const b = mineBtn(ev); if (!b) return;
+    fired = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      fired = true;
+      send({type:"minemode_cycle"});
+      if (navigator.vibrate) navigator.vibrate(25);
+      b.classList.remove("sent"); void b.offsetWidth; b.classList.add("sent");
+    }, HOLD_MS);
+  });
+  function cancelHold(){ clearTimeout(timer); }
+  document.addEventListener("pointerup", cancelHold);
+  document.addEventListener("pointercancel", () => { cancelHold(); fired = false; });
+  document.addEventListener("click", ev => {
+    if (!fired) return;
+    if (mineBtn(ev)){ ev.preventDefault(); ev.stopPropagation(); }
+    fired = false;
+  }, true);
+})();
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-act],[data-key],[data-na]"); if (!b) return;
+  if (b.dataset.act !== undefined && b.dataset.act !== ""){ trigger(Number(b.dataset.act), b); return; }
+  if (b.dataset.key){ send({type:"key", bind:b.dataset.key}); if (navigator.vibrate) navigator.vibrate(15);
+    b.classList.remove("sent"); void b.offsetWidth; b.classList.add("sent"); return; }
+  toast(Object.keys(KEYB).length ? "No game action and no keyboard key for this - bind one in Star Citizen (Options > Keybindings) or keybinds.json"
+    : "Keypresses are OFF. On the PC start the bridge with:  start.bat --keybinds --actionmaps", true);
+});
+/* ---- context layouts: ON FOOT / SHIP / MINING -------------------------------------------------
+   foot/ship comes from actor.state.locomotion (+ crew_role, seat_name) in the game telemetry;
+   mining from the ore reader (RESULTS panel) or the signature reader within the last MINE_HOLD seconds,
+   or an operator/scanning mode field if the game sends one. */
+const CTXS = ["foot", "ship"], CTXLBL = {foot: "FOOT", ship: "SHIP", mine: "MINE"};
+const qp = new URLSearchParams(location.search);
+let ctxPref = (qp.get("mode") || localStorage.getItem("scdash.ctx") || "ship").toLowerCase();
+// the header button only stores FOOT or SHIP; a leftover "mine"/"auto" becomes SHIP
+if (ctxPref === "mine" || ctxPref === "auto" || !CTXS.includes(ctxPref)) ctxPref = "ship";
+try { localStorage.setItem("scdash.ctx", ctxPref); } catch (e) {}
+const MINE_HOLD = (+qp.get("minehold") || 90) * 1000, CTX_DEBOUNCE = 3000;
+let CTX = ctxPref, ctxCand = null, ctxCandSince = 0, ctxWhy = "set by hand", ctxSettled = true;
+const ctxSeen = {ore: 0, sig: 0, opmode: 0};
+/* Saved layout is only FOOT or SHIP. The MINE screen appears when mining mode is on AND the
+   saved layout is SHIP (mining-mode key or the dash MINING / MODE button). In FOOT, mining
+   mode never changes the layout. Leaving the seat turns mining mode off → back to SHIP, not FOOT. */
+let MINEMODE = {on: false, seq: -1, why: ""};
+function shownCtx(pref, mineOn){
+  // pref is the saved FOOT/SHIP choice; mineOn is the ore-advisor mining-mode flag
+  if (pref === "foot") return "foot";
+  return mineOn ? "mine" : "ship";
+}
+function mineModeIn(mm, hello){
+  if (!mm || mm.seq === MINEMODE.seq) return;
+  const was = MINEMODE.on;
+  MINEMODE = mm;
+  if (was && !mm.on){ ctxSeen.ore = ctxSeen.sig = ctxSeen.opmode = 0; }
+  if (mm.src === "resync"){
+    toast("Dash thinks " + String(mm.mode || "normal").toUpperCase() + " (resync; game key not sent)");
+  }
+  dirty = true;
+  updateCtx();
+}
+const SIGHIST = [];
+let sigScanUntil = 0, sigScanWhy = "";
+const sigScanning = () => Date.now() < sigScanUntil;
+function sigTrigText(){ return META.sig_trigger ? "Signature reader: " + esc(META.sig_trigger) + "." : (META.ore_ocr ? "" : "Signature reading needs the bridge started with --ore-ocr."); }
+document.addEventListener("click", e => { const b = e.target.closest(".sigscan"); if (!b) return;
+  send({type: "sig_scan"}); sigScanUntil = Date.now() + 6000; sigScanWhy = "tablet"; renderSigOcr(); });
+function sigActive(){ return !!(SIG && SIG.found && SIG.found.length); }
+// The shown signature never blanks on a miss: an empty / missing update (bridge restart, reconnect, a frame
+// with nothing on it) keeps the last value as HELD until hold_s after it was last read; a new value replaces it.
+let sigLiveAt = 0;
+const sigHoldMs = () => (+META.sig_hold_s || 20) * 1000;
+function sigIn(p){
+  const now = Date.now();
+  if (p && p.found && p.found.length){ SIG = p; sigLiveAt = p.state === "held" ? now - (p.age || 0) * 1000 : now; return; }
+  if (sigActive() && now - sigLiveAt < sigHoldMs()){ SIG = {...SIG, state: "held", age: (now - sigLiveAt) / 1000}; return; }
+  SIG = p && p.found ? p : null;
+}
+function sigAge(){   // between bridge updates (or with the bridge gone): age the held value here, drop it after hold_s
+  if (!sigActive() || SIG.state !== "held") return;
+  const age = (Date.now() - sigLiveAt) / 1000;
+  if (age * 1000 > sigHoldMs() + 1500){ SIG = null; renderSigOcr(); dirty = true; }
+  else if (Math.round(age) !== Math.round(SIG.age || 0)){ SIG = {...SIG, age}; renderSigOcr(); }
+}
+function sigSeen(){
+  if (!sigActive()) return;
+  ctxSeen.sig = Date.now();
+  if (SIG.state !== "held"){ const v = SIG.found[0].value ?? SIG.found.map(x => x.label).join("+");
+    if (!SIGHIST.length || SIGHIST[0].v !== v || Date.now() - SIGHIST[0].t > 60000) SIGHIST.unshift({v, text: SIG.found[0].text, t: Date.now()});
+    else SIGHIST[0].t = Date.now();
+    SIGHIST.length = Math.min(SIGHIST.length, 6); }
+}
+const str = v => typeof v === "string" ? v : "";
+const enumTxt = v => str(v).replace(/^(ACTOR_LOCOMOTION_STATE|ACTOR_CREW_ROLE|VEHICLE_TYPE)_/, "").replace(/_/g, " ").toLowerCase();
+function footOrShip(){
+  // -> {mode, why, sure}
+  const loc = str(S["actor.state.locomotion"]), role = str(S["actor.state.crew_role"]), seat = str(S["actor.state.seat_name"]);
+  const veh = str(S["vehicle.state.class_name"]) || str(S["vehicle.state.name"]);
+  const crew = role && !/NONE|UNKNOWN|UNSPECIFIED|INVALID|PASSENGER/i.test(role);
+  const vseat = seat && veh && seat.toLowerCase().startsWith(veh.toLowerCase().split("_").slice(0, 2).join("_"));
+  if (loc){
+    const seated = /SEAT|PILOT|DRIV|MOUNT|TURRET/i.test(loc) && !/UNSEAT|EXIT/i.test(loc);
+    if (seated && (crew || vseat)) return {mode: "ship", why: `${enumTxt(loc)}${crew ? ", " + enumTxt(role) : ""}`, sure: true};
+    if (seated) return {mode: "foot", why: `${enumTxt(loc)} (not a ship seat)`, sure: false};
+    return {mode: "foot", why: enumTxt(loc), sure: true};
+  }
+  if (role) return {mode: crew ? "ship" : "foot", why: "crew role " + enumTxt(role), sure: false};
+  if (veh) return {mode: "ship", why: "ship data present (no locomotion field)", sure: false};
+  return {mode: "ship", why: "no player telemetry", sure: false};
+}
+function miningEvidence(now){
+  // an operator / scanning mode field, if this game build sends one
+  for (const k in S){ if (/operator_?mode|op_?mode|seat_?mode|scanning_?mode/i.test(k) && /min(e|ing)|scan/i.test(str(S[k]))){ ctxSeen.opmode = now; break; } }
+  if (ORE && ORE.state === "scan") ctxSeen.ore = Math.max(ctxSeen.ore, now - 1);
+  const last = Math.max(ctxSeen.ore, ctxSeen.sig, ctxSeen.opmode);
+  return last && now - last < MINE_HOLD ? (ctxSeen.ore === last ? "ore scan" : ctxSeen.sig === last ? "scan signature" : "operator mode") : "";
+}
+function updateCtx(){
+  const pref = CTXS.includes(ctxPref) ? ctxPref : "ship";
+  const want = shownCtx(pref, !!(MINEMODE && MINEMODE.on));
+  ctxWhy = want === "mine" ? "mining mode on (SHIP)" : "set by hand";
+  const b = $("ctxbtn");
+  // the button always shows the saved FOOT/SHIP choice, even while the MINE screen is up
+  b.innerHTML = `<b>${CTXLBL[pref]}</b>`;
+  b.classList.add("man");
+  b.title = want === "mine"
+    ? "Layout: SHIP (saved). Mining mode is on — showing the MINE screen. Tap for FOOT. Turn mining mode off to return to SHIP."
+    : `Layout: ${CTXLBL[pref]} (saved on this tablet). Tap to switch FOOT ↔ SHIP. Mining mode shows the MINE screen only while in SHIP.`;
+  if (want !== CTX){ CTX = want; document.body.dataset.ctx = CTX; render.vis = null; dirty = true; refit(0); }
+}
+document.body.dataset.ctx = CTX;
+$("ctxbtn").onclick = () => { ctxPref = CTXS[(CTXS.indexOf(ctxPref) + 1) % CTXS.length]; localStorage.setItem("scdash.ctx", ctxPref); updateCtx(); toast("Layout: " + CTXLBL[ctxPref]); };
+updateCtx();
+function mineFromLayout(){ /* layout no longer drives mining mode */ }
+$("sigchip").onclick = () => { document.body.classList.add("sigopenx"); renderSig(); renderSigOcr(); };
+setInterval(() => { updateCtx(); sigAge(); if (sigScanUntil){ if (!sigScanning()) sigScanUntil = 0; renderSigOcr(); } }, 1000);
+function renderMe(){
+  if (CTX !== "foot") return;
+  const loc = S["actor.state.locomotion"], role = S["actor.state.crew_role"];
+  const atm = S["actor.environment.breathable_atmosphere"], rad = S["actor.environment.ambient_radiation_rate"];
+  const place = Object.keys(S).find(k => /(^|\.)(location|zone|planet|moon|star_?system|body_name|landing_zone|outpost)(_name)?$/i.test(k) && typeof S[k] === "string" && S[k]);
+  const veh = S["vehicle.state.class_name"] ? prettyItem(S["vehicle.state.class_name"]) : "";
+  let h = `<div class="mi wide"><span>STATUS</span><b>${loc ? esc(enumTxt(loc).toUpperCase()) : "ON FOOT"}${role && !/NONE/i.test(role) ? " · " + esc(enumTxt(role).toUpperCase()) : ""}</b></div>`;
+  h += `<div class="mi wide"><span>LOCATION</span><b>${place ? esc(S[place]) : "not in the game's telemetry"}</b></div>`;
+  h += `<div class="mi"><span>aUEC</span><b>${isNum(S["actor.state.uec_balance"]) ? Math.round(S["actor.state.uec_balance"]).toLocaleString("en-US") : "—"}</b></div>`;
+  h += `<div class="mi"><span>AIR</span><b class="${atm === false ? "bad" : atm === true ? "ok" : ""}">${atm === true ? "BREATHABLE" : atm === false ? "NO AIR" : "—"}</b></div>`;
+  h += `<div class="mi"><span>OUTSIDE TEMP</span><b>${isNum(S["actor.environment.external_temperature"]) ? fmt(S["actor.environment.external_temperature"], 0) + " °C" : "—"}</b></div>`;
+  h += `<div class="mi"><span>RADIATION</span><b class="${isNum(rad) && rad > 0 ? "bad" : ""}">${isNum(rad) ? fmt(rad, 2) : "—"}</b></div>`;
+  if (veh) h += `<div class="mi wide"><span>LAST SHIP</span><b>${esc(veh)}</b></div>`;
+  setHTML("me", h);
+  setText("meinfo", "");
+}
+function renderSigCard(){
+  const el = $("sigbig"); if (!el) return;   // drawn even while hidden, so it is ready the moment MINE shows it
+  const f = (SIG && SIG.found) || [];
+  let h = "";
+  if (f.length){
+    const x = f[0], held = SIG.state === "held";
+    if (x.kind === "label"){    // planet ping: the markers show the deposit name and distance, no number
+      h += `<div class="st ${held ? "held" : "live"}">${held ? `HELD · seen ${Math.round(SIG.age || 0)} s ago` : "● LIVE FROM HUD"}</div>`;
+      h += `<div class="sv" style="font-size:.62em">${esc(x.text)}</div>`;
+      if (f.length > 1) h += `<div class="salt" style="color:var(--text)">${f.slice(1).map(y => esc(y.text)).join("<br>")}</div>`;
+      h += `<div class="sd"><small>marker label read from the HUD - on planets a ping shows the deposit name and distance, not a signature number</small></div>`;
+      h += `<div class="sbtns"><button class="hbtn sigscan${sigScanning() ? " busy" : ""}" type="button">${sigScanning() ? "◎ READING HUD…" : "◎ SCAN HUD NOW"}</button><button class="hbtn sigopen" type="button">SIG # (type one)</button></div>`;
+      if (SIGHIST.length) h += `<div class="shist">${SIGHIST.map(r => `${new Date(r.t).toTimeString().slice(0, 5)} <b>${esc(r.text)}</b>`).join("<br>")}</div>`;
+      setHTML("sigbig", h);
+      return;
+    }
+    const types = (x.exact || []).map(m => `${sigLabel(m)}${m.rarity && sigShip(m) ? ` <small style="display:inline">(${esc(m.rarity)})</small>` : ""}`);
+    h += `<div class="st ${held ? "held" : "live"}">${held ? `HELD · seen ${Math.round(SIG.age || 0)} s ago` : "● LIVE FROM HUD"}</div>`;
+    h += x.unknown || !types.length
+      ? `<div class="sv">${fmtSig(x.value)}</div><div class="sd">UNKNOWN<small>read clearly from the HUD but not in signatures.json - nothing guessed</small></div>`
+      : `<div class="sv">${fmtSig(x.value)}</div><div class="sd">= ${types.join("<br>= ")}${types.length > 1 ? "<small>same signature - either is possible</small>" : ""}</div>`;
+    if (x.alts && x.alts.length) h += `<div class="salt">also read as ${x.alts.map(a => fmtSig(a.value)).join(", ")} (fewer reads)</div>`;
+    if (f.length > 1) h += `<div class="salt" style="color:var(--text)">${f.slice(1).map(y => esc(y.text)).join("<br>")}</div>`;
+  } else h += `<div class="sempty">No scan signature on screen.<br>Ping (radar scan): the number next to the pin icon is read from the moment you press the ping bind until a few seconds after you release it${META.ore_ocr ? "" : " - start the bridge with --ore-ocr"}.</div>`;
+  h += `<div class="sbtns"><button class="hbtn sigscan${sigScanning() ? " busy" : ""}" type="button">${sigScanning() ? "◎ READING HUD…" : "◎ SCAN HUD NOW"}</button><button class="hbtn sigopen" type="button">SIG # (type one)</button></div>`;
+  if (META.sig_trigger) h += `<div class="sigtrig">${sigTrigText()}${sigScanning() && sigScanWhy ? ` Reading now (${esc(/^tablet/.test(sigScanWhy) ? "SCAN button" : sigScanWhy)}).` : ""}</div>`;
+  if (SIGHIST.length) h += `<div class="shist">${SIGHIST.map(r => `${new Date(r.t).toTimeString().slice(0, 5)} <b>${esc(r.text)}</b>`).join("<br>")}</div>`;
+  setHTML("sigbig", h);
+}
+function scanModeOn(){ return !!(MINEMODE && MINEMODE.mode === "scan"); }
+function renderScanPanel(){
+  const panel = $("p-weapons");
+  const el = $("scanresults");
+  const on = scanModeOn() && CTX === "ship";
+  if (panel) panel.classList.toggle("scanmode", on);
+  if ($("weaponshead")) setText("weaponshead", on ? "Scan Results" : "Weapons / Turrets");
+  if (!el) return;
+  if (!on){ el.hidden = true; return; }
+  el.hidden = false;
+  const f = (SIG && SIG.found) || [];
+  const x = f[0] || null;
+  const held = !!(SIG && SIG.state === "held");
+  const st = f.length ? (held ? `HELD · seen ${Math.round(SIG.age || 0)} s ago` : "● LIVE FROM HUD") : "● SCAN MODE";
+  let htm = `<div class="st ${f.length ? (held ? "held" : "live") : ""}">${st}</div>`;
+  const roc = {k:"Gems (ROC)", n:null}, fps = {k:"Gems (FPS)", n:null}, sal = {k:"Salvage", n:null};
+  const ships = [];
+  if (x && x.kind === "label"){
+    htm += `<div class="sv" style="font-size:.62em">${esc(x.text)}</div>`;
+    if (f.length > 1) htm += `<div class="sd">${f.slice(1).map(y => esc(y.text)).join("<br>")}</div>`;
+    htm += `<div class="sd"><small>planet ping marker — deposit name and distance (no signature number)</small></div>`;
+  } else if (x && (x.value || x.value === 0)){
+    htm += `<div class="sv">${fmtSig(x.value)}</div>`;
+    for (const m of (x.exact || [])){
+      const cat = m.category || "SHIP";
+      if (cat === "ROC") roc.n = m.n;
+      else if (cat === "FPS") fps.n = m.n;
+      else if (cat === "SALVAGE") sal.n = m.n;
+      else ships.push(m);
+    }
+    if (x.unknown || (!(x.exact || []).length && !ships.length && roc.n == null && fps.n == null && sal.n == null))
+      htm += `<div class="sd">UNKNOWN<small>read clearly from the HUD but not in signatures.json — nothing guessed</small></div>`;
+    else if (ships.length)
+      htm += `<div class="scanships">= ${ships.map(m => `${sigLabel(m)}${m.rarity && sigShip(m) ? ` <small>(${esc(m.rarity)})</small>` : ""}`).join("<br>= ")}</div>`;
+    if (x.alts && x.alts.length) htm += `<div class="sd"><small>also read as ${x.alts.map(a => fmtSig(a.value)).join(", ")}</small></div>`;
+  } else {
+    htm += `<div class="sempty">Scan mode is on — signatures are read continuously from the HUD (planet pings, gems, salvage). Ping is still a fallback in any mode.${META.ore_ocr ? "" : " Start the bridge with --ore-ocr."}</div>`;
+  }
+  const tile = (row) => `<div class="scanrow ${row.n != null ? "on" : ""}"><span class="k">${esc(row.k)}</span><span class="n">${row.n != null ? "×" + row.n : "—"}</span></div>`;
+  if (!(x && x.kind === "label"))
+    htm += `<div class="scanrows">${tile(roc)}${tile(fps)}${tile(sal)}</div>`;
+  htm += `<div class="sbtns"><button class="hbtn sigscan${sigScanning() ? " busy" : ""}" type="button">${sigScanning() ? "◎ READING HUD…" : "◎ SCAN HUD NOW"}</button><button class="hbtn sigopen" type="button">SIG # (type one)</button></div>`;
+  if (SIGHIST.length) htm += `<div class="shist">${SIGHIST.map(r => `${new Date(r.t).toTimeString().slice(0, 5)} <b>${esc(r.text)}</b>`).join("<br>")}</div>`;
+  if (META.sig_trigger) htm += `<div class="sigtrig">${esc(META.sig_trigger)}</div>`;
+  setHTML("scanresults", htm);
+}
+
+const LAYOUTS = ["auto", "strip", "landscape", "portrait"];
+let layout = new URLSearchParams(location.search).get("layout") || localStorage.getItem("scdash.layout") || "auto";
+// Pick a grid for the screen's shape, then scale the whole page (#app) so it fits the viewport
+// with no scrolling. Layout happens at a "virtual" size W/s x H/s, so wide screens get more columns
+// and small screens shrink evenly; buttons stay >= 44 px on screen (CSS uses --s).
+let curShape = "", fitS = 1, fitS0 = 1, fitBusy = false;
+function viewport(){
+  const vv = window.visualViewport;
+  // Silk/Chrome: the visible height changes as the address bar slides; use the smaller live value
+  const W = Math.round(vv ? Math.min(vv.width * (vv.scale || 1), innerWidth) : innerWidth) || document.documentElement.clientWidth;
+  const H = Math.round(vv ? Math.min(vv.height * (vv.scale || 1), innerHeight) : innerHeight) || document.documentElement.clientHeight;
+  return {W, H};
+}
+function shapeFor(W, H){
+  const ar = W / H;
+  if (layout === "strip" || (layout === "auto" && ar >= 2.6)) return "strip";
+  if (layout === "portrait" || (layout === "auto" && ar < 1)) return "portrait";
+  return ar >= 1.45 ? "wide" : "land";
+}
+const CTXPANELS = {flight: "p-flight", power: "p-power", controls: "p-controls", modes: "p-modes", defense: "p-defense", warn: "p-warn",
+  vitals: "p-vitals", weapons: "p-weapons", actions: "p-actions", ore: "p-ore", sig: "p-sigauto", me: "p-me"};
+function ctxAreas(shape){
+  const sig = sigActive();
+  if (CTX === "foot"){
+    if (shape === "strip") return {cols: "minmax(0,1.4fr) minmax(0,1fr)" + (sig ? " minmax(0,1fr)" : ""), rows: "minmax(0,1fr)", a: [`"vitals me${sig ? " sig" : ""}"`]};
+    if (shape === "portrait") return {cols: "minmax(0,1fr)", rows: "minmax(0,1fr) minmax(0,1fr)" + (sig ? " minmax(0,.7fr)" : ""), a: ['"me"', '"vitals"'].concat(sig ? ['"sig"'] : [])};
+    return {cols: "minmax(0,1.25fr) minmax(0,1fr)", rows: sig ? "auto minmax(0,1fr)" : "minmax(0,1fr)", a: sig ? ['"vitals me"', '"vitals sig"'] : ['"vitals me"']};
+  }
+  if (CTX === "mine"){
+    if (shape === "strip") return {cols: "minmax(0,2.2fr) minmax(0,1fr) minmax(0,.8fr)", rows: "minmax(0,1fr)", a: ['"ore sig flight"']};
+    if (shape === "portrait") return {cols: "minmax(0,1.1fr) minmax(0,1fr)", rows: "auto minmax(0,1fr)", a: ['"sig flight"', '"ore ore"']};
+    if (shape === "wide") return {cols: "minmax(0,1.7fr) minmax(0,1fr) minmax(0,.8fr)", rows: "minmax(0,1fr) auto", a: ['"ore sig flight"', '"ore sig warn"']};
+    return {cols: "minmax(0,1.5fr) minmax(0,1fr)", rows: "auto minmax(0,1fr)", a: ['"ore sig"', '"ore flight"']};
+  }
+  return null;
+}
+function ctxShow(g, shape){
+  // hide the panels that the context's grid doesn't place; ship uses the normal layout (+ CSS rules)
+  const names = g ? new Set(g.a.join(" ").replace(/"/g, " ").split(/\s+/).filter(Boolean)) : null;
+  for (const [n, id] of Object.entries(CTXPANELS)){
+    const off = names ? !names.has(n) : (n === "sig" || n === "me");
+    $(id).classList.toggle("ctxoff", off);
+  }
+}
+function areas(shape){
+  const cg = ctxAreas(shape); ctxShow(cg, shape); if (cg) return cg;
+  const def = !$("p-defense").classList.contains("hide"), act = !$("p-actions").classList.contains("hide");
+  const ore = !$("p-ore").classList.contains("hide");
+  if (shape === "wide" && ore) return {cols:"minmax(0,1fr) minmax(0,1fr) minmax(0,.95fr) minmax(0,.95fr) minmax(0,1.25fr)",
+    rows:"auto auto minmax(0,1fr)" + (act ? " auto" : ""),
+    a:['"flight power controls warn ore"', '"flight power modes vitals ore"', `"flight power weapons ${def ? "defense" : "vitals"} ore"`].concat(act ? ['"actions actions actions actions actions"'] : [])};
+  if (shape === "wide") return {cols:"minmax(0,1.1fr) minmax(0,1.05fr) minmax(0,1fr) minmax(0,1fr)",
+    rows:"auto auto minmax(0,1fr)" + (def || act ? " auto" : ""),
+    a:['"flight power controls warn"', '"flight power modes vitals"', '"flight power weapons weapons"'].concat(def || act ? [`"${def ? "defense" : "actions"} ${act ? "actions actions actions" : "defense defense defense"}"`] : [])};
+  if (shape === "land") return {cols:"minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr)",
+    rows:"auto auto minmax(0,1fr)" + (def || act ? " auto" : ""),
+    a:['"flight power controls"', '"flight power modes"', ore ? '"warn vitals ore"' : '"warn vitals weapons"'].concat(def || act ? [`"${def ? "defense" : "actions"} ${act ? "actions actions" : "defense defense"}"`] : [])};
+  if (shape === "portrait") return {cols:"minmax(0,1.1fr) minmax(0,1fr)",
+    rows:"auto auto auto auto minmax(0,1fr)" + (def || act ? " auto" : ""),
+    a:['"flight flight"', '"controls modes"', '"power warn"', '"power vitals"', ore ? '"ore ore"' : '"weapons weapons"'].concat(def || act ? [`"${def ? "defense" : "actions"} ${act ? "actions" : "defense"}"`] : [])};
+  return null;   // strip: its own CSS grid
+}
+function applyLayout(){
+  const {W, H} = viewport();
+  const shape = shapeFor(W, H); curShape = shape;
+  document.body.classList.toggle("strip", shape === "strip");
+  document.body.dataset.shape = shape;
+  const m = document.querySelector("main"), g = areas(shape);
+  m.style.gridTemplateColumns = g ? g.cols : ""; m.style.gridTemplateRows = g ? g.rows : ""; m.style.gridTemplateAreas = g ? g.a.join(" ") : "";
+  $("layoutbtn").textContent = layout.toUpperCase();
+  fit();
+  dirty = rawDirty = true;
+}
+function setScale(s, W, H){
+  const app = $("app");
+  app.style.width = (W / s) + "px"; app.style.height = (H / s) + "px";
+  app.style.transform = s === 1 ? "" : `scale(${s})`;
+  const r = document.documentElement.style;
+  r.setProperty("--s", s); r.setProperty("--z", s); r.setProperty("--H", (H / s) + "px"); r.setProperty("--W", (W / s) + "px");
+}
+function overflowing(){
+  const app = $("app"), m = document.querySelector("main");
+  if (app.scrollHeight > app.clientHeight + 1 || app.scrollWidth > app.clientWidth + 1) return true;
+  if (m.scrollHeight > m.clientHeight + 1 || m.scrollWidth > m.clientWidth + 1) return true;
+  for (const p of m.children){ if (p.id === "p-raw" || p.offsetParent === null) continue;
+    if (p.scrollHeight > p.clientHeight + 2 || p.scrollWidth > p.clientWidth + 2) return true; }
+  return false;
+}
+function fit(){
+  if (fitBusy) return; fitBusy = true;
+  try {
+    const {W, H} = viewport();
+    const zq = parseFloat(new URLSearchParams(location.search).get("zoom"));
+    // starting scale: a 1280x800 (landscape) / 800x1280 (portrait) / 440-tall (strip) design, scaled to the screen
+    let s0 = curShape === "strip" ? Math.min(3, Math.max(1, H / 440))
+      : curShape === "portrait" ? Math.min(W / 800, H / 1280) : Math.min(W / 1280, H / 800);
+    s0 = zq > 0 ? zq : Math.max(0.5, Math.min(2.4, s0));
+    // small screens (7-8" tablets, short strips): denser layout so text can stay bigger
+    document.body.classList.toggle("compact", s0 < 1.05 || H < 700);
+    // try up to 40% bigger than the design scale first (more legible), then shrink until it fits
+    let s = Math.min(2.6, s0 * 1.4);
+    for (let i = 0; i < 26; i++){
+      setScale(s, W, H);
+      if (!overflowing() || s <= 0.42) break;
+      s = Math.max(0.42, s * 0.95);
+    }
+    fitS = s; fitS0 = s0;
+  } finally { fitBusy = false; }
+}
+let fitT;
+function refit(delay=80){ clearTimeout(fitT); fitT = setTimeout(applyLayout, delay); }
+addEventListener("orientationchange", () => { refit(50); setTimeout(applyLayout, 400); });
+if (window.visualViewport) visualViewport.addEventListener("resize", () => refit(120));
+// content changes (data arriving, kb bar, weapons list): shrink if it no longer fits
+setInterval(() => { if (!fitBusy && overflowing()) fit(); }, 1000);
+$("layoutbtn").onclick = () => { layout = LAYOUTS[(LAYOUTS.indexOf(layout) + 1) % LAYOUTS.length]; localStorage.setItem("scdash.layout", layout); applyLayout(); };
+$("fsbtn").onclick = () => { const d = document; if (!d.fullscreenElement) (d.documentElement.requestFullscreen || d.documentElement.webkitRequestFullscreen || (()=>{})).call(d.documentElement); else d.exitFullscreen(); };
+$("rawbtn").onclick = () => { document.body.classList.toggle("rawopen"); rawDirty = true; };
+$("rawclose").onclick = () => { document.body.classList.remove("rawopen"); rawDirty = true; };
+$("rawfilter").oninput = $("rawall").onchange = () => rawDirty = true;
+addEventListener("resize", () => refit(80));
+applyLayout();
+connect();
+
+let lastRaw = 0;
+function loop(t){
+  if (dirty){ dirty = false; try { render(); } catch (e){ console.error(e); } }
+  if (rawDirty && t - lastRaw > 250){ rawDirty = false; lastRaw = t; try { renderRaw(); } catch (e){ console.error(e); } }
+  renderStatus(); renderKbBar();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+setInterval(() => { const d = new Date(); setText("clock", d.toTimeString().slice(0, 5)); }, 1000);
+</script>
+</body>
+</html>
