@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#04080f">
 <link rel="icon" href="/static/apex-a-180.png">
@@ -130,6 +130,41 @@ canvas.fill{width:100%;height:100%;display:block;flex:1;min-height:0}
 .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid #12304a;background:#050f1b}
 .tile .l{font-size:12px;letter-spacing:.14em;color:#7fa8c8;font-weight:800}
 .tile .v{font-size:34px;font-weight:900;font-family:Consolas,monospace}
+/* FPS pilot vitals card (styled like the Environment card) */
+#fpsVitals.vit{flex:0 0 206px;display:flex;flex-direction:column;padding:6px 16px 8px;gap:3px;min-height:0;overflow:hidden}
+.vit .eh{font-size:12px;font-weight:800;letter-spacing:.16em;color:#7fa8c6;display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.vit .eh:after{content:"";flex:1;height:1px;background:#14354d}
+.vit .vr{display:grid;grid-template-columns:120px 1fr 64px;align-items:center;gap:12px;flex:1;min-height:0}
+.vit .vr .l,.vit .vb2 .l{font-size:12px;font-weight:800;letter-spacing:.14em;color:#7fa8c8}
+.vit .vr .v{font-size:22px;font-weight:900;font-family:Consolas,monospace;text-align:right}
+.vit .vbar{display:flex;gap:3px;height:16px;transform:skewX(-22deg);margin:0 6px}
+.vit .vbar i{flex:1;background:#0d2236}
+.vit .vbot{display:grid;grid-template-columns:1.2fr 1fr .8fr;gap:0 22px;border-top:1px solid #14354d;padding-top:4px;flex:0 0 70px}
+.vit .vb2{display:flex;flex-direction:column;justify-content:flex-start;min-width:0;position:relative}
+.vit .vb2 + .vb2{border-left:1px solid #14354d;padding-left:22px}
+.vit .vb2 .v{font-size:24px;font-weight:900;font-family:Consolas,monospace;line-height:1.15}
+.vit .vb2 .v small{font-size:12px;margin-left:4px}
+.vit .tbar{position:relative;display:flex;gap:3px;height:11px;transform:skewX(-22deg);margin:12px 6px 0}
+.vit .tbar i{flex:1}
+.vit .tbar .pn{position:absolute;top:-11px;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:10px solid #fff;filter:drop-shadow(0 0 1px #02060c) drop-shadow(0 0 1px #02060c);transform:skewX(22deg) translateX(-7px)}
+.vit .tbar .nd{position:absolute;top:-2px;height:15px;width:2px;background:#fff;box-shadow:0 0 0 1px #02060c;transform:skewX(22deg) translateX(-1px)}
+.vit .ecg{display:block;width:100%;height:22px;margin-top:4px}
+/* FPS environment tick-bar gauges */
+#fpsTiles.envg{display:flex;flex-direction:column;padding:8px 16px 10px;gap:4px;min-height:0}
+.envg .eh{font-size:12px;font-weight:800;letter-spacing:.16em;color:#7fa8c6;display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.envg .eh:after{content:"";flex:1;height:1px;background:#14354d}
+.envg .er{flex:1;display:flex;flex-direction:column;justify-content:center;min-height:0}
+.envg .e2{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:28px;min-height:0}
+.envg .et{display:flex;justify-content:space-between;align-items:baseline;line-height:1.1}
+.envg .er.big .et{justify-content:flex-start;gap:22px}
+.envg .et .l{font-size:12px;font-weight:800;letter-spacing:.14em;color:#7fa8c8}
+.envg .et .v{font-size:26px;font-weight:900;font-family:Consolas,monospace;color:#28e0ff}
+.envg .er.big .et .v{font-size:34px}
+.envg .et .v.amber{color:#ffaa22}.envg .et .v.green{color:#2de88a}.envg .et .v.red{color:#ff3b4e}.envg .et .v.muted{color:#5d84a6}
+.envg svg.tk{display:block;width:100%;height:34px;margin-top:3px;overflow:visible}
+.envg .ep{display:flex;align-items:center;justify-content:center;border:2px solid #2de88a;background:#06281b;color:#8dffc6;font-size:22px;font-weight:900;letter-spacing:.18em;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);margin:4px 0}
+.envg .ep.bad{border-color:#ff3b4e;background:#3a0a12;color:#ffb3ba}
+.envg .ep.na{border-color:#153a54;background:#06111e;color:#5d84a6}
 .banner{padding:14px;text-align:center;font-size:24px;font-weight:900;letter-spacing:.14em}
 /* views */
 #app.V-LEFT #center,#app.V-LEFT #right,#app.V-LEFT .mine,#app.V-LEFT .fps{display:none}
@@ -143,7 +178,7 @@ canvas.fill{width:100%;height:100%;display:block;flex:1;min-height:0}
 /* single-panel big targets */
 #app.V-LEFT .pgrid button{font-size:24px}#app.V-LEFT .two .p{font-size:30px}#app.V-LEFT .two .s{font-size:16px}
 #app.V-LEFT .presets button{height:96px;font-size:40px}#app.V-LEFT .pfoot button{height:84px;font-size:22px}
-#app.V-RIGHT button{font-size:22px}
+#app.V-RIGHT #right button,#app.V-RIGHT .fps button{font-size:22px}
 #app.V-CENTER .rc .v{font-size:44px}#app.V-CENTER .gun{font-size:15px}#app.V-CENTER .fc button{height:54px;font-size:15px}
 #app.V-CENTER .ec .v{font-size:24px}
 #app.V-ALL .uleg{flex-basis:30%}
@@ -179,85 +214,390 @@ canvas.fill{width:100%;height:100%;display:block;flex:1;min-height:0}
 #emoteBox button{background:#071929;color:#dff6ff;border:1px solid #1b5c7d;font-weight:700;min-height:56px;font-size:15px}
 #emoteBox button:active{background:#0d3a52;color:#28e0ff}
 #emoteClose{min-width:120px}
+/* ---------- 5.0 batch: state-change flash ---------- */
+@keyframes apexFlash{0%{border-color:#ffd27a;box-shadow:0 0 14px rgba(255,196,74,.85) inset,0 0 10px rgba(255,196,74,.6);background-color:#3a2c0d}100%{}}
+.apexchg{animation:apexFlash .6s ease-out}
+/* ---------- FPS screen: compass + AFK toggle ---------- */
+.fpsbar{display:flex;gap:8px;flex:0 0 56px;min-height:56px}
+.fpsbar .fpscompass{flex:1 1 auto;min-width:0;height:100%}
+.fpsbar .fpsafk{flex:0 0 150px;height:auto;min-height:56px;font-size:20px;font-weight:900;letter-spacing:.08em}
+/* ---------- 5.0 batch: AFK toggle ---------- */
+#afkBtn.afkon{color:#ffe3a8;border-color:#ffb62e;background:linear-gradient(#4a3610,#2a1e07);animation:afkPulse 1.4s ease-in-out infinite}
+@keyframes afkPulse{50%{box-shadow:0 0 16px rgba(255,182,46,.85)}}
+/* ---------- 5.0 batch: missile count / sub-target split (replaces PRECISION) ---------- */
+.fc .msplit{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;min-width:0}
+.fc .msplit button{height:auto;min-height:0;font-size:11px;padding:0 1px;letter-spacing:.02em}
+.fc .msplit .mt{grid-column:1/3;display:none}
+/* ---------- 5.0 batch: 5.0 live summary line ---------- */
+.tele5{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:11px;color:#9fc6e6;font-family:Consolas,monospace;margin-top:3px}
+.tele5 span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tele5 .ok{color:#4dff9e}.tele5 .bad{color:#ffb62e}
+.cfgin{background:#050f1b;color:#dff4ff;border:1px solid #1f4a6b;font:inherit;font-size:15px;padding:6px 8px;min-width:0}
+.cfgrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:0 4px}
+.cfgrow label{font-size:13px;color:#9fc6e6;letter-spacing:.06em}
+/* ---------- 5.0 batch: tablet readability ---------- */
+@media (max-width:1366px){
+  .top{flex:0 0 54px;gap:6px}
+  .vb{min-width:64px;height:44px;font-size:15px;padding:0 10px}
+  .tbtn{height:44px;min-width:66px;font-size:14px}
+  .brand,.ship{font-size:17px}.badge{font-size:15px}
+  .h,.cbhead .t,.whead .t{font-size:13px}
+  .pill{font-size:13px}.lamp{font-size:14px}
+  .rc .l{font-size:13px}
+  .two .s{font-size:13px}
+  .gun{font-size:14px}.ledt{font-size:12px}
+  .fc button{font-size:14px;height:46px}
+  .fc .msplit button{font-size:12px;height:auto}
+  .qrow{font-size:14px}.qeta{font-size:15px}.loc{font-size:15px}.arm{font-size:12px}
+  .ec .l,#app.V-ALL .ec .l{font-size:12px;letter-spacing:.08em}
+  .ec .v,#app.V-ALL .ec .v{font-size:16px}
+  .tele5{font-size:13px}
+  .wall button,.wall .wv{font-size:14px}
+  .kv span:first-child{font-size:15px}
+  .small{font-size:15px}
+  .pgrid button{font-size:17px}
+}
+@media (max-width:1024px){
+  .vb{min-width:56px;height:44px;font-size:14px;padding:0 7px}
+  .brand{display:none}
+  .ec .v,#app.V-ALL .ec .v{font-size:15px}
+  .rc .v{font-size:28px}
+  #app.V-ALL .main{flex-direction:column;overflow:auto}
+  #app.V-ALL #left,#app.V-ALL #right{flex:0 0 auto;min-height:420px}
+  #app.V-ALL #center{flex:0 0 auto;min-height:620px}
+}
+/* ---------- big MSL / SUB buttons replace the individual weapons list ---------- */
+.mslsub{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px;min-height:0}
+.mslsub button{font-size:24px;font-weight:900;letter-spacing:.04em;min-height:0}
+#app.V-CENTER .mslsub button{font-size:32px}
+@media (max-width:1366px){ .mslsub button{font-size:26px} }
+
+/* ---------- VerseGuide NAV ---------- */
+.nav{flex:1;display:none;flex-direction:column;gap:6px;min-height:0}
+#app.V-NAV .main,#app.V-NAV .mine,#app.V-NAV .fps{display:none}
+#app.V-NAV .nav{display:flex}
+#app.V-LEFT .nav,#app.V-RIGHT .nav,#app.V-CENTER .nav{display:none}
+.navtop{flex:0 0 auto;display:flex;gap:6px}
+.navtop button{flex:1;min-height:54px;font-size:17px;font-weight:900;letter-spacing:.06em}
+.navtop .vgpoi{flex:1.3;color:#ffe3a8;border-color:#ffb62e;background:linear-gradient(#3a2a0a,#1e1605)}
+.navbody{flex:1;display:flex;gap:6px;min-height:0}
+.navmap{flex:1.35 1 0;position:relative;min-width:0;overflow:hidden}
+.navmap canvas{width:100%;height:100%;display:block}
+.navside{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:6px}
+.navdest{font-size:15px;font-weight:800;letter-spacing:.08em;color:#ffe3a8;padding:4px 8px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navcue{margin:0 8px;min-height:58px;display:flex;align-items:center;justify-content:center;text-align:center;border:2px solid #5d84a6;background:#050d18;color:#7fb4d4;font-size:24px;font-weight:900;letter-spacing:.05em}
+.navstats{display:flex;justify-content:center;gap:14px;font-family:Consolas,monospace;font-size:14px;padding:0 6px;flex-wrap:wrap}
+.navstats span{color:#7fb4d4}
+.navsteps{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;font-size:13px;color:#9fc6e0;padding:2px 10px;line-height:1.45}
+.navsteps b{color:#28e0ff}
+.navov{display:flex;gap:6px;padding:0 8px}
+.navov button{flex:1;min-height:46px;font-size:15px;font-weight:800}
+.navov button.on{color:#7dffbe;border-color:#1f7a52;background:linear-gradient(#0f3a26,#082015)}
+.navov button[disabled]{opacity:.35}
+.navlink{display:flex;align-items:center;gap:6px;padding:0 8px 6px;font-size:12px;color:#7fb4d4}
+.navlink .lt{flex:1;min-width:0;overflow:hidden}
+.navlink button{flex:0 0 auto;min-height:40px;min-width:96px;font-size:13px}
+.navlink.ok .lt{color:#7dffbe}
+.navpaste{display:flex;gap:6px;padding:0 8px}
+.navpaste input{flex:1;min-width:0;min-height:40px;background:#050d18;color:#dff8ff;border:1px solid #2a6a94;padding:4px 6px;font-size:15px}
+.navpaste button{flex:0 0 64px;min-height:40px;font-weight:800}
+.navpois{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;padding:0 8px;display:flex;flex-direction:column;gap:4px}
+.navpois .pr{display:flex;gap:4px}
+.navpois .pr button.pb{flex:1;min-height:40px;text-align:left;padding-left:10px;font-size:14px;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.navpois .pr button.pb.on{color:#ffe3a8;border-color:#ffb62e;background:linear-gradient(#3a2a0a,#1e1605)}
+.navpois .pr button.px{flex:0 0 42px;min-height:40px;color:#ff8a8a;font-size:18px}
+.navpois .pe{color:#5d84a6;font-size:12px;text-align:center;padding:6px}
+.navnear{flex:0 1 45%;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;padding:0 8px;display:flex;flex-direction:column;gap:3px}
+.navnear .pr{display:flex;gap:4px}
+.navnear .pr button.nb{flex:1;min-height:36px;text-align:left;padding-left:10px;font-size:13px;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#bff7ee}
+.navnear .pr button.nb.on{color:#ffe3a8;border-color:#ffb62e;background:linear-gradient(#3a2a0a,#1e1605)}
+.navnear .pr button.ns{flex:0 0 40px;min-height:36px;font-size:17px;font-weight:800}
+.navhd{display:flex;align-items:center;gap:6px;padding:2px 8px 0}
+.navhd .ht{flex:1;font-size:11px;font-weight:800;letter-spacing:.1em;color:#5fd8c8}
+.navhd .ht.sv{color:#7fb4d4}
+.navhd button{flex:0 0 auto;min-height:26px;font-size:11px;padding:0 8px}
+.navsteps{display:none}
+#vgBtn{color:#ffe3a8;border-color:#8a6420}
+@media (max-width:900px){ .navbody{flex-direction:column} .navmap{flex:1 1 45%} .navside{flex:1 1 55%} .navtop button{font-size:15px} }
+
+/* ---------- remaining 5.0 telemetry extras: header pills, mission overlay, flight-state strip ---------- */
+.txp{font-size:12px;font-weight:900;letter-spacing:.08em;padding:3px 8px;border:1px solid #2a4a66;white-space:nowrap;flex:0 0 auto;display:none}
+.txp.arm{color:#1a1204;background:#ffc24a;border-color:#ffd98a}
+.txp.nvg{color:#b6ffcf;background:#06301c;border-color:#2de88a}
+.txp.verse{color:#9fc6e6;border-color:#1f4a6b;font-family:Consolas,monospace;font-weight:700}
+.txflags{display:none;flex-wrap:nowrap;gap:2px 10px;font-size:11px;white-space:nowrap;margin-left:8px;font-family:Consolas,monospace;margin-top:3px;align-items:center}
+.txflags .k{color:#5f8aa8}.txflags .on{color:#9fe8ff;font-weight:700}.txflags .off{color:#34506a}
+.txflags .wg{color:#7fa8c4}.txflags .dep{color:#4dff9e;font-weight:900}.txflags .mov{color:#ffc24a;font-weight:900}
+.txflags .buf{color:#ffc24a;font-weight:900}.txflags .stall{color:#ff5a4a;font-weight:900;animation:txpulse .6s infinite alternate}
+.txflags .dim{color:#23384a}.txflags .fire{color:#ff9a4a;font-weight:900}
+@keyframes txpulse{from{opacity:1}to{opacity:.45}}
+/* Kindle top-bar: keep the status badge readable next to the DEMO pill */
+#status{flex-shrink:0;min-width:52px;text-align:center}
+body.demoOn #status{display:none}
+/* ---------- OBS transparent overlay (?obs=1) ---------- */
+html.obs,html.obs body{background:rgba(0,0,0,0)!important}
+html.obs #app{background:transparent;padding:0}
+html.obs .top,html.obs #fr,html.obs #toast,html.obs .modal,html.obs #emoteModal,html.obs #wakelockVid{display:none!important}
+html.obs .card,html.obs .rc,html.obs .nav{background:rgba(6,17,30,.55)}
+html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transparent;border-color:transparent}
+/* ---------- pairing / automation config + DEMO / AUTO pills ---------- */
+.pillx{height:30px;min-width:52px;font-size:12px;font-weight:900;letter-spacing:.1em;padding:0 9px;border:1px solid #8a6a22;color:#ffe19a;background:#2a2008;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.pillx.auto{border-color:#2f8fb3;color:#b8f6ff;background:#07202e;cursor:default}
+.cfghint2{font-size:12px;color:#7fb4d4;padding:0 2px 2px;letter-spacing:.03em}
+.pairwrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.pairqr{flex:0 0 auto;width:220px;height:220px;background:#fff;padding:6px;border:1px solid #2f8fb3}
+.pairqr svg{width:100%;height:100%;display:block}
+.pairinfo{flex:1 1 300px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.pairurl{font-family:Consolas,"DejaVu Sans Mono",monospace;font-size:18px;font-weight:700;color:#e8fbff;user-select:text;-webkit-user-select:text;word-break:break-all}
+.pairrow{display:flex;gap:6px;align-items:center}
+.pairrow .pairurl{flex:1;font-size:16px}
+/* ---------- setup guide ---------- */
+.gcard{border:1px solid #1f4a6b;background:#071625;padding:8px 12px;margin-bottom:8px}
+.gcard .gt{font-size:15px;font-weight:900;letter-spacing:.12em;color:#8fe3ff;margin-bottom:4px}
+.gcard ol{margin:0;padding-left:24px;font-size:14px;line-height:1.45;color:#d6ecff}
+.gcard li{margin:2px 0}
+#guideBody{overflow:auto;flex:1;min-height:0;-webkit-overflow-scrolling:touch}
+
+/* ---------- Add-Ons panel + Discord QRF / MAYDAY ---------- */
+/* QRF / MAYDAY panic button: lives in the SYSTEMS bank, red & white diagonal hazard stripes + dark-red label badge */
+.qrfbtn{display:none;flex:0 0 auto;width:auto;height:70px;margin:8px 8px 8px;padding:0;border:2px solid #ff5a6e;border-radius:4px;
+  background:repeating-linear-gradient(-45deg,#c8102e 0 14px,#f4f4f4 14px 28px);align-items:center;justify-content:center;cursor:pointer}
+.qrfbtn .qrfLbl{display:inline-block;min-width:46%;padding:8px 26px;border-radius:5px;background:rgba(38,4,10,.94);border:1px solid rgba(255,255,255,.6);
+  color:#fff;font-weight:900;font-size:24px;letter-spacing:.12em;text-align:center;white-space:nowrap}
+.qrfbtn.armed{border-color:#ffb62e;background:repeating-linear-gradient(-45deg,#d98a00 0 14px,#fff1c2 14px 28px);animation:qrfPulse .6s ease-in-out infinite alternate}
+.qrfbtn.armed .qrfLbl{background:rgba(58,36,4,.95);color:#fff3d6}
+.qrfbtn.qrfshow{display:flex !important}
+.qrfbtn.sent{border-color:#3dff9a;background:repeating-linear-gradient(-45deg,#0f7a3c 0 14px,#d8ffe9 14px 28px)}
+.qrfbtn.sent .qrfLbl{background:rgba(6,44,24,.95);color:#d8ffe9}
+.qrfbtn.failed .qrfLbl{background:#4a1010;color:#ffd9d9}
+#sysWpn{flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;margin:6px 8px 2px;min-height:0}
+#sysWpn .mslsub{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:4px 6px}
+#sysWpn .mslsub button{height:56px;font-size:22px;font-weight:900}
+#sysWpn .fc{flex:0 0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:4px 6px 6px}
+#sysWpn .fc button{height:48px;font-size:18px}
+#shipBank .mgrid{padding:6px 8px}
+#shipBank #sysGrid{flex:1.1}#shipBank #togGrid{flex:1.2}
+#app.V-RIGHT #shipBank #sysGrid,#app.V-RIGHT #shipBank #togGrid{min-height:0}
+#app.V-RIGHT #sysWpn .whead{padding:2px 8px}#app.V-RIGHT #sysWpn .whead button{height:26px}
+#app.V-RIGHT #sysWpn .mslsub{padding:3px 6px}#app.V-RIGHT #sysWpn .mslsub button{height:48px}
+#app.V-RIGHT #sysWpn .fc{padding:3px 6px 5px}#app.V-RIGHT #sysWpn .fc button{height:40px}
+#app.V-RIGHT .qrfbtn{height:60px;margin:6px 8px}
+#shipBank #sysGrid,#shipBank #togGrid{min-height:0}
+#shipBank #sysGrid button,#shipBank #togGrid button{height:auto;min-height:0}
+#shipBank .h{flex:0 0 auto}
+#app.V-ALL #sysWpn .mslsub button{height:40px}#app.V-ALL #sysWpn .fc button{height:36px}#app.V-ALL #sysWpn .whead{padding:1px 6px}
+#qrfBtnFps{height:46px;margin:0 8px 6px}#qrfBtnFps .qrfLbl{padding:4px 22px;font-size:20px}
+#app.V-ALL .qrfbtn{height:54px}#app.V-ALL .qrfbtn .qrfLbl{font-size:18px}
+@keyframes qrfPulse{to{box-shadow:0 0 18px rgba(255,182,46,.95)}}
+.addonsTop{display:flex;align-items:center;gap:10px;margin:10px 0 4px}
+.addon{border:1px solid #1f4a6b;background:#071625;padding:8px 10px;margin:6px 0}
+.addonHd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:900;letter-spacing:.08em;color:#8fe3ff}
+.addonDot{font-size:13px;font-weight:900;letter-spacing:.06em;color:#6d8aa5;white-space:nowrap}
+.addonDot.ok{color:#3dff9a}
+.addonHint{font-size:13px;color:#8fb0c8;margin:2px 0 6px}
+.addon .row{margin:4px 0}
+.addon input.cfgin{height:40px}
+.addonStat{font-size:13px;color:#bfe6ff;min-height:16px}
+/* combat log (Game.log kill feed) */
+.clog{display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#050e19}
+.clog .ch{display:flex;align-items:center;gap:8px;white-space:nowrap;flex-wrap:wrap;padding:3px 8px;font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--muted)}
+.clog .ch .cs{letter-spacing:.04em;font-size:12px}
+.clog .ch .clr,.clog .ch .sync{min-width:60px;height:34px;min-height:34px;font-size:13px;font-weight:800;padding:0 14px;flex:0 0 auto;touch-action:manipulation}
+.clog .ch .sync{margin-left:auto;color:#7fe6ff}
+.clog .ch .sync.synced{color:#2de88a;border-color:#2de88a}
+.clog .cb{flex:1;min-height:0;overflow:hidden;padding:0 8px 4px;font:12px Consolas,"DejaVu Sans Mono",monospace;line-height:1.35}
+.clog .cb div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clog .cb .mut{color:#5d84a6}
+.umid .clog{flex:1.1 1 0}
+.umid .nav{flex:1.3 1 0}
+.umid .wpn{flex:0 0 auto}
+.umid .mslsub{flex:0 0 auto;padding:3px 6px}
+.umid .mslsub button{height:40px;font-size:20px}
+#app.V-CENTER .umid .mslsub button{font-size:24px}
+.umid .fc{padding:3px 6px 5px}
+.umid .fc button{height:30px}
+#fpsCombat{flex:0 0 150px}
+#fpsView .fpsenvs{flex:0 0 250px;display:flex;gap:6px;min-height:0}
+#fpsView .fpsenvs > .card{flex:1 1 0;min-width:0}
+#fpsView #fpsTiles.envg{min-height:0}
+#fpsView .envg .e2{gap:18px}
+#app.V-FPS #fpsCombat{flex:0 0 100px}
+#fpsView .fpsgrid{gap:6px;padding:4px 8px 6px}
+#fpsView .fpsgrid{grid-auto-rows:minmax(0,1fr)}
+#fpsView .fpsgrid button{min-height:0;height:auto}
+#fpsView > .card{min-height:0}
+#fpsView .loc{padding:2px 12px !important}
+/* ---------- Kindle/tablet top bar: FULL / CONFIG / BETTY always visible ---------- */
+.top{flex-wrap:wrap;overflow:visible}
+.top #cfgBtn,.top #mute,.top #vgBtn,.top #afkBtn{flex-shrink:0}
+@media (max-width:1366px){
+  .top{flex:0 0 auto;min-height:54px;gap:4px;padding:4px 6px;row-gap:4px}
+  .top .brand{display:none}
+  .top .vb{min-width:0;padding:0 7px;font-size:13px}
+  .top .tbtn{min-width:56px;padding:0 8px;font-size:13px}
+  .top .ship{max-width:14vw}
+  .top .txp{font-size:11px;padding:3px 5px}
+  .top .pillx{min-width:0;padding:0 7px}
+  .top #wmBadge{max-width:16vw}
+}
+@media (max-width:1024px){
+  .top .vb{padding:0 5px;font-size:12px}
+  .top .tbtn{min-width:50px;padding:0 6px;font-size:12px}
+  .top .ship{max-width:9vw;min-width:36px}
+}
+#fsBtn{flex:0 0 auto;flex-shrink:0;width:38px;min-width:38px!important;padding:0;display:inline-flex;align-items:center;justify-content:center;color:#8fd3ff}
+#fsBtn svg{display:block;pointer-events:none}
+#fsBtn .fsOut{display:none}
+#fsBtn.on .fsIn{display:none}
+#fsBtn.on .fsOut{display:block}
+#fsBtn.on{color:#7dffbe;border-color:#1f7a52}
+
+/* NB-40: QRF hold-to-send under the COMBAT LOG; env/IFCS strip at the bottom of SYSTEMS; thin dividers instead of group headers */
+.qrfbtn{position:relative;overflow:hidden;touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;height:42px;margin:0}
+.qrfbtn .qrfFill{position:absolute;left:0;top:0;bottom:0;width:0%;pointer-events:none;background:linear-gradient(180deg,rgba(255,236,150,.55),rgba(255,190,60,.75),rgba(255,150,30,.55));box-shadow:0 0 18px 4px rgba(255,220,110,.85),inset -3px 0 0 #fffbe0}
+.qrfbtn .qrfLbl{position:relative;z-index:1;padding:3px 18px;font-size:18px}
+.umid .qrfbtn{height:40px;margin:0}
+#qrfBtnFps{height:44px;margin:0}
+#app.V-ALL .qrfbtn,#app.V-RIGHT .qrfbtn{height:40px;margin:0}
+.sdiv{flex:0 0 auto;height:1px;margin:5px 8px;background:#1b4a66}
+.envstrip{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:6px 8px 2px}
+.envstrip .envpills{display:flex;gap:6px}
+.envstrip .pill{flex:1 1 0;min-width:0;justify-content:center;font-size:13px;padding:6px 4px;white-space:nowrap;overflow:hidden}
+#app.V-ALL .envstrip .pill{font-size:11px;letter-spacing:.02em;padding:5px 2px;gap:3px}
+#fpsView #fpsCombat{overflow:hidden}
+#fpsView #qrfBtnFps{position:relative;z-index:2;flex:0 0 44px}
+.envstrip .envcm{text-align:center;font-size:12px;font-weight:800;letter-spacing:.08em;color:#9fc6e6}
+.envstrip .txflags{display:none;flex-wrap:wrap;justify-content:center;white-space:normal;font-size:14px;margin:0;gap:3px 12px}
+
+/* NB-43: atmosphere strip never collapses under the QRF button */
+#fpsBanner.banner{flex:0 0 auto;flex-shrink:0;min-height:44px;line-height:1.15;display:flex;align-items:center;justify-content:center;overflow:hidden}
+/* NB-43: portrait phones */
+@media (max-width:760px){
+  html,body{overflow-x:hidden;max-width:100%}
+  #app{max-width:100vw;overflow-x:hidden}
+  #app.V-FPS .fps{overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;min-width:0}
+  #fpsView > *{max-width:100%;min-width:0}
+  #fpsBanner.banner{min-height:46px;margin:3px 0;font-size:22px;padding:8px 10px}
+  #fpsView #fpsCombat{flex:0 0 auto;min-height:118px}
+  #fpsCombat .ch{flex-wrap:wrap;row-gap:4px;white-space:normal;align-items:center}
+  #fpsCombat .ch .cs{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #fpsCombat .ch .sync{margin-left:auto}
+  #fpsCombat .cb{min-height:64px}
+  #fpsView .fpsenvs{flex-direction:column;flex:0 0 auto;gap:6px;min-width:0}
+  #fpsView .fpsenvs > .card{flex:0 0 auto;width:100%;max-width:100%;min-width:0;overflow:hidden}
+  #fpsVitals.vit{flex:0 0 auto;min-height:236px;padding:6px 12px 10px;overflow:hidden}
+  .vit .vr{grid-template-columns:96px minmax(0,1fr) 60px;gap:8px;min-height:26px}
+  .vit .vr .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .vit .vbar{min-width:0;margin:0 4px}
+  .vit .vr .v{white-space:nowrap}
+  .vit .vbot{grid-template-columns:1.2fr 1fr .8fr;gap:0 10px;flex:0 0 74px;min-width:0}
+  .vit .vb2{min-width:0;overflow:hidden}
+  .vit .vb2 + .vb2{padding-left:10px}
+  .vit .vbot{grid-template-columns:1.1fr 1fr 1fr}
+  .vit .vb2 .l{font-size:10px;letter-spacing:.02em;white-space:nowrap;overflow:visible}
+  .vit .vb2 .v{font-size:22px;white-space:nowrap}
+  #fpsView #fpsTiles.envg{flex:0 0 auto;min-height:250px;padding:8px 12px 10px;overflow:hidden}
+  .envg .er,.envg .e2{min-width:0}
+  .envg .e2{gap:16px}
+  .envg .er{overflow:hidden}
+  .envg .et{min-width:0;gap:8px}
+  .envg .et .l{white-space:nowrap;min-width:0;overflow:visible;letter-spacing:.06em}
+  .envg .et .v,.envg .er.big .et .v{white-space:nowrap;min-width:0;overflow:visible}
+  .envg .e2 .et{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px}
+  .envg .e2 .et .v{font-size:24px}
+  .envg svg.tk{max-width:100%}
+  #fpsView > .card:last-child{flex:0 0 auto;min-height:230px}
+}
+.clog .ch .cbtns{display:flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto}
+.clog .ch .cbtns .sync{margin-left:0}
 </style>
 </head>
 <body>
 <div id="app" class="V-ALL">
   <div class="top">
     <div class="brand">APEX MFD</div>
-    <div class="ship" id="ship">NO SHIP</div>
+    <div class="ship" id="ship" data-i18n="top.no_ship">NO SHIP</div>
     <div class="badge" id="mm">—</div>
     <div class="spacer"></div>
     <div class="views" id="views"></div>
-    <div class="badge" id="status">connecting…</div>
-    <button class="tbtn" id="cfgBtn">CONFIG</button>
-    <button class="tbtn" id="mute">BETTY</button>
-    <button class="tbtn" id="fsBtn" title="Toggle Fullscreen">FULL</button>
+    <div class="pillx auto" id="autoPill" style="display:none" title="Auto-view is on: views switch with flight state">AUTO</div>
+    <div class="txp verse" id="txVerse" title="Star Citizen universe time"></div>
+    <div class="txp arm" id="txArm" data-i18n="tx.armistice">ARMISTICE</div>
+    <div class="txp nvg" id="txNvg" data-i18n="tx.nvg">NVG</div>
+    <div class="badge" id="status" data-i18n="top.connecting">connecting…</div>
+    <button class="pillx" id="demoPill" style="display:none;flex:0 0 auto" title="Demo mode is running simulated telemetry - tap to open CONFIG">DEMO</button>
+    <button class="tbtn" id="vgBtn" title="Open VerseGuide POI search">VG</button>
+    <button class="tbtn" id="afkBtn" title="AFK macro: step forward, step back, [" data-i18n="top.afk">AFK</button>
+    <div class="badge" id="wmBadge" style="display:none"></div>
+    <button class="tbtn" id="cfgBtn" data-i18n="top.config">CONFIG</button>
+    <button class="tbtn" id="mute" data-i18n="top.betty">BETTY</button>
+    <button class="tbtn" id="fsBtn" title="Toggle Fullscreen" aria-label="Toggle Fullscreen"><svg class="fsIn" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg><svg class="fsOut" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square" aria-hidden="true"><path d="M9 3v6H3M21 9h-6V3M15 21v-6h6M3 15h6v6"/></svg></button>
   </div>
 
   <div class="main">
     <div class="col" id="left">
       <div class="card" style="flex:1;display:flex;flex-direction:column">
-        <div class="h"><span>POWER DISTRIBUTION</span></div>
-        <div class="presets"><button class="set" id="presetSet">SET</button><button data-slot="1">1</button><button data-slot="2">2</button><button data-slot="3">3</button></div>
+        <div class="h"><span data-i18n="hdr.power_distribution">POWER DISTRIBUTION</span></div>
+        <div class="presets"><button class="set" id="presetSet" data-i18n="act.set">SET</button><button data-slot="1">1</button><button data-slot="2">2</button><button data-slot="3">3</button></div>
         <div class="pgrid" id="pgrid"></div>
-        <div class="pfoot"><button class="on" id="pbAll">MAX POWER</button><button id="pbReset">RESET PIPS</button></div>
+        <div class="pfoot"><button class="on" id="pbAll" data-i18n="act.max_power">MAX POWER</button><button id="pbReset" data-i18n="act.reset_pips">RESET PIPS</button></div>
       </div>
     </div>
 
     <div class="col" id="center">
       <div class="card compass"><canvas id="compass"></canvas></div>
       <div class="card cbank">
-        <div class="cbhead"><span class="t">CAUTION &amp; SYSTEMS BANK</span>
-          <span class="pill" id="pAtmo"><i></i><span>ATMO —</span></span>
-          <span class="pill" id="pGrav"><i></i><span>GRAV COMP</span></span>
-          <span class="pill" id="pWind"><i></i><span>WIND COMP</span></span></div>
         <div class="lamps" id="lamps"></div>
       </div>
       <div class="ribbon" id="ribbon"></div>
       <div class="u">
         <div class="card uleg"><canvas class="fill" id="shields"></canvas></div>
         <div class="umid">
-          <div class="card wpn">
-            <div class="whead"><span class="t">WPN / FC</span><button id="wgPrev">◀</button><span class="pn" id="pn">PRESET —</span><button id="wgNext">▶</button></div>
-            <div class="rack" id="rack"></div>
-            <div class="fc" id="fc"></div>
-          </div>
+          <button class="qrfbtn" id="qrfBtn" title="QRF / MAYDAY: press and hold for 1.5 s to send your location to the org #qrf Discord channel"><i class="qrfFill"></i><span class="qrfLbl">HOLD FOR QRF / MAYDAY</span></button>
+          <div class="card clog" id="combatFlight"><div class="ch"><span data-i18n="combat.log">COMBAT LOG</span><span class="cs"></span><span class="cbtns"><button class="sync" title="SYNC: read Game.log now and refresh the combat log">SYNC</button><button class="clr" data-i18n="combat.clear" title="Clear the combat log and session counters">CLR</button></span></div><div class="cb"></div></div>
           <div class="card nav">
-            <div class="qrow"><span id="qst">QUANTUM</span><span id="qsp"></span></div>
+            <div class="qrow"><span id="qst" data-i18n="hdr.quantum">QUANTUM</span><span id="qsp"></span></div>
             <div class="qdest" id="qdest">—</div>
             <div class="qeta"><span id="qeta">ETA —</span><span id="qdist"></span></div>
             <div class="qbar"><i id="qbar"></i></div>
             <div class="loc"><span id="loc">—</span><span class="arm" id="armz" style="display:none">ARMISTICE</span></div>
+            <div class="tele5" id="tele5"></div>
             <div class="env" id="env"></div>
           </div>
         </div>
         <div class="card uleg uright"><canvas class="fill" id="fuel"></canvas></div>
       </div>
       <div class="wall">
-        <button id="calib">CALIBRATE WALL</button>
+        <button id="calib" data-i18n="act.calibrate_wall">CALIBRATE WALL</button>
         <div class="card wv"><span id="wallTxt">SPEED WALL —</span><input type="range" id="thr" min="50" max="100" step="1"><span id="thrV">90%</span></div>
       </div>
     </div>
 
     <div class="col" id="right">
       <div class="card" style="flex:1;display:flex;flex-direction:column" id="shipBank">
-        <div class="h"><span>SHIP SYSTEMS</span></div><div class="mgrid" id="sysGrid" style="grid-template-columns:repeat(3,1fr);flex:1;grid-auto-rows:1fr"></div>
-        <div class="h"><span>FLIGHT TOGGLES</span></div><div class="mgrid" id="togGrid" style="grid-template-columns:repeat(4,1fr);flex:1.3;grid-auto-rows:1fr"></div>
-        <div class="h"><span>COUNTERMEASURES</span><span id="cmCnt" class="small"></span></div>
-        <div class="mgrid" style="grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr;flex:1"><button class="red" id="cmD">LAUNCH DECOY</button><button class="red" id="cmN">LAUNCH NOISE</button></div>
-        <div class="mgrid" style="grid-template-columns:repeat(2,1fr);padding-top:0"><button id="bD">BURST −</button><button id="bU">BURST +</button></div>
+        <div class="envstrip" id="envStrip"><div class="envpills"><span class="pill" id="pAtmo"><i></i><span>ATMO —</span></span><span class="pill" id="pGrav"><i></i><span>GRAV COMP</span></span><span class="pill" id="pWind"><i></i><span>WIND COMP</span></span></div><div class="envcm" id="cmCnt"></div><span class="txflags" id="txFlags"></span></div>
+        <div class="sdiv"></div>
+<div class="mgrid" id="sysGrid" style="grid-template-columns:repeat(3,1fr);flex:1;grid-auto-rows:1fr"></div>
+        <div class="sdiv"></div><div class="mgrid" id="togGrid" style="grid-template-columns:repeat(4,1fr);flex:1.3;grid-auto-rows:1fr"></div>
+        <div class="card wpn" id="sysWpn">
+            <div class="whead"><button id="wgPrev">◀</button><span class="pn" id="pn">PRESET —</span><button id="wgNext">▶</button></div>
+            <div class="mslsub" id="mslsub"><button id="msDec" data-i18n="act.msl_dec">MSL −</button><button id="msInc" data-i18n="act.msl_inc">MSL +</button><button id="stPrev" data-i18n="act.sub_prev">SUB ◀</button><button id="stNext" data-i18n="act.sub_next">SUB ▶</button></div>
+            <div class="fc" id="fc"></div>
+          </div>
+        <div class="sdiv"></div>
+        <div class="mgrid" style="grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr;flex:1"><button class="red" id="cmD" data-i18n="act.launch_decoy">LAUNCH DECOY</button><button class="red" id="cmN" data-i18n="act.launch_noise">LAUNCH NOISE</button></div>
+        <div class="mgrid" style="grid-template-columns:repeat(2,1fr);padding-top:0"><button id="bD" data-i18n="act.burst_dec">BURST −</button><button id="bU" data-i18n="act.burst_inc">BURST +</button></div>
       </div>
       <div class="card" style="display:none;flex-direction:column" id="mineRight">
-        <div class="h"><span>MINING LASER</span></div>
-        <div class="mgrid" style="grid-template-columns:repeat(4,1fr)"><button class="cyan" id="mlType">LASER MODE</button><button id="mod1">MOD 1</button><button id="mod2">MOD 2</button><button id="mod3">MOD 3</button></div>
-        <div class="h"><span>MINING POWER</span><span id="mpV" class="small"></span></div>
-        <div class="row" style="padding:0 8px"><button id="mpDn">− 5%</button><button id="mpSync">RE-SYNC</button><button id="mpUp">+ 5%</button></div>
+        <div class="h"><span data-i18n="hdr.mining_laser">MINING LASER</span></div>
+        <div class="mgrid" style="grid-template-columns:repeat(4,1fr)"><button class="cyan" id="mlType" data-i18n="act.laser_mode">LASER MODE</button><button id="mod1">MOD 1</button><button id="mod2">MOD 2</button><button id="mod3">MOD 3</button></div>
+        <div class="h"><span data-i18n="hdr.mining_power">MINING POWER</span><span id="mpV" class="small"></span></div>
+        <div class="row" style="padding:0 8px"><button id="mpDn">− 5%</button><button id="mpSync" data-i18n="act.resync">RE-SYNC</button><button id="mpUp">+ 5%</button></div>
         <div style="flex:1"></div>
-        <div class="mgrid"><button class="warn" id="jet">JETTISON</button></div>
+        <div class="mgrid"><button class="warn" id="jet" data-i18n="act.jettison">JETTISON</button></div>
       </div>
       <div class="card" style="display:none;flex-direction:column;flex:1" id="fpsRight">
-        <div class="h"><span>ON-FOOT CONTROLS</span></div><div class="fpsgrid" id="fpsGrid"></div>
+        <div class="h"><span data-i18n="hdr.onfoot">ON-FOOT CONTROLS</span></div><div class="fpsgrid" id="fpsGrid"></div>
       </div>
     </div>
   </div>
@@ -265,42 +605,134 @@ canvas.fill{width:100%;height:100%;display:block;flex:1;min-height:0}
   <div class="mine" id="mineView">
     <div class="card ore" id="ore">ping a rock in mining mode</div>
     <div class="card" style="flex:0 0 38%;display:flex;flex-direction:column">
-      <div class="h"><span>MINING LASER</span></div>
-      <div class="mgrid" style="grid-template-columns:repeat(2,1fr)"><button class="cyan" data-act="v_toggle_mining_laser_type">LASER MODE</button><button data-act="v_mining_use_consumable1">MOD 1</button><button data-act="v_mining_use_consumable2">MOD 2</button><button data-act="v_mining_use_consumable3">MOD 3</button></div>
-      <div class="h"><span>MINING POWER</span><span id="mpV2" class="small"></span></div>
-      <div class="row" style="padding:0 8px"><button data-mp="-5">− 5%</button><button id="mpSync2">RE-SYNC</button><button data-mp="5">+ 5%</button></div>
+      <div class="h"><span data-i18n="hdr.mining_laser">MINING LASER</span></div>
+      <div class="mgrid" style="grid-template-columns:repeat(2,1fr)"><button class="cyan" data-act="v_toggle_mining_laser_type" data-i18n="act.laser_mode">LASER MODE</button><button data-act="v_mining_use_consumable1">MOD 1</button><button data-act="v_mining_use_consumable2">MOD 2</button><button data-act="v_mining_use_consumable3">MOD 3</button></div>
+      <div class="h"><span data-i18n="hdr.mining_power">MINING POWER</span><span id="mpV2" class="small"></span></div>
+      <div class="row" style="padding:0 8px"><button data-mp="-5">− 5%</button><button id="mpSync2" data-i18n="act.resync">RE-SYNC</button><button data-mp="5">+ 5%</button></div>
     </div>
   </div>
 
   <div class="fps" id="fpsView">
+    <div class="fpsbar">
+      <div class="card compass fpscompass"><canvas id="fpsCompass"></canvas></div>
+      <button class="tbtn fpsafk" id="fpsAfkBtn" title="AFK macro: step forward, step back, [" data-i18n="top.afk">AFK</button>
+    </div>
     <div class="card banner" id="fpsBanner">—</div>
-    <div class="card tiles" id="fpsTiles"></div>
-    <div class="card" style="flex:1;display:flex;flex-direction:column"><div class="h"><span>LOCATION</span></div><div class="loc" style="padding:6px 12px"><span id="fpsLoc">—</span></div>
-      <div class="fpsgrid" id="fpsGrid2"></div></div>
+    <button class="qrfbtn" id="qrfBtnFps" title="QRF / MAYDAY: press and hold for 1.5 s to send your location to the org #qrf Discord channel"><i class="qrfFill"></i><span class="qrfLbl">HOLD FOR QRF / MAYDAY</span></button>
+    <div class="card clog" id="fpsCombat"><div class="ch"><span data-i18n="combat.log">COMBAT LOG</span><span class="cs"></span><span class="cbtns"><button class="sync" title="SYNC: read Game.log now and refresh the combat log">SYNC</button><button class="clr" data-i18n="combat.clear" title="Clear the combat log and session counters">CLR</button></span></div><div class="cb"></div></div>
+    <div class="fpsenvs" id="fpsEnvs">
+    <div class="card vit" id="fpsVitals"></div>
+    <div class="card tiles envg" id="fpsTiles"></div>
+    </div>
+    <div class="card" style="flex:1;display:flex;flex-direction:column"><div class="h"><span data-i18n="hdr.location">LOCATION</span></div><div class="loc" style="padding:6px 12px"><span id="fpsLoc">—</span></div>
+      <div class="fpsgrid" id="fpsGrid2"></div>
+</div>
   </div>
 
-  <div id="fr"><div class="a">FLIGHT READY</div><div class="b">SHIP POWER OFFLINE — TAP TO INITIALIZE</div></div>
+
+  <div class="nav" id="navView">
+    <div class="navtop">
+      <button class="cyan" id="navPing" data-i18n="nav.ping">PING LOC (/showlocation)</button>
+      <button id="navChat" data-i18n="nav.chat" title="Toggle Star Citizen chat (F12)">CHAT</button>
+      <button class="vgpoi" id="navVg" data-i18n="nav.poi_search">VERSEGUIDE / POI SEARCH</button>
+    </div>
+    <div class="navbody">
+      <div class="card navmap"><canvas id="navMap"></canvas></div>
+      <div class="card navside">
+        <div class="navdest" id="navDest">NO DESTINATION</div>
+        <div class="navcue" id="navCue">—</div>
+        <div class="navstats" id="navStats"></div>
+        <div class="navsteps" id="navSteps"></div>
+        <div class="navov"><button id="navSave">SAVE HERE</button><button id="navAdd">+ POI</button><button id="navClear">CLEAR</button></div>
+        <div class="navpaste" id="navPaste" style="display:none"><input id="navName" maxlength="48" placeholder="POI name (optional)"><input id="navCoords" placeholder="lat, lon  /  /showlocation x y z  /  SCAR 12T-NF47 / G"><button id="navAddOk">ADD</button></div>
+        <div class="navhd"><div class="ht" id="navNearTitle">NEARBY</div><button id="navDbRefresh" title="Refresh the StarMap POI database">&#8635; POI DB</button></div>
+        <div class="navnear" id="navNear"></div>
+        <div class="navhd"><div class="ht sv" id="navSavedTitle">SAVED POIS</div></div>
+        <div class="navpois" id="navPois"></div>
+        <div class="navlink" id="navLink"><div class="lt" id="navLinkTxt"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="fr"><div class="a" data-i18n="hdr.flight_ready">FLIGHT READY</div><div class="b" data-i18n="hdr.flight_ready_sub">SHIP POWER OFFLINE — TAP TO INITIALIZE</div></div>
   <div id="toast"></div>
+
 
   <div class="modal" id="presetModal"><div class="dlg">
     <div class="dh"><span id="pmTitle">POWER PRESETS</span></div>
     <div class="row" id="pmScope"><button data-scope="ship">CURRENT SHIP</button><button data-scope="DEFAULT">DEFAULT</button></div>
     <div class="row" id="pmSlots"><button data-slot="1">1</button><button data-slot="2">2</button><button data-slot="3">3</button></div>
     <div class="row" id="pmSys"></div>
-    <div class="row foot"><button class="cyan" id="pmTest">TEST LIVE</button><button class="on" id="pmSave">SAVE</button><button id="pmClose">CLOSE</button></div>
+    <div class="row foot"><button class="cyan" id="pmTest">TEST LIVE</button><button class="on" id="pmSave" data-i18n="act.save">SAVE</button><button id="pmClose" data-i18n="act.close">CLOSE</button></div>
     <div class="small" id="pmStatus"></div>
   </div></div>
 
   <div class="modal" id="cfgModal"><div class="dlg">
-    <div class="dh"><span>CONFIG</span><span class="spacer"></span><button style="width:80px;height:40px" id="cfgClose">CLOSE</button></div>
-    <div class="h"><span>CONTROLS / KEYBINDS</span></div>
-    <div class="row" id="syncCh"><button data-ch="auto">AUTO</button><button data-ch="PTU">PTU</button><button data-ch="LIVE">LIVE</button><button data-ch="EPTU">EPTU</button></div>
-    <div class="row"><button class="cyan" id="syncBtn" style="height:60px;font-size:18px">SYNC SC CONTROLS</button></div>
+    <div class="dh"><span data-i18n="hdr.config">CONFIG</span><span class="spacer"></span><button class="cyan" style="height:40px;padding:0 16px;margin-right:8px" id="guideBtn" data-i18n="setup.button">SETUP GUIDE</button><button style="width:80px;height:40px" id="cfgClose" data-i18n="act.close">CLOSE</button></div>
+    <div class="h"><span data-i18n="cfg.language">LANGUAGE</span></div>
+    <div class="row" id="cfgLang"></div>
+    <div class="h"><span data-i18n="cfg.controls">CONTROLS / KEYBINDS</span></div>
+    <div class="row" id="syncCh"><button data-ch="auto" data-i18n="cfg.auto">AUTO</button><button data-ch="PTU">PTU</button><button data-ch="LIVE">LIVE</button><button data-ch="EPTU">EPTU</button></div>
+    <div class="row"><button class="cyan" id="syncBtn" style="height:60px;font-size:18px" data-i18n="act.sync">SYNC SC CONTROLS</button></div>
     <div class="small" id="syncStatus">Not synced yet this session.</div>
     <div class="h"><span>BETTY</span></div>
     <div class="row"><button id="cfgMute" style="height:50px">BETTY ON</button></div>
-    <div class="h"><span>VIEW</span></div>
+    <div class="h"><span data-i18n="addons.title">ADD-ONS</span></div>
+    <div class="addonsTop"><button class="cyan" id="addonsGuide" style="height:44px;padding:0 18px" data-i18n="setup.button">SETUP GUIDE</button><span class="addonHint" data-i18n="addons.hint">Optional extras. Anything you don't set up stays hidden on the dash.</span></div>
+    <div class="addon" id="addonWingman">
+      <div class="addonHd"><span data-i18n="addons.wingman">WINGMAN AI PLUGIN</span><span class="addonDot" id="wmDot">○ OFFLINE</span></div>
+      <div class="addonHint" data-i18n="addons.wingman_hint">Talk to a voice copilot that can read Dash and switch views.</div>
+      <div class="row"><button id="wmEn" style="height:46px">ON</button><button id="wmMute" style="height:46px">AUTO-MUTE BETTY: ON</button><span class="badge" id="wmPill" style="display:none" data-i18n="wingman.offline">WINGMAN OFFLINE</span><button class="cyan" id="wmSkill" style="height:46px" data-i18n="wingman.install">INSTALL SKILL</button></div>
+      <div class="small" id="wmTick" style="display:none"></div>
+      <div class="addonStat" id="wmSkillStat"></div>
+    </div>
+    <div class="addon" id="addonQrf">
+      <div class="addonHd"><span data-i18n="qrf.title">DISCORD QRF / MAYDAY</span><span class="addonDot" id="qrfDot">○ NOT SET UP</span></div>
+      <div class="addonHint" data-i18n="qrf.hint">Connect Discord once through your org relay. A red QRF button then appears on the dash to call for help with your location.</div>
+      <div class="addonSub" data-i18n="qrf.relay_title" style="font-weight:900;letter-spacing:.06em;color:#9fd8ff;margin-top:6px">ORG RELAY (RECOMMENDED)</div>
+      <div class="row"><input class="cfgin" id="qrfRelay" type="text" autocomplete="off" placeholder="Org Relay URL (from your Discord admin)" style="flex:5"><button class="on" id="qrfRelaySave" style="height:44px;flex:0 0 110px" data-i18n="act.save">SAVE</button><button class="cyan" id="qrfConnect" style="height:44px;flex:0 0 220px" data-i18n="qrf.connect">CONNECT DISCORD</button><button id="qrfDisconnect" style="height:44px;flex:0 0 150px;display:none" data-i18n="qrf.disconnect">DISCONNECT</button></div>
+      <div class="addonStat" id="qrfRelayStat" style="user-select:text;-webkit-user-select:text"></div>
+      <div class="addonSub" data-i18n="qrf.webhook_title" style="font-weight:900;letter-spacing:.06em;color:#6d8aa5;margin-top:6px">DIRECT WEBHOOK (TESTING / SOLO)</div>
+      <div class="row"><input class="cfgin" id="qrfUrl" type="password" autocomplete="off" placeholder="Discord webhook URL" style="flex:3"><input class="cfgin" id="qrfRole" type="text" inputmode="numeric" placeholder="@QRF Role ID (optional)" style="flex:2"><input class="cfgin" id="qrfCall" type="text" placeholder="Callsign (optional)" style="flex:2"></div>
+      <div class="row"><button class="on" id="qrfSave" style="height:44px;flex:0 0 120px" data-i18n="act.save">SAVE</button><button id="qrfClear" style="height:44px;flex:0 0 120px;display:none" data-i18n="qrf.remove">REMOVE</button><span class="addonStat" id="qrfStat" style="flex:1"></span></div>
+      <div class="row"><button class="cyan" id="qrfTest" style="height:44px;flex:0 0 220px" data-i18n="qrf.test">SEND TEST ALERT</button><span style="flex:1"></span></div>
+    </div>
+    <div class="addon" id="addonStarComms">
+      <div class="addonHd"><span>STAR COMMS</span><span class="addonDot" id="scDot">○ NOT SET UP</span></div>
+      <div class="addonHint" data-i18n="starcomms.hint">Org voice chat app. Start it from here, or have it open together with Dash.</div>
+      <div class="row"><button class="cyan" id="scLaunch" style="height:46px" data-i18n="starcomms.launch_full">LAUNCH STAR COMMS</button><button id="scAuto" style="height:46px" data-i18n="starcomms.auto">AUTO-LAUNCH WITH DASH: OFF</button></div>
+    </div>
+    <div class="addon" id="addonMaps">
+      <div class="addonHd"><span data-i18n="maps.title">PLANETFAB TERRAIN MAPS</span><span class="addonDot" id="mapsDot">○ NOT SET UP</span></div>
+      <div class="row"><span class="addonHint" id="mapsCount" style="flex:1" data-i18n="maps.hint">Put PlanetFab map PNGs in the maps folder to see terrain on NAV.</span><button class="cyan" id="mapsOpen" style="height:46px;flex:0 0 240px" data-i18n="maps.open">OPEN MAPS FOLDER</button></div>
+    </div>
+    <div class="h"><span data-i18n="pair.title">PAIRING &amp; OVERLAY</span></div>
+    <div class="pairwrap"><div class="pairqr" id="lanQr"></div>
+      <div class="pairinfo">
+        <div class="cfghint2" data-i18n="pair.scan">Scan with a tablet or phone to open Dash</div>
+        <div class="pairurl" id="lanUrl">—</div>
+        <div class="cfghint2" style="margin-top:8px" data-i18n="pair.obs">OBS Browser Source (transparent overlay)</div>
+        <div class="pairrow"><span class="pairurl" id="obsUrl">—</span><button id="obsCopy" style="height:40px;width:100px" data-i18n="pair.copy">COPY</button></div>
+        <div class="cfghint2" data-i18n="pair.obs_hint">Add a Browser Source in OBS and paste this URL. Add &amp;view=flight or &amp;panel=shields to show just one view.</div>
+      </div></div>
+    <div class="h"><span data-i18n="auto.title">AUTOMATION &amp; DEMO</span></div>
+    <div class="row"><button id="avBtn" style="height:46px;flex:0 0 230px">AUTO-VIEW: OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.view_hint">Switch views automatically by flight state: on foot, combat, quantum, landing gear (pauses 15 s after a manual tap)</span></div>
+    <div class="row"><button id="demoBtn" style="height:46px;flex:0 0 230px">DEMO MODE: OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.demo_hint">Simulate live telemetry without Star Citizen running (real game telemetry always takes over)</span></div>
+    <div class="h"><span data-i18n="cfg.view">VIEW</span></div>
     <div class="row" id="cfgViews"></div>
+    <div class="h"><span data-i18n="cfg.afk">AFK MACRO</span></div>
+    <div class="cfgrow"><label data-i18n="cfg.interval">INTERVAL (SECONDS)</label><input class="cfgin" id="afkInt" type="number" min="1" max="3600" step="1" style="width:110px"><button id="afkSave" style="height:42px;width:110px" data-i18n="act.save">SAVE</button><span class="small" id="afkStat"></span></div>
+    <div class="h"><span data-i18n="cfg.decoy">AUTO-DECOY BURST ON SEAT ENTRY</span></div>
+    <div class="cfgrow"><button id="dcEn" style="height:42px;width:150px">OFF</button><label data-i18n="cfg.default_burst">DEFAULT BURST</label><input class="cfgin" id="dcDef" type="number" min="1" max="10" style="width:80px"><label data-i18n="cfg.keybind">KEYBIND</label><input class="cfgin" id="dcBind" type="text" style="width:170px" placeholder="decoy_burst_up"></div>
+    <div class="cfgrow" style="margin-top:6px"><label>PER-SHIP OVERRIDES (one per line: SHIP = BURST)</label></div>
+    <div class="cfgrow"><textarea class="cfgin" id="dcShips" rows="3" style="flex:1"></textarea><button id="dcSave" style="height:42px;width:110px" data-i18n="act.save">SAVE</button></div>
+    <div class="small" id="dcStat"></div>
+    <div class="h"><span data-i18n="cfg.voice">OFFLINE VOICE COMMANDS</span></div>
+    <div class="cfgrow"><button id="vcEn" style="height:42px;width:150px">OFF</button><button id="vcMode" style="height:42px;width:190px">MODE: PUSH-TO-TALK</button><button id="vcPtt" class="cyan" style="height:42px;width:150px">TALK NOW</button><label data-i18n="cfg.wake_word">WAKE WORD</label><input class="cfgin" id="vcWake" type="text" style="width:110px"></div>
+    <div class="small" id="vcStat"></div>
+    <div class="h"><span data-i18n="cfg.telemetry">STAR CITIZEN 5.0 TELEMETRY</span></div>
+    <div class="cfgrow"><button id="tcOn" class="cyan" style="height:46px;flex:1">ENABLE SC 5.0 TELEMETRY (user.cfg)</button><button id="tcOff" style="height:46px;width:130px">DISABLE</button><button id="acEn" style="height:46px;width:230px">TELEMETRY ACTIONS: ON</button></div>
+    <div class="small" id="tcStat"></div>
     <div class="small">Classic dashboard: <a href="/classic" style="color:#8fd3ff">/classic</a></div>
   </div></div>
 </div>
@@ -308,11 +740,60 @@ canvas.fill{width:100%;height:100%;display:block;flex:1;min-height:0}
 (function(){
 "use strict";
 var $=function(id){return document.getElementById(id);};
+
+// ---------------- UI language packs (locales/*.json via GET /api/locales)
+var I18N={pref:"auto", lang:"en", packs:{}, avail:[], order:["en","de","fr","es","el","au"]};
+try{ var _ls=localStorage.getItem("apexLang"); if(_ls) I18N.pref=_ls; }catch(e){}
+window.apexTr=function(key, def){ return tr(key, def); };
+function tr(key, def){
+  var pk=I18N.packs[I18N.lang]||{}, en=I18N.packs.en||{};
+  var v=pk[key]; if(typeof v!=="string"||!v) v=en[key];
+  return (typeof v==="string"&&v)?v:def;
+}
+function i18nBrowser(){ var l=String((navigator.languages&&navigator.languages[0])||navigator.language||"en").toLowerCase().split(/[-_]/)[0]; return I18N.packs[l]?l:"en"; }
+function i18nResolve(){ var p=String(I18N.pref||"auto").toLowerCase(); if(p==="auto"||!p) return i18nBrowser(); p=p.split(/[-_]/)[0]; return I18N.packs[p]?p:"en"; }
+function i18nApply(){
+  I18N.lang=i18nResolve();
+  try{ document.documentElement.lang=I18N.lang; }catch(e){}
+  Array.prototype.forEach.call(document.querySelectorAll("[data-i18n]"),function(el){ var v=tr(el.getAttribute("data-i18n")); if(v&&el.textContent!==v) el.textContent=v; });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ var v=b.getAttribute("data-view"); b.textContent=tr("view."+String(VIEW_LABELS[v]||v).toLowerCase(), VIEW_LABELS[v]||v); });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-rib]"),function(el){ var i=+el.getAttribute("data-rib"), base=(RB[i]||[""])[0], parts=base.split(/\s{2,}/);
+    el.textContent=tr(RBK[i], parts[0])+(parts[1]?"  "+parts[1]:""); });
+  i18nLangButtons();
+  try{ render(); }catch(e){}
+  try{ renderExtras(); }catch(e){}
+  try{ renderAutoView(); renderDemo(); }catch(e){}
+  try{ dirty=true; drawAll(); }catch(e){}
+}
+function i18nLangButtons(){
+  var box=$("cfgLang"); if(!box) return;
+  var codes=I18N.order.filter(function(c){ return I18N.packs[c]||!Object.keys(I18N.packs).length; });
+  (I18N.avail||[]).forEach(function(a){ if(a&&a.code&&codes.indexOf(a.code)<0) codes.push(a.code); });
+  var list=["auto"].concat(codes), h="";
+  list.forEach(function(c){ var lab=c==="auto"?tr("cfg.auto","AUTO"):(c==="au"?"AUSTRALIAN (MATE)":c.toUpperCase()); h+='<button class="vb" data-lang="'+c+'" style="min-height:46px;font-size:15px">'+lab+'</button>'; });
+  if(box.getAttribute("data-built")!==h){ box.innerHTML=h; box.setAttribute("data-built",h);
+    Array.prototype.forEach.call(box.querySelectorAll("[data-lang]"),function(b){ b.onclick=function(){ i18nSet(b.getAttribute("data-lang")); }; }); }
+  Array.prototype.forEach.call(box.querySelectorAll("[data-lang]"),function(b){ b.classList.toggle("sel", b.getAttribute("data-lang")===(I18N.pref||"auto")); b.classList.toggle("cyan", b.getAttribute("data-lang")===(I18N.pref||"auto")); });
+}
+function i18nSet(code){
+  I18N.pref=code||"auto"; try{ localStorage.setItem("apexLang", I18N.pref); }catch(e){}
+  i18nApply();
+  post("/api/extras/settings",{language:I18N.pref}).then(function(j){ if(j && j.language){ EX.language=j.language; } }).catch(function(){});
+}
+function i18nLoad(){
+  return fetch("/api/locales",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
+    if(!j||!j.packs) return;
+    I18N.packs=j.packs; I18N.avail=j.available||[];
+    var local=null; try{ local=localStorage.getItem("apexLang"); }catch(e){}
+    if(!local && j.language) I18N.pref=j.language;          // no local choice yet: follow the dash setting
+    i18nApply();
+  }).catch(function(){});
+}
 var q={}; location.search.replace(/^\?/,"").split("&").forEach(function(kv){ if(!kv) return; var p=kv.split("="); q[decodeURIComponent(p[0])]=decodeURIComponent(p[1]||""); });
-var S={}, APEX={}, ORE=null, KEYS={}, STATUS={}, ws=null, stopped=false, dirty=true;
+var S={}, APEX={}, ORE=null, KEYS={}, STATUS={}, ws=null, stopped=false, dirty=true, EX={};
 function snake(p){return p.replace(/([A-Z])/g,function(m){return "_"+m.toLowerCase();});}
 function g(p){ if(Object.prototype.hasOwnProperty.call(S,p)) return S[p]; var s=snake(p); return Object.prototype.hasOwnProperty.call(S,s)?S[s]:undefined; }
-function num(p){ var v=g(p); if(typeof v==="number") return v; v=g(p+".current"); return typeof v==="number"?v:null; }
+function num(p){ var v=g(p); if(typeof v!=="number") v=g(p+".current"); return (typeof v==="number" && isFinite(v) && Math.abs(v)<=1e15)?v:null; }
 function frac(p){ var c=g(p+".current"), m=g(p+".max"); if(typeof c==="number"&&m) return c/m; var v=g(p); if(typeof v==="number") return v>1.5?v/100:v; return null; }
 function en(p){ var v=g(p); return v===undefined||v===null?"":String(v).toUpperCase(); }
 function toast(t){ var e=$("toast"); e.textContent=t; e.style.opacity=1; clearTimeout(toast.t); toast.t=setTimeout(function(){e.style.opacity=0;},2000); }
@@ -326,7 +807,7 @@ var V="vehicle.state.", I=V+"flight.instruments.";
 (function(){
   var btn = $("fsBtn"); if(!btn) return;
   function fsEl(){ return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement || null; }
-  function syncFs(){ var on = !!fsEl(); btn.classList.toggle("on", on); btn.textContent = on ? "EXIT" : "FULL"; }
+  function syncFs(){ var on = !!fsEl(); btn.classList.toggle("on", on); btn.title = on ? tr("top.exit","EXIT") : tr("top.full","FULL"); btn.setAttribute("aria-label", btn.title);   /* icon button: never overwrite the SVG with text */ }
   btn.onclick = function(){
     try {
       if(fsEl()){
@@ -345,16 +826,22 @@ var V="vehicle.state.", I=V+"flight.instruments.";
 })();
 
 // ---------------- view switcher
-var VIEWS=["ALL","LEFT","CENTER","RIGHT","MINING","FPS"];
-var view=(q.view||localStorage.getItem("apexView")||"ALL").toUpperCase();
+var VIEWS=["ALL","LEFT","CENTER","RIGHT","MINING","FPS","NAV"];
+var VIEW_LABELS={ALL:"ALL",LEFT:"POWER",CENTER:"FLIGHT",RIGHT:"SYSTEMS",MINING:"MINING",FPS:"FPS",NAV:"NAV"};
+var VIEW_ALIAS={POWER:"LEFT",FLIGHT:"CENTER",SYSTEMS:"RIGHT",CONTROLS:"RIGHT"};
+var viewManual=false, savedView=""; try{ viewManual=localStorage.getItem("apexViewManual")==="1"; savedView=localStorage.getItem("apexView")||""; }catch(e){}
+var view=(q.view||((viewManual||savedView.toUpperCase()!=="ALL")?savedView:"")||"").toUpperCase();   // an old saved ALL may just be the former default
+view=VIEW_ALIAS[view]||view;
+if(q.view) viewManual=true;
+if(!view){ view = (window.innerWidth<=1366 && !q.layout) ? "CENTER" : "ALL"; }   // tablets: single readable panel
 if(VIEWS.indexOf(view)<0) view="ALL";
-function setView(v){ view=v; try{localStorage.setItem("apexView",v);}catch(e){}
+function setView(v, manual){ v=VIEW_ALIAS[v]||v; view=v; if(manual) AV.manualAt=Date.now(); if(manual){ viewManual=true; try{localStorage.setItem("apexView",v); localStorage.setItem("apexViewManual","1");}catch(e){} }
   VIEWS.forEach(function(x){ $("app").classList.remove("V-"+x); }); $("app").classList.add("V-"+v);
   Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ b.classList.toggle("sel", b.getAttribute("data-view")===v); });
-  layoutRight(); dirty=true; setTimeout(drawAll,30);
+  layoutRight(); dirty=true; setTimeout(drawAll,30); if(v==="NAV"){ setTimeout(function(){ try{ renderNav(); drawNavMap(); }catch(e){} },40); }
 }
-(function(){ var h=""; VIEWS.forEach(function(v){ h+='<button class="vb" data-view="'+v+'">'+v+'</button>'; }); $("views").innerHTML=h; $("cfgViews").innerHTML=h;
-  Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ b.onclick=function(){ setView(b.getAttribute("data-view")); }; }); })();
+(function(){ var h=""; VIEWS.forEach(function(v){ h+='<button class="vb" data-view="'+v+'">'+tr("view."+String(VIEW_LABELS[v]||v).toLowerCase(), VIEW_LABELS[v]||v)+'</button>'; }); $("views").innerHTML=h; $("cfgViews").innerHTML=h;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ b.onclick=function(){ setView(b.getAttribute("data-view"), true); }; }); })();
 function opMode(){ var v=g("actor.state.operatorMode"); if(v===undefined||v===null) return ""; if(typeof v==="number") return ({2:"FLIGHT",3:"COMBAT",4:"TURRET",5:"MISSILE",6:"SCANNING",7:"MINING",8:"QUANTUM",9:"REFUEL",11:"SALVAGE"})[v]||""; return String(v).replace("ACTOR_OPERATOR_MODE_",""); }
 function teleOp(){ return opMode() || (APEX.manual_mode||""); }
 function layoutRight(){
@@ -370,9 +857,9 @@ function layoutRight(){
 var pgrid=$("pgrid"), SYS=[["weapons","WPN","wpn"],["engines","ENG","eng"],["shields","SHLD","shld"]];
 var h="";
 [["_max","MAX"],["_up","▲ INC"],["_down","▼ DEC"],["_min","MIN"]].forEach(function(r){ SYS.forEach(function(s){
-  if(r[0]==="_max") h+='<button class="two" data-key="power_'+s[0]+'_max"><span class="p">MAX</span><span class="s">'+s[1]+'</span></button>';
-  else h+='<button data-key="power_'+s[0]+r[0]+'">'+r[1]+'</button>'; }); });
-SYS.forEach(function(s){ h+='<button class="two" data-pwr="'+s[0]+'" id="pw_'+s[0]+'"><span class="p">ON</span><span class="s">'+s[1]+'</span></button>'; });
+  if(r[0]==="_max") h+='<button class="two" data-key="power_'+s[0]+'_max"><span class="p" data-i18n="btn.max">MAX</span><span class="s" data-i18n="sys.'+s[2]+'">'+s[1]+'</span></button>';
+  else h+='<button data-key="power_'+s[0]+r[0]+'" data-i18n="btn.'+({_up:"inc",_down:"dec",_min:"min"}[r[0]])+'">'+r[1]+'</button>'; }); });
+SYS.forEach(function(s){ h+='<button class="two" data-pwr="'+s[0]+'" id="pw_'+s[0]+'"><span class="p">ON</span><span class="s" data-i18n="sys.'+s[2]+'">'+s[1]+'</span></button>'; });
 pgrid.innerHTML=h;
 function powerState(f){ var v=g(V+"power."+f); return typeof v==="boolean"?v:null; }
 function powerBind(base, st){ var on=base+"_on", off=base+"_off"; if(st!==null){ var alt=st?off:on; if(KEYS[alt]) return alt; return base; } if(!KEYS[base] && KEYS[on]) return on; return base; }
@@ -385,22 +872,27 @@ $("pbReset").onclick=function(){ press("power_reset"); };
 var lamps=$("lamps"); h=""; ["PWR","WPN","THR","SHLD","COOL","QDRV","RADR","PROX","HIT","MISL"].forEach(function(t,i){ h+='<div class="lamp" id="lamp'+i+'">'+t+'</div>'; }); lamps.innerHTML=h;
 var ANN=["pwr","wpn","thr","shld","cool","qdrv","radr","prox","hit","misl"];
 var RB=[["MODE",""],["G-LOAD",""],["SPEED m/s",""],["ALT m",""],["RAD ALT m",""],["VSI m/s",""]];
-h=""; RB.forEach(function(r,i){ h+='<div class="rc" id="rc'+i+'"><div class="l">'+r[0]+'</div><div class="v'+(i===0?' mode':'')+'" id="rv'+i+'">—</div></div>'; }); $("ribbon").innerHTML=h;
+h=""; var RBK=["rib.mode","rib.gload","rib.speed","rib.alt","rib.rad_alt","rib.vsi"];
+RB.forEach(function(r,i){ var rl=tr(RBK[i], r[0].split(" ")[0])+(i>=2?" "+r[0].split(" ").slice(1).join(" "):""); h+='<div class="rc" id="rc'+i+'"><div class="l" data-rib="'+i+'">'+rl+'</div><div class="v'+(i===0?' mode':'')+'" id="rv'+i+'">—</div></div>'; }); $("ribbon").innerHTML=h;
 
-var FC=[["gimbal","GIMBAL","v_weapon_gimbals_state_toggle","gimbals_locked"],["stagger","STAGGER","v_weapon_staggered_fire_toggle","staggered_fire"],["piptype","LEAD PIP","v_weapon_pip_toggle_lead_lag","use_lag_pips"],["precision","PRECISION","v_weapon_pip_prec_line_toggle","precision_lines"]];
-h=""; FC.forEach(function(f){ h+='<button id="fc_'+f[0]+'">'+f[1]+'</button>'; }); $("fc").innerHTML=h;
-FC.forEach(function(f){ $("fc_"+f[0]).onclick=function(){ act(f[2]); }; });
+var FC=[["gimbal","GIMBAL","v_weapon_gimbals_state_toggle","gimbals_locked"],["stagger","STAGGER","v_weapon_staggered_fire_toggle","staggered_fire"],["piptype","LEAD PIP","v_weapon_pip_toggle_lead_lag","use_lag_pips"]];
+h=""; FC.forEach(function(f){ h+='<button id="fc_'+f[0]+'" data-i18n="act.'+({gimbal:"gimbal",stagger:"stagger",piptype:"lead_pip"}[f[0]])+'">'+tr({gimbal:"act.gimbal",stagger:"act.stagger",piptype:"act.lead_pip"}[f[0]], f[1])+'</button>'; }); $("fc").innerHTML=h;
+FC.forEach(function(f){ if(f[2]) $("fc_"+f[0]).onclick=function(){ act(f[2]); }; });
+$("msDec").onclick=function(){ press("missile_count_dec"); }; $("msInc").onclick=function(){ press("missile_count_inc"); };
+$("stPrev").onclick=function(){ press("subtarget_prev"); }; $("stNext").onclick=function(){ press("subtarget_next"); };
 function wg(bind,label){ if(KEYS && Object.keys(KEYS).length && !KEYS[bind]){ toast("WEAPON GROUP "+label+": no key bound — bind it in Star Citizen or CONFIG > SYNC SC CONTROLS"); }
   press(bind); }
 $("wgPrev").onclick=function(){ wg("weapon_group_prev","PREV"); };
 $("wgNext").onclick=function(){ wg("weapon_group_next","NEXT"); };
 
 var UTIL=[["LAMP","act","v_light_amplification_toggle"],["GEAR","key","landing_gear"],["DOORS","key","doors_toggle"],["LIGHTS","key","headlights"],["ATC LAND","act","v_atc_request"],["LOAD BAY","act","v_atc_loading_area_request"]];
-h=""; UTIL.forEach(function(u,i){ h+='<button id="ub'+i+'"><span class="led"></span>'+u[0]+'</button>'; }); $("sysGrid").innerHTML=h;
+h=""; var UTILK={LAMP:"sys.lamp",GEAR:"sys.gear",DOORS:"sys.doors",LIGHTS:"sys.lights","ATC LAND":"sys.atc_land","LOAD BAY":"sys.load_bay"};
+UTIL.forEach(function(u,i){ h+='<button id="ub'+i+'"><span class="led"></span><span data-i18n="'+UTILK[u[0]]+'">'+tr(UTILK[u[0]],u[0])+'</span></button>'; }); $("sysGrid").innerHTML=h;
 UTIL.forEach(function(u,i){ $("ub"+i).onclick=function(){ if(u[1]==="key") press(u[2]); else act(u[2]); }; });
 var TOG=[["VTOL","act","v_vtol_toggle"],["COUPLED","act","v_ifcs_vector_decoupling_toggle"],["G-SAFE","act","v_ifcs_toggle_gforce_safety"],["ESP","act","v_ifcs_toggle_esp"],
          ["SPD LIM","act","v_ifcs_speed_limiter_toggle"],["CRUISE","act","v_ifcs_throttle_swap_mode","cruise_mode"],["HAIL","act","v_target_hail"],["CHAT","key","toggle_chat"]];
-h=""; TOG.forEach(function(u,i){ h+='<button id="tb'+i+'"><span class="led"></span>'+u[0]+'</button>'; }); $("togGrid").innerHTML=h;
+h=""; var TOGK={VTOL:"sys.vtol",COUPLED:"sys.coupled","G-SAFE":"sys.gsafe",ESP:"sys.esp","SPD LIM":"sys.spd_lim",CRUISE:"sys.cruise",HAIL:"sys.hail",CHAT:"sys.chat"};
+TOG.forEach(function(u,i){ h+='<button id="tb'+i+'"><span class="led"></span><span data-i18n="'+TOGK[u[0]]+'">'+tr(TOGK[u[0]],u[0])+'</span></button>'; }); $("togGrid").innerHTML=h;
 TOG.forEach(function(u,i){ $("tb"+i).onclick=function(){ if(u[1]==="key") press(u[2]); else act(u[2],u[3]); }; });
 $("cmD").onclick=function(){ press("decoy_launch"); }; $("cmN").onclick=function(){ press("noise_launch"); };
 $("bD").onclick=function(){ press("decoy_burst_down"); }; $("bU").onclick=function(){ press("decoy_burst_up"); };
@@ -411,21 +903,151 @@ function mpNudge(d){ var mp=APEX.mining_power||{}; var v=Math.max(0,Math.min(100
 $("mpDn").onclick=function(){ mpNudge(-5); }; $("mpUp").onclick=function(){ mpNudge(5); };
 Array.prototype.forEach.call(document.querySelectorAll("[data-mp]"),function(b){ b.onclick=function(){ mpNudge(+b.getAttribute("data-mp")); }; });
 var jetArmed=false;
-$("jet").onclick=function(){ if(!jetArmed){ jetArmed=true; $("jet").textContent="CONFIRM JETTISON?"; setTimeout(function(){ jetArmed=false; $("jet").textContent="JETTISON"; },3000); return; } jetArmed=false; $("jet").textContent="JETTISON"; act("v_eject"); };
+$("jet").onclick=function(){ if(!jetArmed){ jetArmed=true; $("jet").textContent=tr("act.confirm_jettison","CONFIRM JETTISON?"); setTimeout(function(){ jetArmed=false; $("jet").textContent=tr("act.jettison","JETTISON"); },3000); return; } jetArmed=false; $("jet").textContent=tr("act.jettison","JETTISON"); act("v_eject"); };
 var FPS=[["HELMET","toggleEquipHelmet"],["FLASHLIGHT","toggle_flashlight"],["MOBIGLAS","mobiglas"],["INVENTORY","pc_pit_inventory"],["STARMAP","v_starmap"],["VISOR WIPE","visor_wipe"],["RECENTER","headtrack_recenter_device"],["HMD RECENTER","hmd_recenter"]];
-h=""; FPS.forEach(function(f,i){ h+='<button data-fps="'+i+'">'+f[0]+'</button>'; }); $("fpsGrid").innerHTML=h; $("fpsGrid2").innerHTML=h;
+h=""; var FPSK={HELMET:"sys.helmet",FLASHLIGHT:"sys.flashlight",MOBIGLAS:"sys.mobiglas",INVENTORY:"sys.inventory",STARMAP:"sys.starmap","VISOR WIPE":"sys.visor",RECENTER:"sys.recenter","HMD RECENTER":"sys.hmd_recenter"};
+FPS.forEach(function(f,i){ h+='<button data-fps="'+i+'" data-i18n="'+FPSK[f[0]]+'">'+tr(FPSK[f[0]],f[0])+'</button>'; }); $("fpsGrid").innerHTML=h; $("fpsGrid2").innerHTML=h;
 Array.prototype.forEach.call(document.querySelectorAll("[data-fps]"),function(b){ b.onclick=function(){ act(FPS[+b.getAttribute("data-fps")][1]); }; });
 var EMOTES=[["SOCIAL",[["wave","WAVE"],["salute","SALUTE"],["greet","GREET"],["bow","BOW"],["cheer","CHEER"],["clap","CLAP"],["laugh","LAUGH"],["agree","AGREE"],["disagree","DISAGREE"],["point","POINT"],["whistle","WHISTLE"]]],["COMBAT SIGNALS",[["forward","MOVE UP"],["stop","HOLD / STOP"],["left","LEFT"],["right","RIGHT"],["yes","AFFIRMATIVE"],["no","NEGATIVE"],["threaten","THREATEN"],["wait","WAIT"],["inspect","INSPECT"]]],["STANCE & FUN",[["dance","DANCE"],["sit","SIT"],["kneel","KNEEL"],["sleep","SLEEP"],["stand","STAND"],["atease","AT EASE"],["attention","ATTENTION"],["flex","FLEX"],["bored","BORED"],["cry","CRY"],["gasp","GASP"],["gloat","GLOAT"],["mad","MAD"],["rude","RUDE"],["chicken","CHICKEN"],["burp","BURP"],["smell","SMELL"],["failure","FAILURE"]]]];
 function buildEmotes(){ var h=""; EMOTES.forEach(function(g){ h+='<div class="eg">'+g[0]+'</div><div class="egrid">'; g[1].forEach(function(e){ h+='<button data-emote="'+e[0]+'">'+e[1]+'</button>'; }); h+='</div>'; }); $("emoteGroups").innerHTML=h;
   Array.prototype.forEach.call(document.querySelectorAll("[data-emote]"),function(b){ b.onclick=function(){ send({type:"emote",cmd:b.getAttribute("data-emote")}); closeEmotes(); }; }); }
 function openEmotes(){ buildEmotes(); $("emoteModal").classList.add("open"); }
 function closeEmotes(){ $("emoteModal").classList.remove("open"); }
-$("emoteClose").onclick=closeEmotes; $("emoteModal").onclick=function(e){ if(e.target===this) closeEmotes(); };
-["fpsGrid","fpsGrid2"].forEach(function(id){ var g=$(id); if(!g) return; var b=document.createElement("button"); b.textContent="EMOTES"; b.className="emoteOpen"; b.style.gridColumn="1 / -1"; b.onclick=openEmotes; g.appendChild(b); });
+function wireEmotes(){ if($("emoteClose")) $("emoteClose").onclick=closeEmotes; if($("emoteModal")) $("emoteModal").onclick=function(e){ if(e.target===this) closeEmotes(); }; }
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", wireEmotes); else wireEmotes();
+["fpsGrid","fpsGrid2"].forEach(function(id){ var g=$(id); if(!g) return; var b=document.createElement("button"); b.textContent=tr("sys.emotes","EMOTES"); b.setAttribute("data-i18n","sys.emotes"); b.className="emoteOpen"; b.style.gridColumn="1 / -1"; b.onclick=openEmotes; g.appendChild(b); });
 $("calib").onclick=function(){ send({type:"apex",cmd:"calibrate"}); };
 $("thr").onchange=function(){ send({type:"apex",cmd:"wall_threshold",value:this.value/100}); };
 $("mute").onclick=function(){ send({type:"apex",cmd:"mute",on:!APEX.muted}); };
 $("cfgMute").onclick=$("mute").onclick;
+// ---------------- Add-Ons panel (Wingman skill install, Discord QRF, Star Comms auto-launch, PlanetFab maps) + QRF panic button
+var QRF={configured:false,enabled:true}, ADDONS={skill:false, scAuto:false}, qrfTap="idle", qrfTapT=null;
+function dot(id, ok, text){ var d=$(id); if(!d) return; d.textContent=(ok?"● ":"○ ")+text; d.className="addonDot"+(ok?" ok":""); }
+function setWingmanSkill(on){ ADDONS.skill=!!on; var b=$("wmSkill"); if(b){ b.textContent=on?tr("wingman.installed","SKILL INSTALLED ✓"):tr("wingman.install","INSTALL SKILL"); b.className=on?"on":"cyan"; } }
+function setQrf(q){ if(!q||typeof q!=="object") return; for(var k in q) QRF[k]=q[k];
+  var show=!!QRF.configured && QRF.enabled!==false;
+  qrfBtns().forEach(function(b){ b.classList.toggle("qrfshow", show); }); if(!show && qrfTap!=="idle") qrfReset();
+  var ok=show; dot("qrfDot", ok, ok?tr("addons.ready","READY"):tr("addons.not_setup","NOT SET UP"));
+  if($("qrfTest")) $("qrfTest").disabled=!QRF.configured;
+  if($("qrfClear")) $("qrfClear").style.display=QRF.webhook_masked?"":"none";
+  if($("qrfRelay") && QRF.relay_url && !$("qrfRelay").value && document.activeElement!==$("qrfRelay")) $("qrfRelay").value=QRF.relay_url;
+  var rc=!!QRF.relay_connected, rs=$("qrfRelayStat");
+  if($("qrfDisconnect")) $("qrfDisconnect").style.display=rc?"":"none";
+  if(rs){ if(rc){ rs.style.color="#3dff9a"; rs.style.fontWeight="900"; rs.textContent=tr("qrf.connected_as","CONNECTED AS")+" "+(QRF.discord_user||"Discord")+" \u2713"; }
+    else { rs.style.color=""; rs.style.fontWeight=""; if(rs.textContent.indexOf(tr("qrf.connected_as","CONNECTED AS"))===0) rs.textContent=""; } }
+  if($("qrfUrl") && QRF.webhook_masked && document.activeElement!==$("qrfUrl")) $("qrfUrl").placeholder=tr("qrf.saved","Saved webhook")+" "+QRF.webhook_masked;
+  if($("qrfRole") && QRF.role_id!==undefined && document.activeElement!==$("qrfRole")) $("qrfRole").value=QRF.role_id||"";
+  if($("qrfCall") && QRF.callsign!==undefined && document.activeElement!==$("qrfCall")) $("qrfCall").value=QRF.callsign||"";
+}
+var qrfRight=null;
+var qrfPh=null;
+function qrfBtns(){ return Array.prototype.slice.call(document.querySelectorAll(".qrfbtn")); }
+function qrfShown(){ return !!QRF.configured && QRF.enabled!==false; }
+function qrfLbl(t){ qrfBtns().forEach(function(b){ var l=b.querySelector(".qrfLbl"); if(l) l.textContent=t; else b.textContent=t; }); }
+function qrfCls(extra){ var c="qrfbtn"+(qrfShown()?" qrfshow":"")+(extra?" "+extra:""); qrfBtns().forEach(function(b){ b.className=c; }); }
+function qrfFloat(on, w0){ return;   // QRF now sits in the SYSTEMS bank at full width: no floating needed var b=$("qrfBtn"); if(!b) return; var top=b.parentElement;
+  if(!on){ if(qrfPh&&qrfPh.parentElement) qrfPh.parentElement.removeChild(qrfPh); b.style.position=""; b.style.right=""; b.style.top=""; b.style.zIndex=""; b.style.width=""; qrfRight=null; return; }
+  if(qrfRight===null){ var r=b.getBoundingClientRect(), t=top.getBoundingClientRect(); qrfRight=(t.right-r.right)+"px"; }
+  if(!qrfPh){ qrfPh=document.createElement("span"); qrfPh.style.flex="0 0 "+(w0||b.offsetWidth)+"px"; qrfPh.style.height="1px"; }
+  if(!qrfPh.parentElement) top.insertBefore(qrfPh, b);
+  top.style.position="relative"; b.style.position="absolute"; b.style.right=qrfRight; b.style.top="50%"; b.style.transform="translateY(-50%)"; b.style.zIndex="6"; b.style.width="170px"; b.style.height=b.offsetHeight?"":"";
+}
+var QRF_HOLD_MS=1500, qrfHoldRAF=null, qrfHoldT0=0, qrfHoldPid=null, qrfRestT=null;
+function qrfRestLbl(){ return tr("qrf.hold","HOLD FOR QRF / MAYDAY"); }
+function qrfFill(p){ p=Math.max(0,Math.min(1,p||0)); qrfBtns().forEach(function(b){ var f=b.querySelector(".qrfFill"); if(f) f.style.width=(p*100).toFixed(1)+"%"; }); }
+function qrfReset(){ clearTimeout(qrfTapT); clearTimeout(qrfRestT); if(qrfHoldRAF){ cancelAnimationFrame(qrfHoldRAF); qrfHoldRAF=null; }
+  qrfTap="idle"; qrfHoldPid=null; qrfFill(0); qrfLbl(qrfRestLbl()); qrfCls(""); }
+function qrfHoldCancel(){ if(qrfTap!=="holding") return; qrfReset(); }
+function qrfHoldTick(){ if(qrfTap!=="holding") return; var p=(performance.now()-qrfHoldT0)/QRF_HOLD_MS;
+  if(p>=1){ qrfHoldRAF=null; qrfFill(1); qrfSend(); return; }
+  qrfFill(p); qrfHoldRAF=requestAnimationFrame(qrfHoldTick); }
+function qrfHoldStart(e){ if(qrfTap==="sending"||qrfTap==="sent") return;
+  if(e.pointerType==="mouse" && e.button!==0) return;
+  if(qrfTap==="holding") return;
+  e.preventDefault();
+  try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){}
+  qrfTap="holding"; qrfHoldPid=e.pointerId; qrfHoldT0=performance.now();
+  qrfLbl(tr("qrf.holding","HOLDING...")); qrfCls("armed"); qrfFill(0);
+  qrfHoldRAF=requestAnimationFrame(qrfHoldTick);
+  clearTimeout(qrfRestT); qrfRestT=setTimeout(function(){ if(qrfTap==="holding") qrfHoldTick(); }, QRF_HOLD_MS+60);   // fallback if RAF is throttled
+}
+function qrfHoldEnd(e){ if(qrfHoldPid!==null && e && e.pointerId!==undefined && e.pointerId!==qrfHoldPid) return; qrfHoldCancel(); }
+function qrfSend(){ if(qrfTap==="sending") return;
+  if(qrfHoldRAF){ cancelAnimationFrame(qrfHoldRAF); qrfHoldRAF=null; } clearTimeout(qrfRestT);
+  qrfTap="sending"; qrfHoldPid=null; qrfFill(0); qrfLbl(tr("qrf.sending","SENDING…")); qrfCls("armed");
+  post("/api/qrf/send",{test:false}).then(function(j){ j=j||{}; var ok=!!j.ok;
+    qrfLbl(ok?(tr("qrf.sent","QRF SENT")+" ✓"):tr("qrf.failed","QRF FAILED")); qrfCls(ok?"sent":"failed");
+    toast(ok?tr("qrf.sent_toast","QRF alert sent to Discord"):(j.error||j.message||tr("qrf.failed","QRF FAILED")));
+    qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); }, function(){ qrfLbl(tr("qrf.failed","QRF FAILED")); qrfCls("failed"); qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); });
+}
+function qrfTapFn(){ return; }   // plain taps never send: hold for 1.5 s
+qrfBtns().forEach(function(b){
+  b.addEventListener("pointerdown", qrfHoldStart);
+  b.addEventListener("pointerup", qrfHoldEnd);
+  b.addEventListener("pointercancel", qrfHoldEnd);
+  b.addEventListener("pointerleave", qrfHoldEnd);
+  b.addEventListener("lostpointercapture", qrfHoldEnd);
+  b.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+  b.addEventListener("click", function(e){ e.preventDefault(); });
+});
+qrfLbl(qrfRestLbl());
+function refreshAddons(){
+  api("/api/qrf/status").then(setQrf).catch(function(){});
+  api("/api/wingman/status").then(function(w){ if(w){ setWingman(w); setWingmanSkill(w.skill_installed); } }).catch(function(){});
+  api("/api/launch/status").then(function(j){ j=j||{};
+    ADDONS.scAuto=!!(j.auto_launch_starcomms||j.auto_launch); var b=$("scAuto");
+    if(b){ b.textContent=tr("starcomms.auto","AUTO-LAUNCH WITH DASH")+": "+(ADDONS.scAuto?tr("state.on","ON"):tr("state.off","OFF")); b.className=ADDONS.scAuto?"on":""; }
+    dot("scDot", !!j.ok, j.ok?tr("addons.ready","READY"):tr("addons.not_setup","NOT SET UP"));
+    if(typeof j.map_count==="number"){ var n=j.map_count; if($("mapsCount")) $("mapsCount").textContent=n+" "+tr("maps.count","maps")+" · "+tr("maps.hint","Put PlanetFab map PNGs in the maps folder to see terrain on NAV.");
+      dot("mapsDot", n>0, n>0?tr("addons.ready","READY"):tr("addons.not_setup","NOT SET UP")); }
+  }).catch(function(){});
+}
+if($("addonsGuide")) $("addonsGuide").onclick=openGuide;
+if($("wmSkill")) $("wmSkill").onclick=function(){ $("wmSkillStat").textContent=tr("wingman.installing","Installing…");
+  post("/api/wingman/install-skill",{}).then(function(j){ j=j||{}; $("wmSkillStat").textContent=j.message||j.error||""; if(j.ok) setWingmanSkill(true); }); };
+if($("qrfSave")) $("qrfSave").onclick=function(){ var body={role_id:$("qrfRole").value.trim(), callsign:$("qrfCall").value.trim(), enabled:true};
+  var u=$("qrfUrl").value.trim(); if(u) body.webhook_url=u;
+  post("/api/qrf/config",body).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf);
+    if(j.ok){ $("qrfUrl").value=""; $("qrfStat").textContent=tr("qrf.saved_ok","Saved."); } else $("qrfStat").textContent=j.error||j.message||"Save failed"; }); };
+if($("qrfClear")) $("qrfClear").onclick=function(){ post("/api/qrf/config",{webhook_url:""}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf);
+  $("qrfUrl").value=""; $("qrfUrl").placeholder=tr("qrf.url","Discord webhook URL"); $("qrfStat").textContent=tr("qrf.removed","Removed. The QRF button is hidden again."); }); };
+function qrfRelaySaveThen(cb){ var el=$("qrfRelay"), typed=el?el.value.trim():"";
+  if(typed && typed.replace(/\/+$/,"")!==(QRF.relay_url||"")) post("/api/qrf/config",{relay_url:typed}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf); cb(j); });
+  else cb({ok:true}); }
+if($("qrfRelaySave")) $("qrfRelaySave").onclick=function(){ post("/api/qrf/config",{relay_url:$("qrfRelay").value.trim()}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf);
+  if(!j.ok) $("qrfRelayStat").textContent=j.error||"Save failed"; else if(!QRF.relay_connected) $("qrfRelayStat").textContent=tr("qrf.saved_ok","Saved."); }); };
+if($("qrfConnect")) $("qrfConnect").onclick=function(){ var local=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  var w=null; if(local){ try{ w=window.open("","_blank"); }catch(e){} }
+  qrfRelaySaveThen(function(s){ if(!s.ok){ if(w) w.close(); $("qrfRelayStat").textContent=s.error||"Save failed"; return; }
+    post("/api/qrf/login",{open_browser:false}).then(function(j){ j=j||{};
+      if(!j.ok||!j.url){ if(w) w.close(); $("qrfRelayStat").textContent=j.error||"Could not start the Discord login."; return; }
+      if(w){ try{ w.location=j.url; }catch(e){} }
+      $("qrfRelayStat").textContent=local?tr("qrf.login_wait","Finish signing in with Discord in the new tab, then come back here."):(tr("qrf.login_pc","Open this link in a browser on the Dash PC, sign in with Discord, then come back here:")+" "+j.url); }); }); };
+if($("qrfDisconnect")) $("qrfDisconnect").onclick=function(){ post("/api/qrf/config",{disconnect_relay:true}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf);
+  $("qrfRelayStat").textContent=tr("qrf.disconnected","Disconnected from Discord."); }); };
+if($("qrfTest")) $("qrfTest").onclick=function(){ $("qrfStat").textContent=tr("qrf.sending_test","Sending test…");
+  post("/api/qrf/send",{test:true}).then(function(j){ j=j||{}; $("qrfStat").textContent=j.ok?tr("qrf.test_ok","Test alert sent to Discord ✓"):(j.error||j.message||"Test alert failed"); }); };
+if($("scAuto")) $("scAuto").onclick=function(){ post("/api/launch/config",{auto_launch_starcomms:!ADDONS.scAuto}).then(function(j){ j=j||{};
+  if(j.error) toast(j.error); refreshAddons(); }); };
+if($("mapsOpen")) $("mapsOpen").onclick=function(){ post("/api/open-folder/maps",{}).then(function(j){ j=j||{}; if(j.message) toast(j.message); else if(!j.ok) toast(j.error||""); refreshAddons(); }); };
+// ---------------- optional Wingman AI bridge + Star Comms launcher (hidden unless Wingman AI is running)
+var WM={enabled:true,connected:false,auto_mute_betty:true};
+function renderWingman(){
+  var en=WM.enabled!==false, on=!!WM.connected, am=WM.auto_mute_betty!==false;
+  var b=$("wmEn"); if(b){ b.textContent=en?tr("state.on","ON"):tr("state.off","OFF"); b.className=en?"on":"off"; }
+  b=$("wmMute"); if(b){ b.textContent=tr("wingman.auto_mute","AUTO-MUTE BETTY")+": "+(am?tr("state.on","ON"):tr("state.off","OFF")); b.className=am?"on":""; }
+  b=$("wmPill"); if(b){ b.textContent=on?tr("wingman.online","WINGMAN ONLINE"):tr("wingman.offline","WINGMAN OFFLINE"); b.style.color=on?"#98ffca":"#6d8aa5"; }
+  if(typeof dot==="function") dot("wmDot", on, on?tr("addons.connected","CONNECTED"):tr("wingman.offline","OFFLINE"));
+  if(WM.skill_installed!==undefined && typeof setWingmanSkill==="function") setWingmanSkill(WM.skill_installed);
+  var tick=(WM.last_wingman?" · "+WM.last_wingman:"")+(WM.speaking?"  ●":"")+(WM.last_line?"  "+WM.last_line:"");
+  b=$("wmTick"); if(b){ b.style.display=on?"":"none"; b.textContent=on?("WINGMAN"+tick):""; }
+  b=$("wmBadge"); if(b){ b.style.display=on?"":"none"; b.textContent=on?("WINGMAN"+(WM.last_wingman?" · "+WM.last_wingman:"")+(WM.speaking?" ●":"")):" "; if(on&&WM.last_line) b.title=WM.last_line; }
+}
+function setWingman(w){ if(w&&typeof w==="object"){ WM=w; renderWingman(); } }
+if($("wmEn")) $("wmEn").onclick=function(){ post("/api/wingman/config",{enabled:!(WM.enabled!==false)}).then(function(j){ setWingman(j.wingman); }); };
+if($("wmMute")) $("wmMute").onclick=function(){ post("/api/wingman/config",{auto_mute_betty:!(WM.auto_mute_betty!==false)}).then(function(j){ setWingman(j.wingman); }); };
+if($("scLaunch")) $("scLaunch").onclick=function(){ post("/api/launch/starcomms",{}).then(function(j){ toast(j&&j.ok?tr("starcomms.launched","STAR COMMS LAUNCHED"):((j&&j.error)||tr("starcomms.unavailable","STAR COMMS NOT AVAILABLE"))); }); };
+renderWingman();
 $("fr").onclick=function(){ press("flight_ready"); };
 
 // ---------------- config / sync
@@ -433,7 +1055,7 @@ var syncCh="auto";
 function setCh(c){ syncCh=c; Array.prototype.forEach.call($("syncCh").children,function(b){ b.classList.toggle("sel", b.getAttribute("data-ch")===c); }); }
 Array.prototype.forEach.call($("syncCh").children,function(b){ b.onclick=function(){ setCh(b.getAttribute("data-ch")); }; }); setCh("auto");
 $("syncBtn").onclick=function(){ if(send({type:"sync_controls",channel:syncCh})) $("syncStatus").textContent="Syncing from Star Citizen ("+syncCh.toUpperCase()+")…"; };
-$("cfgBtn").onclick=function(){ $("cfgModal").classList.add("open"); };
+$("cfgBtn").onclick=function(){ $("cfgModal").classList.add("open"); if(typeof refreshAddons==="function") refreshAddons(); };
 $("cfgClose").onclick=function(){ $("cfgModal").classList.remove("open"); };
 
 // ---------------- power presets
@@ -483,14 +1105,25 @@ $("pmSave").onclick=function(){ fetch("/api/power_presets",{method:"POST",header
 function connect(){
   var proto=location.protocol==="https:"?"wss://":"ws://";
   ws=new WebSocket(proto+location.host+"/ws");
-  ws.onopen=function(){ $("status").textContent="connected"; $("status").className="badge live"; };
+  ws.onopen=function(){ $("status").textContent=tr("top.connected","connected"); $("status").className="badge live"; };
   ws.onclose=function(){ $("status").className="badge bad"; if(stopped){ $("status").textContent="bridge shut down"; return; } $("status").textContent="reconnecting…"; setTimeout(connect,2000); };
   ws.onmessage=function(e){ var m=JSON.parse(e.data);
+    if(m.type==="hello" && m.vg) vgSet(m.vg);
+    else if(m.type==="verseguide") vgSet(m.vg);
+    if(m.type==="hello" && m.wingman) setWingman(m.wingman);
+    if(m.type==="wingman") setWingman(m.wingman);
+    if((m.type==="hello" || m.type==="qrf") && m.qrf) setQrf(m.qrf);
+    if(m.type==="hello" && m.combat) setCombat(m.combat);
+    if(m.type==="combat") setCombat(m.combat);
+    if(m.type==="demo") fetch("/api/combat",{cache:"no-store"}).then(function(r){return r.json();}).then(setCombat).catch(function(){});
+    if((m.type==="hello" && m.demo) || m.type==="demo") if(typeof setDemo==="function") setDemo(m.demo);
     if(m.type==="hello"){ if(m.emotes&&m.emotes.length) EMOTES=m.emotes; S=m.state||{}; KEYS=m.keybinds||KEYS; if(m.apex) APEX=m.apex; if(m.ore) ORE=m.ore; if(m.status) STATUS=m.status; }
     else if(m.type==="delta"){ for(var k in m.set) S[k]=m.set[k]; (m.del||[]).forEach(function(j){ delete S[j]; }); }
     else if(m.type==="apex") APEX=m;
     else if(m.type==="ore") ORE=m.ore;
     else if(m.type==="status") STATUS=m.status;
+    else if(m.type==="extras"){ if(m.afk||m.decoy||m.voice){ EX=mergeEx(EX,m); renderExtras(); } }
+    if(m.type==="hello" && m.extras){ EX=m.extras; renderExtras(); }
     else if(m.type==="keybinds") KEYS=m.keybinds||KEYS;
     else if(m.type==="sync_controls_result"){ $("syncStatus").textContent=m.message||(m.ok?"Sync complete":"Sync failed"); toast($("syncStatus").textContent); }
     else if(m.type==="shutdown"){ stopped=true; toast("Bridge shut down"); try{ws.close();}catch(x){} return; }
@@ -513,7 +1146,8 @@ function fmtN(v,d){ return v===null||v===undefined?"—":(d?v.toFixed(d):String(
 
 // ---------------- canvases
 function fit(c){ var r=c.getBoundingClientRect(), dpr=window.devicePixelRatio||1; if(r.width<2||r.height<2) return null; var w=Math.round(r.width*dpr), hh=Math.round(r.height*dpr); if(c.width!==w||c.height!==hh){ c.width=w; c.height=hh; } var x=c.getContext("2d"); x.setTransform(dpr,0,0,dpr,0,0); return {x:x,w:r.width,h:r.height}; }
-function drawCompass(){ var f=fit($("compass")); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
+function drawCompass(){ drawCompassOn($("compass")); drawCompassOn($("fpsCompass")); }
+function drawCompassOn(c){ if(!c) return; var f=fit(c); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
   var hdg=num(I+"heading"); x.font="bold 12px Consolas, monospace"; x.textAlign="center"; x.textBaseline="middle";
   if(hdg===null){ x.fillStyle="#4f7594"; x.fillText("HDG —", w/2, hh/2); return; }
   var pxPerDeg=w/120;
@@ -527,10 +1161,23 @@ function shieldData(){ var lvl=frac(V+"shields.level"), faces=[]; for(var i=0;i<
   var n=faces.length; if(!n && lvl!==null){ faces=[lvl,lvl,lvl,lvl]; } else if(n===1){ faces=[faces[0],faces[0],faces[0],faces[0]]; } else if(n===2){ faces=[faces[0],faces[1],faces[0],faces[1]]; }
   return {lvl:lvl, faces:faces.slice(0,4), n:n, on:powerState("shields")}; }
 function armorVal(){ var ks=[V+"armor","vehicle.armor","vehicle.hull_armor"]; for(var i=0;i<ks.length;i++){ var v=frac(ks[i]); if(v!==null) return v; } return null; }
+var _drawCompassOn=drawCompassOn;
+drawCompassOn=function(c){ _drawCompassOn(c); try{ drawVgPip(c); }catch(e){} };
+function drawVgPip(c){ if(!c) return; var brg=vgTarget(); if(brg===null) return; var hdg=num(I+"heading"); if(hdg===null) return;
+  var f=fit(c); if(!f) return; var x=f.x,w=f.w,hh=f.h; var pxPerDeg=w/120;
+  var delta=((brg-hdg+540)%360)-180; var px=w/2+delta*pxPerDeg; x.save();
+  x.fillStyle="#ffb62e"; x.strokeStyle="#3a2400"; x.lineWidth=1;
+  if(px<9||px>w-9){ var e=px<9?8:w-8, sg=px<9?-1:1; x.beginPath(); x.moveTo(e+sg*7,hh-8); x.lineTo(e-sg*2,hh-15); x.lineTo(e-sg*2,hh-1); x.closePath(); x.fill(); }
+  else { x.beginPath(); x.moveTo(px,hh-14); x.lineTo(px+6.5,hh-7.5); x.lineTo(px,hh-1); x.lineTo(px-6.5,hh-7.5); x.closePath(); x.fill(); x.stroke();
+    x.strokeStyle="#ffb62e"; x.lineWidth=1.4; x.beginPath(); x.moveTo(px,1); x.lineTo(px,hh-15); x.stroke(); }
+  x.font="bold 10px Consolas, monospace"; x.textBaseline="middle"; x.fillStyle="#ffb62e"; x.textAlign="left";
+  x.fillText("TGT "+String(Math.round(brg)%360).padStart(3,"0")+"\u00b0", 5, hh/2-4);
+  var cue=vgCue(); if(cue && w>420){ x.fillStyle=cue.c; x.textAlign="right"; x.font="bold 11px 'Segoe UI', Arial, sans-serif"; x.fillText(cue.t, w-6, hh/2-4); }
+  x.restore(); }
 function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
   var sd=shieldData(), tall=hh>240;
   // header
-  x.textBaseline="middle"; x.font="bold 11px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.textAlign="left"; x.fillText("SHIELDS", 10, 14);
+  x.textBaseline="middle"; x.font="bold 11px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.textAlign="left"; x.fillText(tr("hdr.shields","SHIELDS"), 10, 14);
   var arm=armorVal(); x.textAlign="right"; x.font="bold 11px Consolas, monospace";
   var shTxt=sd.on===false?"SHLD OFF":(sd.lvl!==null?"SHLD "+Math.round(sd.lvl*100)+"%":"SHLD —");
   x.fillStyle=sd.on===false?"#18364d":lvlColor(sd.lvl); var sw=x.measureText(shTxt).width; x.fillText(shTxt, w-10, 14);
@@ -556,7 +1203,7 @@ function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,
     x.font="900 "+size+"px Consolas, monospace"; x.fillStyle=v===null?"#6f9fc4":lvlColor(v); x.fillText(txt, x0+tw+5, cy);
   }
   // rings
-  var top=stripTop+stripH+2, availH=hh-6-top, R=Math.max(28, Math.min(availH/2-4, w/2-8)), cx=w/2, cy=top+availH/2;
+  var top=stripTop+stripH+2, availH=hh-6-top, maxR=Math.min(availH/2-6, w/2-10), R=Math.max(24, Math.floor((maxR-3)/1.075)), cx=w/2, cy=top+availH/2;
   var ringW=Math.max(6,R*0.13);
   function face(i){ var v=sd.faces.length>i?sd.faces[i]:sd.lvl; return sd.on===false?null:v; }
   function segArc(a0, span, val, segs){ x.lineCap="butt"; x.strokeStyle="#0d2538"; x.lineWidth=ringW; x.beginPath(); x.arc(cx,cy,R, -a0*Math.PI/180, -(a0+span)*Math.PI/180, span<0); x.stroke();
@@ -579,7 +1226,7 @@ function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,
   x.fillStyle=hull===null?"#6f9fc4":hcol; x.font="bold "+Math.max(10,Math.min(30,Math.round(hr*0.46)))+"px Consolas, monospace"; x.fillText(pctT(hull), cx, cy+hr*0.08);
 }
 function drawFuel(){ var f=fit($("fuel")); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
-  x.textBaseline="middle"; x.textAlign="left"; x.font="bold 11px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.fillText("BOOST / FUEL / WALL", 10, 14);
+  x.textBaseline="middle"; x.textAlign="left"; x.font="bold 11px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.fillText(tr("hdr.boost_fuel_wall","BOOST / FUEL / WALL"), 10, 14);
   var wall=APEX.wall||{}; var spd=num(I+"speed");
   var cols=[["BOOST",frac(I+"boost.reserves"),null],["H2",frac(I+"hydrogenFuel"),null],["QT",frac(I+"quantumFuel"),null],["WALL", typeof wall.frac==="number"?wall.frac:null, typeof wall.threshold==="number"?wall.threshold:0.9]];
   var cw=w/4, top=46, bot=hh-34, segs=hh>300?18:12;
@@ -597,18 +1244,74 @@ function drawFuel(){ var f=fit($("fuel")); if(!f) return; var x=f.x,w=f.w,hh=f.h
   x.textAlign="center"; x.font="bold 10px Consolas, monospace"; x.fillStyle="#6f9fc4";
   var mx=wall.max||wall.max_speed; x.fillText(mx?("MAX "+Math.round(mx)+" m/s"):(spd!==null?"":""), w-cw/2, hh-8);
 }
-function drawAll(){ drawCompass(); drawShields(); drawFuel(); }
+// FPS pilot vitals card: segmented mini-bars + body-temp pointer + heart-rate ECG accent
+function vitRow(label, f, base){
+  var col=base; if(f!==null){ if(f<0.15) col="#ff3b4e"; else if(f<0.35) col="#ffaa22"; }
+  var lit=f===null?0:Math.round(Math.max(0,Math.min(1,f))*24); if(f!==null&&f>0&&lit===0) lit=1;
+  var h=""; for(var i=0;i<24;i++) h+='<i'+(i<lit?' style="background:'+col+'"':'')+'></i>';
+  return '<div class="vr"><span class="l">'+label+'</span><div class="vbar">'+h+'</div><span class="v" style="color:'+(f===null?"#5d84a6":col)+'">'+(f===null?"—":Math.round(f*100)+"%")+'</span></div>';
+}
+function vitCard(){
+  var bt=num("actor.vitals.body_temperature.current"); if(bt===null) bt=num("actor.vitals.body_temperature");
+  var hr=num("actor.vitals.heart_rate"), ix=num("actor.vitals.intoxication_level");
+  var tcol=bt===null?"#5d84a6":((bt>=35.5&&bt<=38.5)?"#28e0ff":((bt>=34&&bt<=40)?"#ffaa22":"#ff3b4e"));
+  var zones=[[34,"#3f8cff"],[35.5,"#28e0ff"],[38.5,"#2de88a"],[40,"#ffaa22"],[1e9,"#ff3b4e"]], tb="";
+  for(var i=0;i<13;i++){ var mid=30+(i+0.5)/13*13, zc=zones[zones.length-1][1]; for(var k=0;k<zones.length;k++){ if(mid<zones[k][0]){ zc=zones[k][1]; break; } }
+    tb+='<i style="background:'+zc+(bt===null?';opacity:.28':'')+'"></i>'; }
+  if(bt!==null){ var pc=(Math.max(0,Math.min(1,(bt-30)/13))*100).toFixed(1); tb+='<span class="nd" style="left:'+pc+'%"></span><span class="pn" style="left:'+pc+'%"></span>'; }
+  var hcol=hr===null?"#5d84a6":((hr>150||hr<40)?"#ff3b4e":(hr>120?"#ffaa22":"#2de88a"));
+  var ecgc=hr===null?"#34506a":hcol;
+  var ecg='<svg class="ecg" viewBox="0 0 200 24" preserveAspectRatio="none"><polyline points="0,14 36,14 48,10 60,14 76,14 84,18 94,2 104,22 112,14 128,14 142,9 156,14 200,14" fill="none" stroke="'+ecgc+'" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>';
+  var itxt, icol; if(ix!==null&&ix>0){ itxt="LVL "+Math.floor(ix); icol=ix<3?"#ffaa22":"#ff3b4e"; } else { itxt=ix!==null?"NONE":"—"; icol=ix!==null?"#2de88a":"#5d84a6"; }
+  return '<div class="eh">PILOT VITALS</div>'+
+    vitRow("HEALTH", frac("actor.vitals.health"), "#2de88a")+vitRow("OXYGEN", frac("actor.vitals.oxygen"), "#28e0ff")+
+    vitRow("HUNGER", frac("actor.vitals.hunger"), "#ffaa22")+vitRow("THIRST", frac("actor.vitals.thirst"), "#28e0ff")+
+    '<div class="vbot"><div class="vb2"><span class="l">BODY TEMP</span><span class="v" style="color:'+tcol+'">'+(bt===null?"—":bt.toFixed(1)+"°C")+'</span><div class="tbar">'+tb+'</div></div>'+
+    '<div class="vb2"><span class="l">HEART RATE</span><span class="v" style="color:'+hcol+'">'+(hr===null?"—":Math.round(hr)+'<small>BPM</small>')+'</span>'+ecg+'</div>'+
+    '<div class="vb2"><span class="l">INTOXICATION</span><span class="v" style="color:'+icol+'">'+itxt+'</span></div></div>';
+}
+// FPS environment card: slanted segmented tick-bar gauges + white pointer
+var ENV_GAUGES={temp:[-60,120,[[0,"#3f8cff"],[35,"#28e0ff"],[60,"#ffaa22"],[1e9,"#ff3b4e"]]],
+  pressure:[0,2,[[0.2,"#ff6a3d"],[1.3,"#2de8c8"],[1e9,"#ffaa22"]]],
+  gravity:[0,3,[[0.3,"#3f6f9a"],[1.5,"#2de8c8"],[2.2,"#ffaa22"],[1e9,"#ff3b4e"]]],
+  radiation:[0,100,[[10,"#2de88a"],[50,"#ffaa22"],[1e9,"#ff3b4e"]]]};
+function envTicks(key, v, n){
+  var G=ENV_GAUGES[key], lo=G[0], hi=G[1], z=G[2], W=1000, top=11, h=18, sl=h*0.42, gap=W/n*0.38, tw=(W-gap*(n-1))/n, o='';
+  for(var i=0;i<n;i++){ var mid=lo+(i+0.5)/n*(hi-lo), c=z[z.length-1][1];
+    for(var k=0;k<z.length;k++){ if(mid<z[k][0]){ c=z[k][1]; break; } }
+    var x0=i*(tw+gap);
+    o+='<polygon points="'+(x0+sl).toFixed(1)+','+top+' '+(x0+tw+sl).toFixed(1)+','+top+' '+(x0+tw).toFixed(1)+','+(top+h)+' '+x0.toFixed(1)+','+(top+h)+'" fill="'+c+'"'+(v===null?' opacity=".28"':'')+'/>'; }
+  if(v!==null){ var f=Math.max(0,Math.min(1,(v-lo)/(hi-lo))), px=Math.max(13,Math.min(W+sl-13, sl*0.5+f*W));
+    /* bold pointer: bright-white triangle, dark outline, thin needle through the bar */
+    o+='<line x1="'+px.toFixed(1)+'" y1="'+(top-2)+'" x2="'+px.toFixed(1)+'" y2="'+(top+h+3)+'" stroke="#02060c" stroke-width="6" vector-effect="non-scaling-stroke"/>';
+    o+='<polygon points="'+(px-12).toFixed(1)+',0 '+(px+12).toFixed(1)+',0 '+px.toFixed(1)+','+(top-1)+'" fill="#fff" stroke="#02060c" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>';
+    o+='<line x1="'+px.toFixed(1)+'" y1="'+(top-1)+'" x2="'+px.toFixed(1)+'" y2="'+(top+h+2.5)+'" stroke="#ffffff" stroke-width="2.6" vector-effect="non-scaling-stroke"/>'; }
+  return '<svg class="tk" viewBox="0 -1 '+(W+sl).toFixed(0)+' 33" preserveAspectRatio="none">'+o+'</svg>';
+}
+function envCell(label, val, cls, key, v, big){
+  return '<div class="er'+(big?' big':'')+'"><div class="et"><span class="l">'+label+'</span><span class="v '+cls+'">'+val+'</span></div>'+envTicks(key, v, big?48:24)+'</div>';
+}
+function envCard(t, pr, gv, rad, br){
+  var tc = t===null ? "muted" : (t>=-10 && t<=40 ? "" : "amber");
+  var rc = rad===null ? "muted" : (rad>=50 ? "red" : rad>=10 ? "amber" : "green");
+  return '<div class="eh">ENVIRONMENT</div>'+
+    envCell("EXTERNAL TEMP", t===null?"—":t.toFixed(1)+" °C", tc, "temp", t, true)+
+    '<div class="e2">'+envCell("PRESSURE", pr===null?"—":pr.toFixed(2)+" atm", pr===null?"muted":"", "pressure", pr)+
+      envCell("GRAVITY", gv===null?"—":gv.toFixed(2)+" G", gv===null?"muted":"", "gravity", gv)+'</div>'+
+    envCell("AMBIENT RADIATION", rad===null?"—":rad.toFixed(1)+" RAD/S", rc, "radiation", rad, true);   /* full width: the duplicate inner BREATHABLE pill is gone (top atmosphere strip already shows it) */
+}
+function drawAll(){ drawCompass(); drawShields(); drawFuel(); if(view==="NAV") drawNavMap(); }
 
 // ---------------- render
 function setTxt(id,t){ var e=$(id); if(e.textContent!==t) e.textContent=t; }
 function render(){
   dirty=false;
-  var ship=shipName(); setTxt("ship", ship? normShip(ship) : "NO SHIP");
+  var ship=shipName(); setTxt("ship", ship? normShip(ship) : tr("top.no_ship","NO SHIP"));
   setTxt("mm", masterMode());
   if(STATUS && ws && ws.readyState===1){ var stx=String(STATUS.text||STATUS.level||""); if(/^REPLAY/i.test(stx)) stx="REPLAY"; else if(/demo/i.test(stx)) stx="DEMO"; else if(STATUS.level==="live") stx="LIVE"; else stx=stx.toUpperCase().slice(0,18); setTxt("status", stx); $("status").title=STATUS.text||""; $("status").className="badge "+(STATUS.level==="live"?"live":""); }
-  var muted=!!APEX.muted; $("mute").textContent=muted?"MUTED":"BETTY"; $("mute").className="tbtn"+(muted?" off":""); $("cfgMute").textContent=muted?"BETTY MUTED":"BETTY ON";
+  var muted=!!APEX.muted; $("mute").textContent=muted?tr("top.muted","MUTED"):tr("top.betty","BETTY"); $("mute").className="tbtn"+(muted?" off":""); $("cfgMute").textContent=muted?"BETTY MUTED":"BETTY ON";
   // power
-  SYS.forEach(function(s){ var st=powerState(s[0]), b=$("pw_"+s[0]); b.querySelector(".p").textContent = st===false?"OFF":"ON"; b.className="two"+(st===false?" off":st===true?" on":""); });
+  SYS.forEach(function(s){ var st=powerState(s[0]), b=$("pw_"+s[0]); b.querySelector(".p").textContent = st===false?tr("state.off","OFF"):tr("state.on","ON"); b.className="two"+(st===false?" off":st===true?" on":""); });
   // lamps
   ANN.forEach(function(k,i){ var st=en(V+"annunciators."+k), c=""; if(st.indexOf("MAJOR")>=0) c="major"; else if(st.indexOf("MINOR")>=0) c="minor"; else if(st.indexOf("NOMINAL")>=0) c="nom";
     var el=$("lamp"+i); el.className="lamp"+(c?" "+c:"")+(st.indexOf("FLASHING")>=0?" flash":"");
@@ -632,14 +1335,14 @@ function render(){
   $("rv5").className="v"+(vsi!==null&&vsi>1&&$("rc5").className.indexOf("amber")<0?" grn":"");
   // weapons
   var pn=g("weapons.preset_name"), pi=num("weapons.preset_index"); setTxt("pn", pn?String(pn).toUpperCase():(pi!==null?"PRESET "+(pi+1):"PRESET —"));
-  var rh=""; for(var i=0;i<24;i++){ var nm=g("weapons.weapons."+i+".name"), pw=g("weapons.weapons."+i+".is_powered"), rd=g("weapons.weapons."+i+".ready_to_fire"), cp=g("weapons.weapons."+i+".contained_in_preset");
+  if($("rack")){ var rh=""; for(var i=0;i<24;i++){ var nm=g("weapons.weapons."+i+".name"), pw=g("weapons.weapons."+i+".is_powered"), rd=g("weapons.weapons."+i+".ready_to_fire"), cp=g("weapons.weapons."+i+".contained_in_preset");
     if(nm===undefined&&pw===undefined&&rd===undefined&&cp===undefined) break;
     rh+='<div class="gun'+(cp===false?" dim":"")+'"><span class="n">'+(nm||("WEAPON "+(i+1)))+'</span><span class="ledt'+(pw===true?" p":"")+'"><i></i>PWR</span><span class="ledt'+(rd===true?" r":"")+'"><i></i>RDY</span></div>'; }
-  if($("rack").innerHTML!==rh) $("rack").innerHTML=rh;
-  FC.forEach(function(f){ var v=g("weapons.settings."+f[3]); var on = f[0]==="piptype" ? v===false : v===true; $("fc_"+f[0]).className=on?"cyan":""; });
+  if($("rack").innerHTML!==rh) $("rack").innerHTML=rh; }
+  FC.forEach(function(f){ if(!f[3]) return; var v=g("weapons.settings."+f[3]); var on = f[0]==="piptype" ? v===false : v===true; $("fc_"+f[0]).className=on?"cyan":""; });
   // quantum + location
   var Q=V+"quantumTravel.", qs=en(Q+"state").replace(/^.*_STATE_/,"")||"—", dest=g(Q+"destination.displayName")||g(Q+"destination.id")||"—";
-  setTxt("qst","QUANTUM · "+qs.replace(/_/g," ")); var cal=num(Q+"calibrationRatio"); setTxt("qsp", cal!==null?Math.round(cal*100)+"%":"");
+  setTxt("qst",tr("hdr.quantum","QUANTUM")+" · "+qs.replace(/_/g," ")); var cal=num(Q+"calibrationRatio"); setTxt("qsp", cal!==null?Math.round(cal*100)+"%":"");
   setTxt("qdest","→ "+dest);
   var eta=num(Q+"etaSeconds"), et="ETA —"; if(eta!==null&&eta>=0){ var sec=Math.round(eta); et="ETA "+(sec>=60? String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0") : sec+"s"); } setTxt("qeta", et);
   var dist=num(Q+"remainingDistanceM"), dt=""; if(dist!==null&&dist>=0){ dt = dist>=1e9?(dist/1e9).toFixed(1)+" Gm": dist>=1e6?(dist/1e6).toFixed(1)+" Mm": dist>=1e3?Math.round(dist/1e3)+" km":Math.round(dist)+" m"; dt="DIST "+dt; } setTxt("qdist", dt);
@@ -654,7 +1357,7 @@ function render(){
     '<div class="ec"><div class="l">GRAVITY</div><div class="v">'+(grav===null?"—":grav.toFixed(2)+" G")+'</div></div>';
   if($("env").innerHTML!==eh) $("env").innerHTML=eh;
   // wall
-  var wtx="SPEED WALL "+(wf!==null?Math.round(wf*100)+"%":"—"); if(wall.max) wtx+="  ·  MAX "+Math.round(wall.max)+" m/s"; setTxt("wallTxt", wtx);
+  var wtx=tr("hdr.speed_wall","SPEED WALL")+" "+(wf!==null?Math.round(wf*100)+"%":"—"); if(wall.max) wtx+="  ·  MAX "+Math.round(wall.max)+" m/s"; setTxt("wallTxt", wtx);
   if(document.activeElement!==$("thr")){ $("thr").value=Math.round(wt*100); } setTxt("thrV", Math.round(wt*100)+"%");
   // right bank LEDs
   var gear=en(V+"flight.state.gear"), lights=g(V+"lightsEnabled");
@@ -676,8 +1379,9 @@ function render(){
   setTxt("fpsBanner", fb); $("fpsBanner").style.color = br===false ? "#ffb62e" : "#7dffbe";
   var vit=[["HEALTH", frac("actor.vitals.health")===null?"—":Math.round(frac("actor.vitals.health")*100)+"%"],["OXYGEN", frac("actor.vitals.oxygen")===null?"—":Math.round(frac("actor.vitals.oxygen")*100)+"%"],
            ["HEART RATE", num("actor.vitals.heartRate")===null?"—":Math.round(num("actor.vitals.heartRate"))],["PRESSURE", num("actor.vitals.pressure")===null?"—":num("actor.vitals.pressure").toFixed(2)]];
-  var tiles=[["EXTERNAL TEMP", t===null?"—":t.toFixed(1)+" °C"],["AMBIENT RADIATION", rad===null?"—":rad.toFixed(1)+" RAD/S"],["GRAVITY", grav===null?"—":grav.toFixed(2)+" G"], vit[3]];
-  var th=""; tiles.forEach(function(a){ th+='<div class="tile"><div class="l">'+a[0]+'</div><div class="v">'+a[1]+'</div></div>'; }); if($("fpsTiles").innerHTML!==th) $("fpsTiles").innerHTML=th;
+  var pr=num("actor.vitals.pressure");
+  var th=envCard(t, pr, grav, rad, br); if($("fpsTiles").innerHTML!==th) $("fpsTiles").innerHTML=th;
+  if($("fpsVitals")){ var vh=vitCard(); if($("fpsVitals").innerHTML!==vh) $("fpsVitals").innerHTML=vh; }
   // flight ready overlay
   var pp=powerState("powerplants"), live=STATUS && STATUS.level==="live";
   var show = (view==="ALL"||view==="CENTER") && (pp===false || !live || pp===null);
@@ -704,9 +1408,549 @@ var _render=render; render=function(){ if(KEYS && !KEYS.__norm){ var kn=keyNames
 setInterval(function(){ if(dirty) render(); },100);
 setInterval(function(){ drawCompass(); },500);
 window.addEventListener("resize", function(){ dirty=true; });
-setView(view); connect();
+
+// ---------------- 5.0 batch: extras (AFK, decoy, voice, telemetry toggle, text focus)
+function mergeEx(a,b){ a=a||{}; for(var k in b){ if(k!=="type") a[k]=b[k]; } return a; }
+function api(path, body){ return fetch(path, body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json();}); }
+function post(path, body){ return api(path, body||{}).catch(function(){ return {ok:false,message:"bridge not reachable"}; }); }
+var exEditing=false;
+function renderExtras(){
+  var afk=(EX&&EX.afk)||{}; var afkTxt=afk.on?tr("top.afk_on","AFK ON"):tr("top.afk","AFK");
+  [$("afkBtn"),$("fpsAfkBtn")].forEach(function(b){ if(!b) return; b.textContent=afkTxt; b.className=b.className.replace(/\s*afkon/g,"")+(afk.on?" afkon":""); });
+  if(!exEditing){
+    if(afk.interval_s) $("afkInt").value=afk.interval_s;
+    var dc=EX.decoy||{}; $("dcEn").textContent=dc.enabled?tr("state.enabled","ENABLED"):tr("state.off","OFF"); $("dcEn").className=dc.enabled?"on":"";
+    if(dc.default_burst) $("dcDef").value=dc.default_burst; if(dc.bind) $("dcBind").value=dc.bind;
+    var sh=dc.ships||{}, lines=[]; for(var k in sh) lines.push(k+" = "+sh[k]); $("dcShips").value=lines.join("\n");
+    $("dcStat").textContent=dc.last||"";
+    var vc=EX.voice||{}; $("vcEn").textContent=vc.enabled?tr("state.enabled","ENABLED"):tr("state.off","OFF"); $("vcEn").className=vc.enabled?"on":"";
+    $("vcMode").textContent="MODE: "+(vc.mode==="wake"?"WAKE WORD":"PUSH-TO-TALK"); $("vcPtt").style.display=vc.mode==="wake"?"none":"";
+    if(vc.wake_word) $("vcWake").value=vc.wake_word;
+    $("vcStat").textContent=(vc.status||"")+(vc.last?"  ·  last: "+vc.last:"");
+    var ac=EX.actions||{}; var aon=ac.enabled!==false; $("acEn").textContent="TELEMETRY ACTIONS: "+(aon?"ON":"OFF"); $("acEn").className=aon?"on":"";
+  }
+  var tc=EX.telemetry_cfg; if(tc && !$("tcStat").getAttribute("data-msg")) $("tcStat").textContent = tc.length ? tc.map(function(c){ return c.channel+": telemetry "+(c.enabled?"ON":"OFF"); }).join("  ·  ") : "Star Citizen folder not detected from this PC";
+}
+var toggleAfk=function(){ post("/api/afk",{on:!(((EX||{}).afk)||{}).on}).then(function(j){ if(j.afk){ EX.afk=j.afk; renderExtras(); } }); };
+$("afkBtn").onclick=toggleAfk; if($("fpsAfkBtn")) $("fpsAfkBtn").onclick=toggleAfk;
+$("afkSave").onclick=function(){ post("/api/extras/settings",{afk:{interval_s:+$("afkInt").value||180}}).then(function(j){ EX=mergeEx(EX,j); renderExtras(); $("afkStat").textContent=j.ok?"saved":"save failed"; }); };
+$("dcEn").onclick=function(){ post("/api/extras/settings",{decoy:{enabled:!(((EX||{}).decoy)||{}).enabled}}).then(function(j){ EX=mergeEx(EX,j); renderExtras(); }); };
+$("dcSave").onclick=function(){
+  var ships={}; $("dcShips").value.split("\n").forEach(function(l){ var m=l.split("="); if(m.length>=2 && m[0].trim()) ships[m[0].trim().toUpperCase()]=Math.max(1,Math.min(10,+m[1]||3)); });
+  post("/api/extras/settings",{decoy:{default_burst:+$("dcDef").value||3, bind:($("dcBind").value||"decoy_burst_up").trim(), ships:ships}}).then(function(j){ EX=mergeEx(EX,j); if(j.decoy) EX.decoy.ships=ships; renderExtras(); $("dcStat").textContent=j.ok?"saved":"save failed"; });
+};
+$("vcEn").onclick=function(){ post("/api/extras/settings",{voice:{enabled:!(((EX||{}).voice)||{}).enabled}}).then(function(j){ EX=mergeEx(EX,j); renderExtras(); }); };
+$("vcMode").onclick=function(){ var m=(((EX||{}).voice)||{}).mode==="wake"?"ptt":"wake"; post("/api/extras/settings",{voice:{mode:m, wake_word:($("vcWake").value||"apex").trim()}}).then(function(j){ EX=mergeEx(EX,j); renderExtras(); }); };
+$("vcPtt").onclick=function(){ post("/api/voice/ptt",{}).then(function(j){ if(j.voice){ EX.voice=j.voice; renderExtras(); } toast("Listening for a voice command…"); }); };
+$("acEn").onclick=function(){ var aon=(((EX||{}).actions)||{}).enabled!==false; post("/api/extras/settings",{actions:{enabled:!aon}}).then(function(j){ EX=mergeEx(EX,j); renderExtras(); }); };
+function teleSet(on){ post("/api/telemetry_cfg",{enable:on}).then(function(j){ $("tcStat").setAttribute("data-msg","1"); $("tcStat").textContent=j.message||(j.ok?"done":"failed"); if(j.channels) EX.telemetry_cfg=j.channels; }); }
+$("tcOn").onclick=function(){ teleSet(true); }; $("tcOff").onclick=function(){ teleSet(false); };
+api("/api/extras").then(function(j){ EX=mergeEx(EX,j); renderExtras(); }).catch(function(){});
+// text fields on the Edge dash window: let the window take focus only while typing, then hand it back to the game
+(function(){
+  function isField(e){ return e && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && e.type!=="range" && e.type!=="checkbox"; }
+  document.addEventListener("focusin", function(e){ if(isField(e.target)){ exEditing=true; post("/api/dash_focus",{editing:true}); } });
+  document.addEventListener("focusout", function(e){ if(isField(e.target)){ setTimeout(function(){ if(!isField(document.activeElement)){ post("/api/dash_focus",{editing:false}); exEditing=false; renderExtras(); } },50); } });
 })();
+
+// ---------------- 5.0 batch: state-change flash on discrete state tiles only (never numeric flight readouts)
+var flashPrev={}, flashReady=false, flashTimers={};
+function flashCheck(){
+  var els=document.querySelectorAll("#rc0, #mm, .lamp");
+  Array.prototype.forEach.call(els,function(el,i){
+    var key=el.id||("i"+i);
+    var sig=el.classList.contains("lamp") ? el.className.replace(/\bapexchg\b/g,"").trim() : (el.textContent||"").trim();
+    var prev=flashPrev[key];
+    flashPrev[key]=sig;
+    if(!flashReady || prev===undefined || prev===sig || sig==="" || sig==="—") return;
+    el.classList.remove("apexchg"); void el.offsetWidth; el.classList.add("apexchg");
+    clearTimeout(flashTimers[key]); flashTimers[key]=setTimeout(function(){ el.classList.remove("apexchg"); },650);
+  });
+  flashReady=true;
+}
+setInterval(flashCheck, 250);
+
+// ---------------- 5.0 batch: 5.0 live summary (FPS, server, ping, VRAM, mission, vitals, jurisdiction, CS, landed)
+function tele5Render(){
+  var out=[];
+  var fps=num("game.debug.fps"), sfps=num("game.debug.server.fps"), ping=num("game.debug.network.pingMs"), vu=num("game.debug.vram.usedMb"), vb=num("game.debug.vram.budgetMb");
+  var perf=[]; if(fps!==null) perf.push("FPS "+Math.round(fps)); if(sfps!==null) perf.push("SRV "+sfps.toFixed(1)); if(ping!==null) perf.push("PING "+Math.round(ping)+"ms");
+  if(vu!==null) perf.push("VRAM "+(vu/1024).toFixed(1)+(vb?"/"+(vb/1024).toFixed(0):"")+"G");
+  if(perf.length) out.push('<span>'+perf.join(" · ")+'</span>');
+  var landed=g(V+"flight.state.isLanded"); if(landed===true) out.push('<span class="ok">LANDED</span>');
+  var mt=g("actor.state.trackedContract.details.title");
+  if(mt){ var ob=g("actor.state.trackedContract.details.currentObjective.text"), oc=num("actor.state.trackedContract.details.objectivesCompleted"), ot=num("actor.state.trackedContract.details.objectivesTotal");
+    out.push('<span>MISSION '+String(mt)+(ot?" ("+(oc||0)+"/"+ot+")":"")+(ob?" — "+String(ob):"")+'</span>'); }
+  var jr=g("actor.state.location.jurisdiction.displayName")||g("actor.state.location.jurisdiction.id"), cs=num("actor.state.crimeStat");
+  var tail=[]; if(jr) tail.push("JURIS "+String(jr)); if(cs!==null) tail.push("CS "+cs);
+  var o2=frac("actor.vitals.oxygen"); if(o2!==null) tail.push("O₂ "+Math.round(o2*100)+"%");
+  if(tail.length) out.push('<span'+(cs?" class=\"bad\"":"")+'>'+tail.join(" · ")+'</span>');
+  var h=out.join(""); if($("tele5").innerHTML!==h) $("tele5").innerHTML=h;
+}
+setInterval(function(){ try{ tele5Render(); }catch(e){} }, 500);
+
+// ---------------- remaining 5.0 telemetry extras (contract overlay, armistice, NVG, verse clock, wings, buffet, IFCS, perf/net)
+function txNum(p){ var v=g(p); if(typeof v==="string"&&v!==""&&isFinite(Number(v))) v=Number(v); return (typeof v==="number"&&isFinite(v))?v:null; }
+function txAvail(p){ var a=g(p+".active"); if(a===undefined) a=g(p); return a===true; }
+function txExtras(){
+  var C="actor.state.tracked_contract.details.", ct=null;
+  var id=g(C+"contract_id"), ti=g(C+"title"), gv=g(C+"giver_name"), ob=g(C+"current_objective.text"), dn=txNum(C+"objectives_completed"), to=txNum(C+"objectives_total"), en_=txNum(C+"ends_at_unix_ms");
+  if(id||ti||gv||ob||dn||to||en_) ct={id:String(id||""), title:String(ti||""), giver:String(gv||""), objective:String(ob||""), done:dn||0, total:to||0, ends_at_ms:en_>0?en_:0};
+  var trv=g(V+"flight.state.transformation"), trs="";
+  if(typeof trv==="number") trs={1:"RETRACTED",2:"DEPLOYING",3:"DEPLOYED",4:"RETRACTING"}[trv]||"";
+  else if(trv!==undefined&&trv!==null){ trs=String(trv).toUpperCase().replace("VEHICLE_COMPONENT_DEPLOYMENT_STATE_",""); if(["RETRACTED","DEPLOYING","DEPLOYED","RETRACTING"].indexOf(trs)<0) trs=""; }
+  function cl(v){ return v===null?0:Math.max(0,Math.min(1,v)); }
+  var vt=txNum("game.debug.universe_time_unix_ms"); if(!(vt>0)) vt=txNum("header.game_time_unix_ms");
+  var main=txNum("game.debug.main_thread_ms"), rend=txNum("game.debug.render_thread_ms"), gpu=txNum("game.debug.gpu_ms"), gs=gpu!==null?gpu:rend, bn="";
+  if(main!==null&&gs!==null&&(main>0||gs>0)) bn=main>=gs?"CPU":"GPU";
+  var ni=txNum("game.debug.network.bits_per_second_in"), no=txNum("game.debug.network.bits_per_second_out");
+  var F=V+"flight.settings.";
+  return {contract:ct, armistice:g("actor.state.location.armistice_zone")===true, transformation:trs,
+    light_amp:g(F+"flight_light_amplification")===true||g("turret.light_amplification")===true,
+    ffb:{stick_shaker:cl(txNum("force_feedback.stick_shaker")), gunfire:cl(txNum("force_feedback.gunfire"))},
+    verse_time_ms:vt>0?vt:0,
+    perf:{main_ms:main, render_ms:rend, gpu_ms:gpu, bottleneck:bn, srv_min_ms:txNum("game.debug.server.min_frame_time_ms"), srv_max_ms:txNum("game.debug.server.max_frame_time_ms"),
+          net_in_kbps:ni===null?null:ni/1000, net_out_kbps:no===null?null:no/1000},
+    ifcs:{wind_comp:txAvail(F+"ifcs_wind_compensation"), prox_assist:txAvail(F+"ifcs_proximity_assist_landing"), gsafe_boost_off:g(F+"ifcs_g_safe_disabled_by_boost")===true,
+          spacebrake_boost:g(F+"ifcs_spacebreak_enables_boost")===true, course_pred:g(F+"course_prediction")===true,
+          adv:g(F+"advanced_hud_enabled_scm")===true||g(F+"advanced_hud_enabled_nav")===true},
+    has_vehicle:Object.keys(S).some(function(k){ return k.indexOf(V)===0; })};
+}
+function txCountdown(ms){ if(!ms||ms<=0) return ""; var sec=Math.max(0,Math.floor((ms-Date.now())/1000)), h=Math.floor(sec/3600), m=Math.floor((sec%3600)/60), s=sec%60;
+  var p2=function(n){ return String(n).padStart(2,"0"); }; return h? h+":"+p2(m)+":"+p2(s) : p2(m)+":"+p2(s); }
+function txVerse(ms){ if(!ms||ms<=0) return ""; var d=new Date(ms); if(isNaN(d.getTime())) return ""; return String(d.getUTCHours()).padStart(2,"0")+":"+String(d.getUTCMinutes()).padStart(2,"0")+" UTC"; }
+function txPerfText(pf){ var b=[]; if(pf.main_ms!==null) b.push("CPU "+pf.main_ms.toFixed(1)+"ms"); var gg=pf.gpu_ms!==null?pf.gpu_ms:pf.render_ms; if(gg!==null) b.push("GPU "+gg.toFixed(1)+"ms");
+  if(pf.srv_min_ms!==null||pf.srv_max_ms!==null) b.push("SRV "+(pf.srv_min_ms===null?"-":Math.round(pf.srv_min_ms))+"-"+(pf.srv_max_ms===null?"-":Math.round(pf.srv_max_ms))+"ms");
+  if(pf.net_in_kbps!==null||pf.net_out_kbps!==null) b.push("NET "+(pf.net_in_kbps===null?"-":Math.round(pf.net_in_kbps))+"/"+ (pf.net_out_kbps===null?"-":Math.round(pf.net_out_kbps))+" kbps");
+  return b.join(" · "); }
+var TXC={collapsed:false, ct:null};
+try{ TXC.collapsed=localStorage.getItem("apexMissionCollapsed")==="1"; }catch(e){}
+function txSetCollapsed(c){ TXC.collapsed=!!c; try{ localStorage.setItem("apexMissionCollapsed", c?"1":"0"); }catch(e){} txMission(); }
+function txMission(){
+  return;   // floating mission overlay removed for now (contract telemetry still decoded in txExtras)
+  var hud=$("missionHud"), tab=$("missionTab"); if(!hud||!tab) return;
+  var ct=TXC.ct, modal=document.querySelector(".modal.open")||($("emoteModal")&&$("emoteModal").style.display==="flex");
+  if(!ct){ hud.style.display="none"; tab.style.display="none"; return; }
+  if(TXC.collapsed){ hud.style.display="none"; tab.style.display="flex"; tab.style.alignItems="center"; tab.style.justifyContent="center"; tab.textContent="◂ "+tr("tx.mission","MISSION"); return; }
+  tab.style.display="none"; hud.style.display="block";
+  var head=tr("tx.mission","MISSION")+(ct.giver||ct.title?" · "+String(ct.giver||ct.title).toUpperCase():"");
+  setTxt("mhTitle", head); $("mhHead").title=tr("tx.collapse","Collapse mission tracker"); $("mhX").title=tr("tx.collapse","Collapse mission tracker"); tab.title=tr("tx.expand","Expand mission tracker");
+  setTxt("mhProg", ct.total? ct.done+"/"+ct.total : ""); $("mhProg").style.display=ct.total?"":"none";
+  var cd=txCountdown(ct.ends_at_ms); setTxt("mhClock", cd); $("mhClock").style.display=cd?"":"none";
+  setTxt("mhName", ct.giver&&ct.title?ct.title:""); $("mhName").style.display=(ct.giver&&ct.title)?"":"none";
+  setTxt("mhObj", "▸ "+(ct.objective||ct.title||""));
+}
+function txRender(){
+  var x=txExtras();
+  var vc=txVerse(x.verse_time_ms), v=$("txVerse"); if(v){ v.style.display=vc?"block":"none"; v.textContent=vc?tr("tx.verse","VERSE")+" "+vc:""; }
+  if($("txArm")){ $("txArm").style.display=x.armistice?"":"none"; $("txArm").textContent=tr("tx.armistice","ARMISTICE"); }
+  if($("txNvg")){ $("txNvg").style.display=x.light_amp?"":"none"; $("txNvg").textContent=tr("tx.nvg","NVG"); }
+  TXC.ct=x.contract; txMission();
+  var f=$("txFlags"); if(!f) return;
+  var h=[];
+  if(x.transformation&&x.transformation!=="RETRACTED") h.push('<span><span class="wg">'+tr("tx.wings","WINGS")+'</span> <span class="'+(x.transformation==="DEPLOYED"?"dep":"mov")+'">'+x.transformation+'</span></span>');
+  var sh=x.ffb.stick_shaker;
+  if(sh>0.05){ var n=Math.max(1,Math.min(8,Math.round(sh*8))), stall=sh>0.6;
+    h.push('<span class="'+(stall?"stall":"buf")+'">'+(stall?tr("tx.stall","STALL"):tr("tx.buffet","BUFFET"))+" "+"▮".repeat(n)+'</span><span class="dim">'+"▯".repeat(8-n)+'</span>'); }
+  if(x.ffb.gunfire>0.05) h.push('<span class="fire">● FIRE</span>');
+  if(x.has_vehicle){ var L_=[["wind_comp","WIND"],["prox_assist","PROX"],["gsafe_boost_off","G-BST"],["spacebrake_boost","SB-BST"],["course_pred","PRED"],["adv","ADV"]];
+    h.push('<span><span class="k">'+tr("tx.ifcs","IFCS")+'</span> '+L_.map(function(e){ return '<span class="'+(x.ifcs[e[0]]?"on":"off")+'">'+e[1]+'</span>'; }).join(" ")+'</span>'); }
+  var pt=txPerfText(x.perf); if(pt) h.push('<span class="k">'+pt+(x.perf.bottleneck?" · "+x.perf.bottleneck+"-BOUND":"")+'</span>');
+  var hh=h.join(""); if(f.innerHTML!==hh) f.innerHTML=hh; f.style.display=h.length?"inline-flex":"none";
+}
+setInterval(function(){ try{ txRender(); }catch(e){} }, 500);
+setInterval(function(){ try{ if(TXC.ct) txMission(); }catch(e){} }, 1000);
+if($("mhX")) $("mhX").onclick=function(e){ e.stopPropagation(); txSetCollapsed(true); };
+if($("mhHead")) $("mhHead").onclick=function(){ txSetCollapsed(true); };
+if($("missionTab")) $("missionTab").onclick=function(){ txSetCollapsed(false); };
+i18nLangButtons(); i18nLoad(); setView(view); connect(); renderExtras();
+
+// ---------------- VerseGuide NAV (VerseGuide Desktop Local API via the bridge)
+var VG=null;
+function vgVals(){ return (VG&&VG.values)||{}; }
+function vgNum(v){ if(typeof v==="string"&&v!=="") v=parseFloat(v); return (typeof v==="number"&&isFinite(v))?v:null; }
+function vgTarget(){ if(!VG) return null; var b=vgNum(VG.target_bearing_deg); if(b!==null) return ((b%360)+360)%360;
+  var v=vgVals(); b=vgNum(v["guide.bearing_deg"]); if(b===null && v["route.active"]===true) b=vgNum(v["route.heading_deg"]); return b===null?null:((b%360)+360)%360; }
+function vgConnected(){ return !!(VG&&VG.link&&VG.link.connected); }
+function vgCue(){ var v=vgVals(); if(!vgConnected()) return null;
+  if(v["guide.arrived"]===true||v["route.arrived"]===true) return {t:tr("nav.arrived","ARRIVED"),c:"#3dff9a"};
+  if(v["guide.state"]!=="steer") return null; var ins=String(v["guide.instruction"]||"").replace(/^\s+|\s+$/g,""); if(!ins) return null;
+  var d=v["guide.distance_text"]||v["route.distance_text"]; var c=String(v["guide.color"]||"");
+  if(!/^#[0-9a-fA-F]{6}$/.test(c)) c=v["guide.on_course"]===true?"#3dff9a":"#ffb62e";
+  var iu=ins.toUpperCase(), ik={"TURN LEFT":"nav.turn_left","TURN RIGHT":"nav.turn_right","ON COURSE":"nav.on_course","ARRIVED":"nav.arrived"}[iu];
+  return {t:(ik?tr(ik,iu):iu)+(d?"  \u00b7  "+d:""),c:c}; }
+function vgUrl(){ var v=vgVals(), u=v["route.url"]; if(v["route.active"]===true && typeof u==="string" && /^https:\/\/(www\.)?verseguide\.com(\/|$)/.test(u)) return u; return "https://verseguide.com/"; }
+function vgOpen(){ try{ window.open(vgUrl(), "_blank", "noopener"); }catch(e){} }
+function vgSet(vg){ if(!vg||typeof vg!=="object") return; VG=vg; try{ renderNav(); }catch(e){} drawCompass(); if(view==="NAV") drawNavMap(); }
+function vgNice(span){ var s=[0.01,0.02,0.05,0.1,0.2,0.5,1,2,5,10,15,30,45,60,90]; for(var i=0;i<s.length;i++){ if(span/s[i]<=8) return s[i]; } return 90; }
+function vgDeg(v){ var a=Math.abs(v); return (a<10?v.toFixed(2):v.toFixed(1)).replace(/\.?0+$/,""); }
+var NAVMAP={body:null,img:null,loading:null,failed:{}};
+var NAVMAP_OPACITY=0.55;
+function navMapImage(body){
+  if(!body) return null;
+  if(NAVMAP.body===body) return NAVMAP.img;
+  if(NAVMAP.loading===body || NAVMAP.failed[body]) return null;
+  NAVMAP.loading=body;
+  var im=new Image();
+  im.onload=function(){
+    var w=im.naturalWidth||im.width, h=im.naturalHeight||im.height, maxW=4096;
+    var out=im;
+    if(w>maxW && typeof document!=="undefined"){
+      try{ var cv=document.createElement("canvas"); cv.width=maxW; cv.height=Math.round(h*maxW/w);
+        cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height); out=cv; }catch(e){ out=im; }
+    }
+    NAVMAP.body=body; NAVMAP.img=out; NAVMAP.loading=null;
+    if(view==="NAV") drawNavMap();
+  };
+  im.onerror=function(){ NAVMAP.loading=null; NAVMAP.failed[body]=Date.now(); };
+  im.src="/api/nav/map/"+encodeURIComponent(body);
+  return null;
+}
+function navMapTiles(iw, ih, lonLo, lonHi, latLo, latHi){
+  /* equirectangular: lon -180..180 left->right, lat +90..-90 top->bottom; splits at the antimeridian */
+  var out=[], hi=Math.min(90,latHi), lo=Math.max(-90,latLo);
+  if(hi<=lo || lonHi<=lonLo) return out;
+  var y0=(90-hi)/180*ih, y1=(90-lo)/180*ih, a=lonLo, guard=0;
+  while(a<lonHi-1e-12 && guard<16){ guard++;
+    var k=Math.floor((a+180)/360), e=Math.min(lonHi, k*360+180);
+    if(e<=a) e=Math.min(lonHi, a+360);
+    var u0=(a-k*360+180)/360, u1=(e-k*360+180)/360;
+    out.push({sx:Math.max(0,u0)*iw, sw:(Math.min(1,u1)-Math.max(0,u0))*iw, sy:y0, sh:y1-y0, a:a, b:e, hi:hi, lo:lo});
+    a=e; }
+  return out;
+}
+function drawNavMap(){
+  var c=$("navMap"); if(!c) return; var f=fit(c); if(!f) return; var x=f.x,w=f.w,hh=f.h;
+  x.fillStyle="#040a12"; x.fillRect(0,0,w,hh);
+  var v=vgVals(), link=(VG&&VG.link)||{};
+  var slat=vgNum(v["spot.lat_deg"]), slon=vgNum(v["spot.lon_deg"]), dlat=vgNum(v["route.to.lat_deg"]), dlon=vgNum(v["route.to.lon_deg"]);
+  var ship=slat!==null&&slon!==null, dest=dlat!==null&&dlon!==null;
+  x.textAlign="center"; x.textBaseline="middle";
+  if(!ship&&!dest){
+    x.fillStyle="#7fb4d4"; x.font="bold 16px 'Segoe UI', Arial, sans-serif";
+    var msg=tr("nav.ready","READY · HIT PING LOC");
+    x.fillText(msg, w/2, hh/2-10);
+    x.fillStyle="#5d84a6"; x.font="13px 'Segoe UI', Arial, sans-serif";
+    x.fillText(tr("nav.wait_fix_sub","Tap PING LOC to copy your position"), w/2, hh/2+14, w-16);
+    return; }
+  var top=26, bot=24, ax=36, ay=top, aw=Math.max(10,w-46), ah=Math.max(10,hh-top-bot);
+  var dlonU=dlon, lon0, lon1, lat0, lat1;
+  if(ship&&dest){ var dl=((dlon-slon+540)%360)-180; dlonU=slon+dl; lon0=Math.min(slon,dlonU); lon1=Math.max(slon,dlonU); lat0=Math.min(slat,dlat); lat1=Math.max(slat,dlat); }
+  else if(ship){ lon0=lon1=slon; lat0=lat1=slat; } else { lon0=lon1=dlon; lat0=lat1=dlat; }
+  var clat=(lat0+lat1)/2, clon=(lon0+lon1)/2;
+  var kx=Math.max(0.15, Math.cos(Math.max(-85,Math.min(85,clat))*Math.PI/180));
+  var spanX=Math.max((lon1-lon0)*kx,0.02)*1.35, spanY=Math.max(lat1-lat0,0.02)*1.35;
+  if(!(ship&&dest)){ spanX=Math.max(spanX,kx); spanY=Math.max(spanY,1.0); }
+  var scale=Math.min(aw/spanX, ah/spanY);
+  function px(lon){ var u=lon; if(ship) u=slon+(((lon-slon+540)%360)-180); return ax+aw/2+(u-clon)*kx*scale; }
+  function py(lat){ return ay+ah/2-(lat-clat)*scale; }
+  x.save(); x.beginPath(); x.rect(ax,ay,aw,ah); x.clip();
+  var vLonLo=clon-aw/2/(scale*kx), vLonHi=clon+aw/2/(scale*kx), vLatLo=clat-ah/2/scale, vLatHi=clat+ah/2/scale;
+  if(VG && VG.map_available && VG.map_body){
+    var terr=navMapImage(String(VG.map_body));
+    if(terr){
+      var iw=terr.naturalWidth||terr.width, ih=terr.naturalHeight||terr.height;
+      var tiles=navMapTiles(iw, ih, vLonLo, vLonHi, vLatLo, vLatHi);
+      x.save(); x.globalAlpha=NAVMAP_OPACITY;
+      for(var ti=0; ti<tiles.length; ti++){ var t=tiles[ti]; if(t.sw<=0) continue;
+        var tdx=ax+aw/2+(t.a-clon)*kx*scale, tdx2=ax+aw/2+(t.b-clon)*kx*scale, tdy=py(t.hi), tdy2=py(t.lo);
+        try{ x.drawImage(terr, t.sx, t.sy, t.sw, t.sh, tdx, tdy, tdx2-tdx, tdy2-tdy); }catch(e){} }
+      x.restore();
+      x.fillStyle="rgba(4,10,18,0.37)"; x.fillRect(ax,ay,aw,ah);
+    }
+  }
+  var step=vgNice(Math.max(aw/(scale*kx), ah/scale));
+  x.font="10px Consolas, monospace"; x.lineWidth=1;
+  var g=Math.floor((clon-aw/2/(scale*kx))/step)*step, labels=[];
+  for(; g<=clon+aw/2/(scale*kx); g+=step){ var gx=ax+aw/2+(g-clon)*kx*scale;
+    x.strokeStyle="#0f2c42"; x.beginPath(); x.moveTo(gx,ay); x.lineTo(gx,ay+ah); x.stroke();
+    labels.push([gx, ((g+540)%360)-180]); }
+  var gl=Math.floor((clat-ah/2/scale)/step)*step, yl=[];
+  for(; gl<=clat+ah/2/scale; gl+=step){ if(gl<-90||gl>90) continue; var gy=py(gl);
+    x.strokeStyle=Math.abs(gl)<1e-9?"#15324a":"#0f2c42"; x.beginPath(); x.moveTo(ax,gy); x.lineTo(ax+aw,gy); x.stroke(); yl.push([gy,gl]); }
+  var sx, sy, dx2, dy2;
+  var near=(VG&&VG.nearby)||[], aid0=VG&&VG.active_poi_id;
+  for(var ni=0; ni<near.length; ni++){ var nq=near[ni]; if(!nq||nq.id===aid0) continue; var nla=vgNum(nq.lat), nlo=vgNum(nq.lon); if(nla===null||nlo===null) continue;
+    var nx=px(nlo), ny=py(nla); x.fillStyle="rgba(32,196,180,.6)"; x.strokeStyle="#7ff5e6"; x.lineWidth=1.2; x.beginPath(); x.arc(nx,ny,3.2,0,Math.PI*2); x.fill(); x.stroke(); }
+  var pois=(VG&&VG.pois)||[], aid=VG&&VG.active_poi_id;
+  for(var pi=0;pi<pois.length;pi++){ var q=pois[pi]; if(!q||q.id===aid) continue; var qla=vgNum(q.lat), qlo=vgNum(q.lon); if(qla===null||qlo===null) continue;
+    var qx=px(qlo), qy=py(qla); x.fillStyle="#0d3a55"; x.strokeStyle="#7fd4ff"; x.lineWidth=1.5; x.beginPath(); x.arc(qx,qy,4,0,Math.PI*2); x.fill(); x.stroke();
+    x.fillStyle="#9fd8f5"; x.font="11px 'Segoe UI', Arial, sans-serif"; x.textAlign="left"; x.fillText(String(q.name||"").slice(0,22), qx+7, qy); x.textAlign="center"; }
+  if(ship&&dest){ sx=px(slon); sy=py(slat); dx2=px(dlon); dy2=py(dlat);
+    x.strokeStyle="#ffb62e"; x.lineWidth=1.6; if(x.setLineDash) x.setLineDash([6,5]); x.beginPath(); x.moveTo(sx,sy); x.lineTo(dx2,dy2); x.stroke(); if(x.setLineDash) x.setLineDash([]); }
+  if(dest){ dx2=px(dlon); dy2=py(dlat); var r=9;
+    x.fillStyle="rgba(255,182,46,.35)"; x.strokeStyle="#ffb62e"; x.lineWidth=2; x.beginPath(); x.moveTo(dx2,dy2-r); x.lineTo(dx2+r,dy2); x.lineTo(dx2,dy2+r); x.lineTo(dx2-r,dy2); x.closePath(); x.fill(); x.stroke();
+    x.fillStyle="#ffe3a8"; x.font="bold 12px 'Segoe UI', Arial, sans-serif"; x.textAlign="left";
+    x.fillText(String(v["route.to.name"]||tr("nav.destination","DESTINATION")).slice(0,28), dx2+12, dy2); x.textAlign="center"; }
+  if(ship){ sx=px(slon); sy=py(slat);
+    var unc=vgNum(v["spot.uncertainty_m"]); if(unc===null) unc=vgNum(v["guide.drift_m"]);
+    if(unc&&unc>0){ var rr=unc/111320*scale; if(rr>3){ x.fillStyle="rgba(40,224,255,.09)"; x.strokeStyle="rgba(40,224,255,.45)"; x.lineWidth=1; x.beginPath(); x.arc(sx,sy,rr,0,Math.PI*2); x.fill(); x.stroke(); } }
+    var hdg=vgNum(v["guide.heading_deg"]); if(hdg===null) hdg=num(I+"heading");
+    if(hdg!==null){ var a=hdg*Math.PI/180, ex=sx+Math.sin(a)*44, ey=sy-Math.cos(a)*44;
+      x.strokeStyle="#28e0ff"; x.lineWidth=2; x.beginPath(); x.moveTo(sx,sy); x.lineTo(ex,ey); x.stroke();
+      x.fillStyle="#28e0ff"; x.beginPath(); x.moveTo(ex+Math.sin(a)*7, ey-Math.cos(a)*7); x.lineTo(ex+Math.sin(a+2.5)*6, ey-Math.cos(a+2.5)*6); x.lineTo(ex+Math.sin(a-2.5)*6, ey-Math.cos(a-2.5)*6); x.closePath(); x.fill(); }
+    x.fillStyle="#dff8ff"; x.strokeStyle="#28e0ff"; x.lineWidth=2; x.beginPath(); x.arc(sx,sy,5,0,Math.PI*2); x.fill(); x.stroke(); }
+  x.restore();
+  x.font="10px Consolas, monospace"; x.fillStyle="#3f6f90"; x.textAlign="center";
+  labels.forEach(function(l){ x.fillText(vgDeg(l[1])+"\u00b0", l[0], ay+ah+11); });
+  x.textAlign="right"; yl.forEach(function(l){ x.fillText(vgDeg(l[1])+"\u00b0", ax-3, l[0]); });
+  x.textAlign="left"; x.fillStyle="#28e0ff"; x.font="bold 12px 'Segoe UI', Arial, sans-serif";
+  x.fillText(String(v["spot.body_name"]||v["route.body_name"]||tr("nav.map","NAV MAP")).toUpperCase(), 8, 13);
+  if(v["sun.line"]){ x.textAlign="right"; x.fillStyle=v["sun.is_day"]===false?"#8fb8ff":"#ffe3a8"; x.font="bold 12px 'Segoe UI', Arial, sans-serif"; x.fillText(String(v["sun.line"]), w-8, 13); }
+  if(ship){ var alt=vgNum(v["spot.alt_m"]); x.textAlign="left"; x.fillStyle="#bfe6ff"; x.font="bold 11px Consolas, monospace";
+    var scarS=((VG&&VG.spot)||{}).scar;
+    x.fillText("LAT "+slat.toFixed(4)+"\u00b0   LON "+slon.toFixed(4)+"\u00b0"+(alt!==null?"   ALT "+Math.round(alt)+" m":"")+(scarS?"   SCAR "+scarS:"")+(v["spot.source"]==="estimate"?"   ~EST":""), 8, hh-10); }
+}
+function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(ch){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]; }); }
+function renderNav(){
+  if(!$("navView")) return;
+  var v=vgVals(), link=(VG&&VG.link)||{};
+  var dest=v["route.to.name"];
+  var tscar=dest&&VG&&VG.route&&VG.route.to?VG.route.to.scar:null;
+  setTxt("navDest", (dest?String(dest).toUpperCase():tr("nav.no_dest","NO DESTINATION"))+(dest&&v["route.body_name"]?"  \u00b7  "+v["route.body_name"]:"")+(tscar?"  \u00b7  SCAR "+tscar:""));
+  var cue=vgCue(), ct, cc;
+  if(cue){ ct=cue.t; cc=cue.c; }
+  else if(v["guide.note"]){ ct=v["guide.note"]; cc="#ffb62e"; }
+  else if(dest){ ct=tr("nav.target_set","TARGET SET"); cc="#ffb62e"; }
+  else if(!(VG&&VG.spot)){ ct=tr("nav.ready","READY · HIT PING LOC"); cc="#7fb4d4"; }
+  else { ct=tr("nav.no_target","NO TARGET")+" \u2014 "+tr("nav.tap_poi","TAP A SAVED POI"); cc="#5d84a6"; }
+  var ce=$("navCue"); if(ce.textContent!==ct) ce.textContent=ct; ce.style.color=cc; ce.style.borderColor=cc;
+  var g=(VG&&VG.guide)||{};
+  var dist=v["guide.distance_text"]||v["route.distance_text"]||"\u2014", eta=v["guide.eta_text"]||"\u2014";
+  var st=(vgNum(g.bearing_deg)!==null?'<div><span>'+esc(tr("nav.brg","BRG"))+'</span> <b>'+String(Math.round(g.bearing_deg)%360).padStart(3,"0")+'\u00b0</b></div>':"")+
+    '<div><span>'+esc(tr("nav.dist","DIST"))+'</span> <b>'+esc(dist)+'</b></div><div><span>'+esc(tr("nav.eta","ETA"))+'</span> <b>'+esc(eta)+'</b></div>';
+  if($("navStats").innerHTML!==st) $("navStats").innerHTML=st;
+  $("navSave").textContent=tr("nav.save_here","SAVE HERE"); $("navAdd").textContent=tr("nav.add_poi","+ POI"); $("navClear").textContent=tr("nav.clear","CLEAR");
+  $("navClear").disabled=!(VG&&VG.active_poi_id);
+  var pois=(VG&&VG.pois)||[], aid=VG&&VG.active_poi_id;
+  var hs=pois.length?"":'<div class="pe">'+esc(tr("nav.no_pois","No saved POIs yet"))+'</div>';
+  for(var i=0;i<pois.length;i++){ var q=pois[i]; if(!q) continue; var on=q.id===aid;
+    hs+='<div class="pr"><button class="pb'+(on?" on":"")+'" data-id="'+esc(q.id)+'">'+(on?"\u25b6 ":"")+esc(q.name)+(q.scar?'   <span style="opacity:.6;font-weight:400">'+esc(q.scar)+'</span>':"")+(q.distance_text?"   "+esc(q.distance_text):"")+'</button><button class="px" data-del="'+esc(q.id)+'">\u00d7</button></div>'; }
+  var pe=$("navPois"); if(pe.innerHTML!==hs) pe.innerHTML=hs;
+  if($("navNear")){
+    var nb=(VG&&VG.nearby)||[], db=(VG&&VG.poi_db)||{}, nh="";
+    for(var bi=0; bi<nb.length; bi++){ var bq=nb[bi]; if(!bq) continue; var bon=!!bq.active;
+      nh+='<div class="pr"><button class="nb'+(bon?" on":"")+'" data-nid="'+esc(bq.id)+'">'+(bon?"▶ ":"")+esc(bq.name)+(bq.type?'  <span style="opacity:.6;font-weight:400">· '+esc(bq.type)+'</span>':"")+(bq.distance_text?"   "+esc(bq.distance_text):"")+(vgNum(bq.bearing_deg)!==null?" @ "+String(Math.round(bq.bearing_deg)%360).padStart(3,"0")+"°":"")+'</button><button class="ns" data-save="'+esc(bq.id)+'" title="'+esc(tr("nav.save_to_pois","Save to POIs"))+'">+</button></div>'; }
+    if(!nb.length){
+      var nm=!db.loaded?tr("nav.db_missing","POI database not loaded — tap ↻ POI DB"):(!(VG&&VG.spot)?tr("nav.near_after_ping","Nearby POIs appear after PING LOC"):tr("nav.no_nearby","No nearby POIs on this body"));
+      nh='<div class="pe">'+esc(nm)+'</div>'; }
+    var ne=$("navNear"); if(ne.innerHTML!==nh) ne.innerHTML=nh;
+    setTxt("navNearTitle", tr("nav.nearby","NEARBY")+(db.loaded&&db.count?"  ·  "+db.count+" POIs":""));
+    setTxt("navSavedTitle", tr("nav.saved_pois","SAVED POIS"));
+    $("navDbRefresh").innerHTML="↻ "+esc(tr("nav.poi_db","POI DB"));
+  }
+  var lt=link.hint||tr("nav.ready","READY · HIT PING LOC");
+  setTxt("navLinkTxt", lt); $("navLink").className="navlink"+(VG&&VG.spot?" ok":"");
+  if(view==="NAV") drawNavMap();
+}
+(function(){
+  if(!$("navView")) return;
+  function navRes(j){ if(j&&j.vg) vgSet(j.vg); var t=j&&(j.text||j.error||j.message); if(t) toast(t); }
+  $("navPing").onclick=function(){ post("/api/showlocation",{}).then(function(j){ if(j&&!j.ok) toast(j.error||j.text||"not sent"); else if(j&&j.text) toast(j.text); }); };
+  $("navVg").onclick=vgOpen; if($("navChat")) $("navChat").onclick=function(){ post("/api/chat-toggle",{}).then(function(j){ if(j&&!j.ok) toast(j.error||j.text||"chat not toggled"); else if(j&&j.text) toast(j.text); }); }; if($("vgBtn")) $("vgBtn").onclick=vgOpen;
+  $("navSave").onclick=function(){ var n=$("navName").value.trim(); post("/api/nav/poi",n?{name:n}:{}).then(function(j){ navRes(j); if(j&&j.ok) $("navName").value=""; }); };
+  $("navAdd").onclick=function(){ var b=$("navPaste"); b.style.display=b.style.display==="none"?"flex":"none"; };
+  function addPoi(){ var c=$("navCoords").value.trim(); if(!c){ toast(tr("nav.paste_first","Paste lat, lon, /showlocation or SCAR text first")); return; }
+    post("/api/nav/poi",{name:$("navName").value.trim(),coords:c}).then(function(j){ navRes(j); if(j&&j.ok){ $("navCoords").value=""; $("navName").value=""; $("navPaste").style.display="none"; } }); }
+  $("navAddOk").onclick=addPoi;
+  $("navCoords").onkeydown=function(e){ if(e.key==="Enter"||e.keyCode===13) addPoi(); };
+  $("navClear").onclick=function(){ post("/api/nav/target",{id:null}).then(navRes); };
+  if($("navNear")) $("navNear").onclick=function(e){ var t=e.target; if(!t||!t.getAttribute) return;
+    var sv=t.getAttribute("data-save"), nid=t.getAttribute("data-nid");
+    if(sv) post("/api/nav/poi",{id:sv}).then(navRes);
+    else if(nid) post("/api/nav/target",{id:nid}).then(navRes); };
+  if($("navDbRefresh")) $("navDbRefresh").onclick=function(){ post("/api/nav/poi-db/refresh",{}).then(navRes); };
+  $("navPois").onclick=function(e){ var t=e.target; if(!t||!t.getAttribute) return;
+    var d=t.getAttribute("data-del"), id=t.getAttribute("data-id");
+    if(d) post("/api/nav/poi/"+encodeURIComponent(d)+"/delete",{}).then(navRes);
+    else if(id) post("/api/nav/target",{id:id}).then(navRes); };
+  renderNav();
+  if(!VG) api("/api/verseguide").then(function(j){ if(j&&j.vg&&!VG) vgSet(j.vg); }).catch(function(){});
+
+})();
+
+// ---------------- UX upgrades: OBS overlay, auto-view, demo mode, LAN pairing QR
+var OBS={on:/^(1|true|yes)$/i.test(q.obs||""), panel:String(q.panel||"").toLowerCase()};
+var OBS_PANELS={shields:"#shields", power:"#left", fuel:"#fuel", quantum:"#center .umid .nav", alerts:"#center .cbank",
+  vitals:"#fpsTiles", nav:"#navView", speed:"#ribbon", systems:"#shipBank", compass:"#center .compass"};
+(function(){
+  if(!OBS.on) return;
+  var h=document.documentElement; h.classList.add("obs");
+  if(OBS.panel && OBS_PANELS[OBS.panel]){
+    h.classList.add("obs-panel");
+    var keep=document.querySelector(OBS_PANELS[OBS.panel]);
+    if(keep){
+      if(OBS.panel==="vitals") setView("FPS"); else if(OBS.panel==="nav") setView("NAV");
+      else if(OBS.panel==="systems") setView("RIGHT"); else if(OBS.panel==="power") setView("LEFT"); else setView("CENTER");
+      if(keep.id==="shields") keep=keep.parentNode;
+      // hide every branch that does not contain (or sit inside) the kept element
+      var walk=function(el){ Array.prototype.forEach.call(el.children, function(c){
+        if(c===keep || keep.contains(c)) return;
+        if(c.contains(keep)) walk(c); else c.style.display="none"; }); };
+      walk($("app"));
+      keep.style.flex="1"; keep.style.width="100%"; keep.style.height="100%";
+    }
+  }
+  setTimeout(function(){ try{ dirty=true; drawAll(); }catch(e){} }, 200);
+})();
+
+var AV={on:false, manualAt:0, COOL:15000};
+try{ AV.on=localStorage.getItem("apexAutoView")==="1"; }catch(e){}
+function avSignals(){
+  var loco=en("actor.state.locomotion").replace("ACTOR_LOCOMOTION_STATE_",""), seat=String(g("actor.state.seat_name")||""),
+      role=en("actor.state.crew_role"), op=teleOp().toUpperCase(), gear=en(V+"flight.state.gear"), Q=V+"quantumTravel.",
+      qt=en(Q+"state").replace(/^.*_STATE_/,""), spool=num(Q+"spoolRatio"), misl=en(V+"annunciators.misl"), hit=en(V+"annunciators.hit"),
+      sh=(shieldData()||{}).lvl, hot=function(a){ return a.indexOf("MINOR")>=0||a.indexOf("MAJOR")>=0; };
+  var foot=(loco.indexOf("ON_FOOT")>=0||loco.indexOf("EVA")>=0)&&loco.indexOf("SEATED")<0;
+  if(!loco && role && role.indexOf("PILOT")<0 && !seat) foot=true;
+  return {foot:foot, combat:hot(misl)||hot(hit)||(sh!==null&&sh!==undefined&&sh<0.35)||/COMBAT$/.test(op),
+    quantum:/SPOOL|ALIGN|TRAVEL|CHARG|CALIBRAT/.test(qt)||(spool!==null&&spool>0.02&&qt.indexOf("OFF")<0)||/QUANTUM$/.test(op),
+    gear:gear.indexOf("DEPLOYED")>=0||/_DOWN$/.test(gear), mining:/MINING$/.test(op)};
+}
+function pickAutoView(){ var f=avSignals();
+  if(f.foot) return "FPS"; if(f.combat) return "CENTER"; if(f.quantum) return "NAV"; if(f.gear) return "RIGHT"; if(f.mining) return "MINING"; return "CENTER"; }
+function avLive(){ return !!(STATUS && STATUS.level==="live"); }
+function autoViewTick(){
+  if(!AV.on || OBS.on || !avLive() || Date.now()-AV.manualAt<AV.COOL) return;
+  var want=pickAutoView(); if(want!==view) setView(want, false);
+}
+function renderAutoView(){
+  var b=$("avBtn"); if(b){ b.textContent=tr("auto.view","AUTO-VIEW")+": "+(AV.on?tr("state.on","ON"):tr("state.off","OFF")); b.className=AV.on?"on":""; }
+  var p=$("autoPill"); if(p) p.style.display=AV.on?"":"none";
+}
+if($("avBtn")) $("avBtn").onclick=function(){ AV.on=!AV.on; try{ localStorage.setItem("apexAutoView", AV.on?"1":"0"); }catch(e){} AV.manualAt=0; renderAutoView(); autoViewTick(); };
+
+var DEMO={enabled:false, active:false};
+function setDemo(d){ if(d&&typeof d==="object") DEMO=d; renderDemo(); }
+function renderDemo(){
+  var on=!!DEMO.enabled, b=$("demoBtn");
+  if(b){ b.textContent=tr("auto.demo","DEMO MODE")+": "+(on?tr("state.on","ON"):tr("state.off","OFF")); b.className=on?"warn":""; }
+  var p=$("demoPill"); if(p){ p.style.display=DEMO.active?"":"none"; p.textContent=tr("auto.demo_pill","DEMO"); p.title="DEMO"+(DEMO.phase?" · "+DEMO.phase:""); }
+  document.body.classList.toggle("demoOn", !!DEMO.active);
+}
+if($("demoBtn")) $("demoBtn").onclick=function(){ post("/api/demo",{enabled:!DEMO.enabled}).then(function(j){ if(j&&j.demo) setDemo(j.demo); }); };
+if($("demoPill")) $("demoPill").onclick=function(){ $("cfgModal").classList.add("open"); };
+
+var LAN={};
+function loadLanInfo(){
+  fetch("/api/lan-info",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
+    LAN=j||{}; if($("lanQr")) $("lanQr").innerHTML=LAN.svg||"";
+    if($("lanUrl")) $("lanUrl").textContent=LAN.url||"—";
+    if($("obsUrl")) $("obsUrl").textContent=LAN.obs_url||"—";
+  }).catch(function(){});
+}
+function copyText(t, btn){
+  var done=function(){ if(!btn) return; var old=btn.textContent; btn.textContent=tr("pair.copied","COPIED"); btn.classList.add("on");
+    setTimeout(function(){ btn.textContent=old; btn.classList.remove("on"); }, 1500); };
+  var fallback=function(){ try{ var ta=document.createElement("textarea"); ta.value=t; ta.style.position="fixed"; ta.style.opacity="0"; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); done(); }catch(e){} };
+  if(navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) navigator.clipboard.writeText(t).then(done, fallback); else fallback();
+}
+if($("obsCopy")) $("obsCopy").onclick=function(){ copyText(($("obsUrl")||{}).textContent||"", $("obsCopy")); };
+function loadDemo(){ fetch("/api/demo",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){ if(j&&j.demo) setDemo(j.demo); }).catch(function(){}); }
+$("cfgBtn").addEventListener("click", function(){ loadLanInfo(); loadDemo(); });
+loadLanInfo(); loadDemo(); renderAutoView(); renderDemo();
+setInterval(function(){ autoViewTick(); }, 500);
+
+// ---------------- built-in SETUP GUIDE (shared content from GET /api/setup-guide)
+var GUIDE=null;
+function escHtml(t){ return String(t).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function renderGuide(){
+  var box=$("guideBody"); if(!box) return;
+  if(!GUIDE){ box.innerHTML='<div class="cfghint2">…</div>'; return; }
+  box.innerHTML=(GUIDE.cards||[]).map(function(c, i){
+    return '<div class="gcard"><div class="gt">'+(i+1)+' · '+escHtml(tr(c.key, c.title))+'</div><ol>'+(c.steps||[]).map(function(st){ return '<li>'+escHtml(st)+'</li>'; }).join("")+'</ol></div>'; }).join("");
+  if($("guideTitle")) $("guideTitle").textContent=tr(GUIDE.title_key||"setup.title", GUIDE.title||"SETUP GUIDE");
+}
+function openGuide(){
+  $("guideModal").classList.add("open"); renderGuide();
+  fetch("/api/setup-guide",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){ GUIDE=j; renderGuide(); $("guideBody").scrollTop=0; }).catch(function(){});
+}
+if($("guideBtn")) $("guideBtn").onclick=openGuide;
+if($("guideClose")) $("guideClose").onclick=function(){ $("guideModal").classList.remove("open"); };
+
+})();
+
+// ---------------- keep tablet/Kindle screen awake (Wake Lock API + silent looping video fallback)
+(function apexWakeLock(){
+  // 1) Screen Wake Lock API: only available in a secure context (https:// or localhost).
+  // 2) Plain LAN http (Kindle Fire Silk, Chrome on http://192.168.x.x): a muted, looping, inline 1x1 video that is
+  //    still "visible" to the browser (opacity 0.01, never display:none / visibility:hidden / 0x0), because Chromium
+  //    keeps the screen on while a visible video plays. (Re)started on every user gesture and when returning to the foreground.
+  var wl=null, vid=null;
+  var B64="AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAV5bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAjd0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAAAAABAAAAAAGvbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAQABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABWm1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAARpzdGJsAAAAtnN0c2QAAAAAAAAAAQAAAKZhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALGF2Y0MBQsAK/+EAFWdCwAraewEQAAADABAAAAMAIPEiagEABGjOD8gAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAATKAAAAAAAAAAYc3R0cwAAAAAAAAABAAAAAQAAQAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAEAAAABAAAAFHN0c3oAAAAAAAACZQAAAAEAAAAUc3RjbwAAAAAAAAABAAAFvgAAAm10cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAACAAAAAAAAA+gAAAAAAAAAAAAAAAEBAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAEAAABAAAAAAHlbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAfQAAAI0BVxAAAAAAALWhkbHIAAAAAAAAAAHNvdW4AAAAAAAAAAAAAAABTb3VuZEhhbmRsZXIAAAABkG1pbmYAAAAQc21oZAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABVHN0YmwAAAB+c3RzZAAAAAAAAAABAAAAbm1wNGEAAAAAAAAAAQAAAAAAAAAAAAEAEAAAAAAfQAAAAAAANmVzZHMAAAAAA4CAgCUAAgAEgICAF0AVAAAAAAA+gAAAAXcFgICABRWIVuUABoCAgAECAAAAFGJ0cnQAAAAAAAA+gAAAAXcAAAAgc3R0cwAAAAAAAAACAAAACAAABAAAAAABAAADQAAAAChzdHNjAAAAAAAAAAIAAAABAAAAAQAAAAEAAAACAAAACAAAAAEAAAA4c3RzegAAAAAAAAAAAAAACQAAABUAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAABhzdGNvAAAAAAAAAAIAAAWpAAAIIwAAABpzZ3BkAQAAAHJvbGwAAAACAAAAAf//AAAAHHNiZ3AAAAAAcm9sbAAAAAEAAAAJAAAAAQAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjEuNy4xMDMAAAAIZnJlZQAAAqJtZGF03gIATGF2YzYxLjE5LjEwMQACMEAOAAACUwYF//9P3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTEgZGVibG9jaz0wOjA6MCBhbmFseXNlPTA6MCBtZT1kaWEgc3VibWU9MCBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0wIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MCA4eDhkY3Q9MCBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0wIHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTAgaW50cmFfcmVmcmVzaD0wIHJjPWNyZiBtYnRyZWU9MCBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0wAIAAAAAKZYiEOiYoAAkC4AEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH";
+  function reqLock(){
+    if(window.isSecureContext && navigator.wakeLock && navigator.wakeLock.request && !wl){
+      navigator.wakeLock.request("screen").then(function(l){ wl=l; wl.addEventListener("release",function(){ wl=null; }); }).catch(function(){});
+    }
+  }
+  function ensureVid(){
+    if(vid) return vid;
+    vid=document.createElement("video");
+    vid.id="apexNoSleep";
+    ["playsinline","webkit-playsinline","muted","loop"].forEach(function(k){ vid.setAttribute(k,""); });
+    vid.muted=true; vid.defaultMuted=true; vid.loop=true; vid.playsInline=true; vid.preload="auto";
+    vid.setAttribute("aria-hidden","true"); vid.tabIndex=-1;
+    vid.style.cssText="width:1px;height:1px;position:fixed;bottom:0;right:0;opacity:0.01;pointer-events:none;z-index:2147483647";
+    vid.src="data:video/mp4;base64,"+B64;
+    (document.body||document.documentElement).appendChild(vid);
+    return vid;
+  }
+  function playVid(){
+    try{
+      var v=ensureVid();
+      if(document.visibilityState!=="visible") return;
+      if(v.paused || v.ended){ var p=v.play(); if(p && p.catch) p.catch(function(){}); }
+    }catch(e){}
+  }
+  function arm(){ reqLock(); if(!wl) playVid(); }
+  document.addEventListener("visibilitychange", function(){ if(document.visibilityState==="visible") arm(); });
+  window.addEventListener("pageshow", arm);
+  ["pointerdown","touchstart","touchend","click","keydown"].forEach(function(ev){ document.addEventListener(ev, arm, {capture:true, passive:true}); });
+  if(vid===null && document.body) { try{ ensureVid(); }catch(e){} }
+  arm();
+})();
+
+
+// ---- COMBAT LOG (read-only Game.log kill feed from the bridge) ----
+var COMBAT=null;
+function combatEsc(t){ return String(t==null?"":t).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function renderCombat(){
+  var c=COMBAT||{}, st=c.stats||{}, evs=c.events||[];
+  var stats='<span style="color:#2de88a">'+trc("combat.pvp","PVP")+" "+(st.kills_pvp||0)+'</span> · <span style="color:#28e0ff">'+trc("combat.npc","NPC")+" "+(st.kills_npc||0)+'</span> · <span style="color:#ff3b4e">'+trc("combat.deaths","D")+" "+(st.deaths||0)+'</span> · <span style="color:#ffaa22">'+trc("combat.ships","SHIPS")+" "+(st.ships_destroyed||0)+'</span>';
+  var K={kill:["KILL","#2de88a"],death:["DEATH","#ff3b4e"],ship_kill:["SHIP","#ffaa22"],ship_loss:["SHIP","#ff8a3b"],nearby:["NEAR","#5d84a6"],missile_lock:["LOCK","#ffb62e"],shield_hit:["HIT","#ffb62e"],hull_hit:["HIT","#ffb62e"],injury:["HIT","#ffb62e"]};
+  ["combatFlight","fpsCombat"].forEach(function(id){
+    var box=document.getElementById(id); if(!box) return;
+    box.querySelector(".cs").innerHTML=stats;
+    var max=id==="fpsCombat"?4:4, h="";
+    if(!evs.length){ h='<div class="mut">'+combatEsc(c.log_found?trc("combat.none","No combat events yet"):trc("combat.waiting","Waiting for Game.log"))+'</div>'; }
+    evs.slice(0,max).forEach(function(e){
+      var kk=K[e.kind]||K.nearby, npc=!!e.is_npc, who="", txt="";
+      var tele=e.type==="telemetry"||/^(missile_lock|shield_hit|hull_hit|injury)$/.test(e.kind||"");
+      if(tele){ txt=e.summary||String(e.kind||"").replace(/_/g," ").toUpperCase(); }
+      else if(e.kind==="death"||e.kind==="ship_loss"){ npc=!!e.killer_is_npc; who=e.killer_display||e.killer||"?";
+        txt=(e.kind==="ship_loss"&&e.vehicle?e.vehicle+" ":"")+trc("combat.by","by")+" "+who; }
+      else if(e.kind==="ship_kill"){ txt=e.vehicle||e.other||"?"; }
+      else if(e.kind==="nearby"){ txt=(e.vehicle||e.victim_display||e.victim||"?")+(e.killer?" ← "+(e.killer_display||e.killer):""); }
+      else { txt=e.other_display||e.other||e.victim||"?"; }
+      var d=new Date((+e.ts_unix||0)*1000), hhmm=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+      h+='<div><span style="color:'+kk[1]+';font-weight:800">'+combatEsc(trc("combat."+kk[0].toLowerCase(),kk[0]))+'</span> '
+        +(tele?"":'<span style="color:'+(npc?"#7fa6c4":"#ffd27a")+'">['+combatEsc(npc?trc("combat.npc","NPC"):trc("combat.pvp","PVP"))+']</span> ')
+        +'<span style="color:#dff6ff">'+combatEsc(txt)+'</span>'
+        +(e.weapon?' <span style="color:#7fa6c4">· '+combatEsc(e.weapon)+'</span>':"")
+        +' <span style="color:#5d84a6">'+hhmm+'</span></div>';
+    });
+    var cb=box.querySelector(".cb"); if(cb.innerHTML!==h) cb.innerHTML=h;
+  });
+}
+function trc(k,d){ try{ return (typeof window.apexTr==="function")?window.apexTr(k,d):d; }catch(e){ return d; } }
+function setCombat(c){ if(c&&typeof c==="object"){ COMBAT=c; renderCombat(); } }
+Array.prototype.forEach.call(document.querySelectorAll(".clog .clr"),function(b){ b.onclick=function(){ post("/api/combat/clear",{}).then(function(j){ if(j&&j.combat) setCombat(j.combat); }); }; });
+Array.prototype.forEach.call(document.querySelectorAll(".clog .sync"),function(b){ b.onclick=function(){ post("/api/combat/refresh",{}).then(function(j){ if(j&&j.combat) setCombat(j.combat); var ok=!(j&&j.ok===false); b.textContent=ok?"SYNCED":"SYNC?"; b.className=ok?"sync synced":"sync"; clearTimeout(b._t); b._t=setTimeout(function(){ b.textContent="SYNC"; b.className="sync"; },1200); }); }; });
 </script>
-<div id="emoteModal"><div id="emoteBox"><div class="eh"><span>EMOTES</span><button id="emoteClose">CLOSE</button></div><div id="emoteGroups"></div></div></div>
+  <div class="modal" id="guideModal" style="z-index:30"><div class="dlg" style="width:min(900px,96vw);height:92vh">
+    <div class="dh"><span id="guideTitle" data-i18n="setup.title">SETUP GUIDE</span><span class="spacer"></span><button style="width:80px;height:40px" id="guideClose" data-i18n="act.close">CLOSE</button></div>
+    <div id="guideBody"></div>
+  </div></div>
+<div id="emoteModal"><div id="emoteBox"><div class="eh"><span data-i18n="sys.emotes">EMOTES</span><button id="emoteClose" data-i18n="act.close">CLOSE</button></div><div id="emoteGroups"></div></div></div>
 </body>
 </html>

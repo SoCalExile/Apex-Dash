@@ -268,11 +268,13 @@ def scale_wav(data: bytes, volume: int) -> bytes:
 #   amy standard  sounds/<id>.wav
 #   other voices  sounds/<voice>/standard/<id>.wav
 VOICES = {
-    "amy": "Amy (US)", "kristin": "Kristin (US)", "kathleen": "Kathleen (US)", "lessac": "Lessac (US)",
-    "hfc_female": "HFC Female (US)",
-    "alba": "Alba (UK)", "jenny_dioco": "Jenny (UK)", "cori": "Cori (UK)", "southern_english_female": "Southern (UK)",
+    "amy": "Amy (US)", "kristin": "Kristin (US)", "cheetah": "Cheetah (US)", "zira": "Zira (US)",
+    "alba": "Alba (UK)",
+    "erika": "Erika (DE)", "maria": "Maria (IT)", "anna": "Anna (PL)",
+    "sheila": "Sheila (AU)",
+    "dry_ai": "Dry AI", "dispatch": "Dispatch", "wso": "WSO",
 }
-PACKS = ("standard",)   # only the standard pack ships; unknown pack settings fall back to standard
+PACKS = ("standard",)   # Unhinged pack removed; old "unhinged" settings fall back to standard
 LEGACY_ROOT_VOICE = "amy"   # Amy's clips are stored in sounds/ root
 DEFAULT_VOICE = "kristin"   # default Betty voice (amy clips live in sounds/ root, others in sounds/<voice>/)
 
@@ -358,6 +360,14 @@ class Player:
                 self._cache.clear()
             self._cache[k] = scale_wav(f.read_bytes(), vol)
         return self._cache[k]
+
+
+def _wingman_speaking() -> bool:
+    try:
+        import wingman_bridge
+        return bool(wingman_bridge.should_mute_betty())
+    except Exception:
+        return False
 
 
 class Betty:
@@ -447,6 +457,8 @@ class Betty:
 
     def say(self, aid, now=None):
         now = time.monotonic() if now is None else now
+        if _wingman_speaking():          # optional Wingman AI bridge: hold the callout (no cooldown) while Wingman talks
+            return False
         cd = float(self.cfg["cooldowns"].get(aid, ALERTS.get(aid, ("", 10))[1]))
         if now - self.last.get(aid, -1e9) < cd:
             return False

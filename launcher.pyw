@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 CFG = {"port": 8765, "ptu_dir": r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE",
        "edge_x": 0, "edge_y": 1440, "edge_w": 2560, "edge_h": 720, "open_edge_window": True,
        "dash_window": "auto", "native_topmost": True, "ore_ocr": True,
+       "auto_launch_starcomms": False, "starcomms_exe": "",
        "edge_exe": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]}
 try:
@@ -206,8 +207,109 @@ def splash(seconds=3.0):
         log(f"splash: {e}")
 
 
+def telemetry_toggle_window():
+    """Small one-click 'Enable SC 5.0 Telemetry (user.cfg)' toggle (runs beside the splash; closes itself)."""
+    try:
+        import tkinter as tk
+        import dash_extras as dx
+    except Exception as e:
+        log(f"telemetry toggle: {e}")
+        return
+    try:
+        extra = CFG.get("ptu_dir")
+        root = tk.Tk()
+        root.title("Apex Dash - SC 5.0 Telemetry")
+        root.configure(bg="#04080d")
+        root.attributes("-topmost", True)
+        try:
+            root.iconbitmap(str(HERE / "apex.ico"))
+        except Exception:
+            pass
+        status = tk.Label(root, text="", fg="#9fc6e6", bg="#04080d", justify="left", wraplength=380)
+        btn = tk.Button(root, width=40, height=2, bg="#0c2236", fg="#c6e8ff", font=("Segoe UI", 11, "bold"))
+
+        def refresh(msg=""):
+            chans = dx.telemetry_cfg_status(extra)
+            lines = [f"{c['channel']}: telemetry {'ON' if c['enabled'] else 'OFF'}" for c in chans] or \
+                    ["Star Citizen folder not found (LIVE / PTU)"]
+            all_on = bool(chans) and all(c["enabled"] for c in chans)
+            btn.config(text="Disable SC 5.0 Telemetry (user.cfg)" if all_on else "Enable SC 5.0 Telemetry (user.cfg)")
+            btn.want_on = not all_on
+            status.config(text="\n".join(lines + ([msg] if msg else [])))
+
+        def click():
+            res = dx.set_telemetry_cfg(getattr(btn, "want_on", True), extra)
+            log("telemetry toggle: " + str(res.get("message")))
+            refresh(res.get("message", ""))
+
+        btn.config(command=click)
+        tk.Label(root, text="SC 5.0 TELEMETRY", fg="#8fe3ff", bg="#04080d", font=("Segoe UI", 12, "bold")).pack(pady=(10, 4))
+        btn.pack(padx=14)
+        status.pack(padx=14, pady=8)
+        refresh()
+        root.update_idletasks()
+        root.geometry(f"+{root.winfo_screenwidth() - root.winfo_width() - 40}+40")
+        root.after(45000, root.destroy)
+        root.mainloop()
+    except Exception as e:
+        log(f"telemetry toggle: {e}")
+
+
+def launch_starcomms():
+    """Optional: launcher.json "auto_launch_starcomms": true starts Star Comms with Dash (starcomms_exe or starcomms://)."""
+    if not CFG.get("auto_launch_starcomms", False):
+        return
+    try:
+        import wingman_bridge
+        res = wingman_bridge.launch_starcomms(CFG)
+        log("Star Comms auto-launch: " + ("ok via " + str(res.get("method")) if res.get("ok") else str(res.get("error"))))
+    except Exception as e:
+        log(f"Star Comms auto-launch skipped: {type(e).__name__}")
+
+
+def launch_companion_apps():
+    """Optional: launcher.json "companion_apps": ["C:\\path\\to\\app.bat", ...] starts extra tools with Dash."""
+    apps = CFG.get("companion_apps") or []
+    if not isinstance(apps, list):
+        return
+    for entry in apps:
+        try:
+            if isinstance(entry, str):
+                raw, args, cwd, hidden = entry.strip(), [], None, False
+            elif isinstance(entry, dict):
+                raw = str(entry.get("path") or "").strip()
+                args = [str(a) for a in (entry.get("args") or [])]
+                cwd = str(entry.get("cwd")).strip() if entry.get("cwd") else None
+                hidden = bool(entry.get("hidden", False))
+            else:
+                continue
+            if not raw:
+                continue
+            target = Path(raw)
+            if not target.exists():
+                log(f"companion_apps: not found: {raw}")
+                continue
+            work_dir = cwd if (cwd and Path(cwd).exists()) else str(target.parent)
+            ext = target.suffix.lower()
+            if ext in (".bat", ".cmd"):
+                flags = 0x08000000 if hidden else 0x00000010  # CREATE_NO_WINDOW vs CREATE_NEW_CONSOLE
+                subprocess.Popen(["cmd.exe", "/c", str(target), *args], cwd=work_dir, creationflags=flags)
+            elif ext == ".lnk" and hasattr(os, "startfile"):
+                os.startfile(str(target))
+            else:
+                flags = 0x08000000 if hidden else 0
+                subprocess.Popen([str(target), *args], cwd=work_dir, creationflags=flags)
+            log(f"companion_apps: started {target.name}")
+        except Exception as e:
+            log(f"companion_apps: skipped ({type(e).__name__}: {e})")
+
+
 def main():
     log("launch")
+    launch_starcomms()
+    launch_companion_apps()
+    if CFG.get("telemetry_toggle_window", True):
+        threading.Thread(target=telemetry_toggle_window, daemon=True).start()
     ensure_telemetry()
     start_bridge()
     splash()

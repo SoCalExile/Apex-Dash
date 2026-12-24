@@ -1,0 +1,14 @@
+name = "apex-qrf-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Non-secret IDs can live here (uncomment and fill in), or be added in the Cloudflare dashboard.
+# Secrets (DISCORD_CLIENT_SECRET, DISCORD_BOT_TOKEN, DISCORD_WEBHOOK_URL, TOKEN_SECRET) must be set
+# with "npx wrangler secret put <NAME>" - never put them in this file.
+#
+# [vars]
+# ORG_NAME = "Apex Dynamics"
+# DISCORD_GUILD_ID = "your server ID"
+# REQUIRED_ROLE_ID = "org member role ID (optional)"
+# QRF_ROLE_ID = "1501585865837908159"
+# DISCORD_CLIENT_ID = "your Discord application ID"

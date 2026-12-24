@@ -604,7 +604,20 @@ class Hub:
                 "actions": self.actions, "meta": self.meta,
                 "keybinds": self.keys.describe() if self.keys else {}, "ore": self.ore, "sig": self.sig,
                 "minemode": self.mine.snapshot() if self.mine else None, "apex": getattr(self, "apex", None),
-                "emotes": emote_groups()}
+                "emotes": emote_groups(),
+                "extras": self.extras.snapshot() if getattr(self, "extras", None) else None,
+                "vg": self.vg.snapshot() if getattr(self, "vg", None) else None,
+                "wingman": self.wingman.status() if getattr(self, "wingman", None) else None,
+                "demo": self.demo.status() if getattr(self, "demo", None) else None,
+                "qrf": self.qrf.compact() if getattr(self, "qrf", None) else None,
+                "combat": self.combat_snapshot() if hasattr(self, "combat_snapshot") else None}
+
+    def combat_snapshot(self):
+        fn = getattr(self, "_combat_fn", None)
+        try:
+            return fn() if fn else None
+        except Exception:
+            return None
 
 
 # --------------------------------------------------------------------------
@@ -779,9 +792,16 @@ class GameLink:
                     txt = f"game telemetry not found on {self.target} ({e.details()}) - retrying"
                     lvl = "searching"
                 elif code == "UNAUTHENTICATED":
-                    self._refresh_passphrase(advance=True)
-                    txt = "passphrase rejected — check Settings > FOIP > Game Telemetry"
-                    lvl = "error"
+                    detail = (e.details() or "").lower()
+                    if not self._passphrase or "no passphrase" in detail or "not ready" in detail:
+                        # 5.0 startup race: the game has not written its passphrase yet - keep retrying quietly
+                        self._refresh_passphrase()
+                        txt = "waiting for the game telemetry passphrase (Star Citizen still starting) - retrying"
+                        lvl = "searching"
+                    else:
+                        self._refresh_passphrase(advance=True)
+                        txt = "passphrase rejected — check Settings > FOIP > Game Telemetry"
+                        lvl = "error"
                 elif code == "UNIMPLEMENTED":
                     txt = (f"port {a.game_port} is open but has no telemetry service "
                            f"({e.details()}). Older game build or wrong schema?")
@@ -1356,7 +1376,10 @@ def make_app(hub: Hub) -> web.Application:
                     hold_ms = data.get("hold_ms")
                     fb_bind = str(data.get("fallback_bind") or "").strip()
                     gl = getattr(hub, "game_link", None)
-                    if gl is not None and gl.has_action(act_name):
+                    ex = getattr(hub, "extras", None)
+                    tele_ok = ex is None or (ex.settings.data["actions"].get("enabled", True)
+                                             and ex.action_allowed(act_name))
+                    if tele_ok and gl is not None and gl.has_action(act_name):
                         ok, text = await gl.trigger_action(act_name, hold_ms=hold_ms)
                     elif fb_bind and hub.keys is not None:
                         ok, text = await hub.keys.press(fb_bind, 1)
@@ -1374,6 +1397,9 @@ def make_app(hub: Hub) -> web.Application:
                     times = int(data.get("times") or 1)
                     grpc_act = BIND_TO_GRPC_ACTION.get(bind) if times == 1 else None
                     gl = getattr(hub, "game_link", None)
+                    ex = getattr(hub, "extras", None)
+                    if ex is not None and not ex.settings.data["actions"].get("enabled", True):
+                        grpc_act = None
                     if grpc_act and gl is not None and gl.has_action(grpc_act):
                         kind = dash_mode_kind_key(bind)
                         if kind and hub.mine:
@@ -1457,6 +1483,14 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/mapping.json", mapping)
     app.router.add_get("/api/state", state)
+    if getattr(hub, "extras", None) is None:          # extras module unavailable: still serve built-in packs
+        async def locales_fallback(request):
+            try:
+                import i18n
+                return web.json_response(i18n.api_payload("auto"))
+            except Exception as e:
+                return web.json_response({"language": "auto", "resolved": "en", "available": [], "packs": {}, "error": str(e)})
+        app.router.add_get("/api/locales", locales_fallback)
 
     async def ore(request):
         return web.json_response(hub.ore or {"state": "off"})
@@ -1497,6 +1531,162 @@ def make_app(hub: Hub) -> web.Application:
 
     app.router.add_post("/api/emote", emote_post)
 
+    # ---- Standalone NAV (/showlocation clipboard, read-only) + custom POIs
+    async def chat_toggle_post(request):
+        """NAV 'CHAT' button: tap the in-game chat toggle (F12 by default, keybinds.json toggle_chat)
+        with a 50 ms hold, through the same safe keypress path (focus check / dry-run) as other binds."""
+        keys = getattr(hub, "keys", None)
+        if keys is None:
+            return web.json_response({"ok": False, "error": "keypress fallback is off"})
+        bind = "toggle_chat"
+        if bind not in getattr(keys, "binds", {}):
+            try:
+                from keysender import parse_combo
+                keys.binds[bind] = {"keys": parse_combo("f12"), "label": "f12", "hold": False, "taps": 1,
+                                    "verified": False}
+            except Exception:
+                pass
+        ok, text = await keys.press(bind, tap_ms=50)
+        return web.json_response({"ok": ok, "bind": bind, "text": text, **({} if ok else {"error": text})})
+
+    def _vg_or_503():
+        vg = getattr(hub, "vg", None)
+        if vg is None:
+            return None, web.json_response({"ok": False, "error": "NAV unavailable"}, status=503)
+        return vg, None
+
+    async def vg_get(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        return web.json_response({"ok": True, "vg": vg.snapshot()}, headers={"Cache-Control": "no-store"})
+
+    async def _body(request):
+        try:
+            b = await request.json()
+        except Exception:
+            return {}
+        return b if isinstance(b, dict) else {}
+
+    async def vg_overlay(request):
+        return web.json_response({"ok": False, "error": "Dash NAV is standalone; use VerseGuide Desktop's own overlays"},
+                                 status=409)
+
+    async def vg_reconnect(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        return web.json_response({"ok": True, "vg": vg.snapshot()})
+
+    async def vg_settings(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        return web.json_response({"ok": True, "settings": vg.public_settings(), "vg": vg.snapshot()})
+
+    async def showlocation_post(request):
+        import verseguide as vgm
+        ok, text = await vgm.send_showlocation(getattr(hub, "keys", None))
+        return web.json_response({"ok": ok, "cmd": "/showlocation", "text": text, **({} if ok else {"error": text})})
+
+    def _nav_reply(vg, ok, text, status_bad=400, **extra):
+        vg._dirty = False
+        return web.json_response({"ok": ok, "text": text, **({} if ok else {"error": text}), **extra,
+                                  "vg": vg.snapshot()}, status=200 if ok else status_bad)
+
+    async def nav_poi_post(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        ok, text, poi = vg.add_poi(await _body(request))
+        return _nav_reply(vg, ok, text, poi=poi)
+
+    async def nav_target_post(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        body = await _body(request)
+        ok, text = vg.target_request(body)
+        return _nav_reply(vg, ok, text, status_bad=404)
+
+    async def nav_poi_db_refresh(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        ok, text = await asyncio.to_thread(vg.refresh_poi_db)
+        return _nav_reply(vg, ok, text, status_bad=502)
+
+    async def nav_maps_get(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        maps = await asyncio.to_thread(vg.maps)
+        root = vg.maps_dir().resolve()
+        out = {}
+        for k, pth in sorted(maps.items()):
+            try:
+                out[k] = str(pth.relative_to(root)).replace("\\", "/")
+            except ValueError:
+                continue
+        return web.json_response({"ok": True, "maps": out, "count": len(out)}, headers={"Cache-Control": "no-store"})
+
+    async def nav_map_get(request):
+        import verseguide as vgm
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        raw = request.match_info.get("body", "")
+        if not raw or len(raw) > 80 or "." in raw or "/" in raw or "\\" in raw or "\x00" in raw or "%" in raw:
+            return web.json_response({"ok": False, "error": "bad body"}, status=404)
+        pth = vg.map_for(raw)
+        if pth is None:
+            return web.json_response({"ok": False, "error": "no map for that body"}, status=404)
+        root = vg.maps_dir().resolve()
+        try:
+            rp = pth.resolve()
+            rp.relative_to(root)
+        except (OSError, ValueError):
+            return web.json_response({"ok": False, "error": "bad map path"}, status=404)
+        if not rp.is_file() or rp.suffix.lower() not in vgm.MAP_EXTS:
+            return web.json_response({"ok": False, "error": "no map for that body"}, status=404)
+        st = rp.stat()
+        etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+        headers = {"Content-Type": vgm.MAP_TYPES[rp.suffix.lower()], "Cache-Control": "no-cache",
+                   "ETag": etag, "X-Content-Type-Options": "nosniff"}
+        if request.headers.get("If-None-Match") == etag:
+            return web.Response(status=304, headers=headers)
+        return web.Response(body=rp.read_bytes(), headers=headers)
+
+    async def nav_poi_delete(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        ok, text = vg.delete_poi(request.match_info.get("id", ""))
+        return _nav_reply(vg, ok, text, status_bad=404)
+
+    async def nav_clipboard_post(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        body = await _body(request)
+        ok, text = vg.ingest_pasted(body.get("text"))
+        return _nav_reply(vg, ok, text)
+
+    app.router.add_get("/api/verseguide", vg_get)
+    app.router.add_post("/api/verseguide/overlay", vg_overlay)
+    app.router.add_post("/api/verseguide/reconnect", vg_reconnect)
+    app.router.add_post("/api/verseguide/settings", vg_settings)
+    app.router.add_post("/api/showlocation", showlocation_post)
+    app.router.add_post("/api/chat-toggle", chat_toggle_post)
+    app.router.add_post("/api/nav/poi", nav_poi_post)
+    app.router.add_post("/api/nav/target", nav_target_post)
+    app.router.add_delete("/api/nav/poi/{id}", nav_poi_delete)
+    app.router.add_post("/api/nav/poi/{id}/delete", nav_poi_delete)   # same, for clients that only POST
+    app.router.add_post("/api/nav/clipboard", nav_clipboard_post)
+    app.router.add_post("/api/nav/poi-db/refresh", nav_poi_db_refresh)
+    app.router.add_get("/api/nav/maps", nav_maps_get)
+    app.router.add_get("/api/nav/map/{body}", nav_map_get)
+
     # Power Level Presets shared with the native dash (power_presets.json). GET reads; POST saves one slot.
     async def power_presets_get(request):
         import power_presets as pp
@@ -1525,6 +1715,299 @@ def make_app(hub: Hub) -> web.Application:
 
     app.router.add_get("/api/power_presets", power_presets_get)
     app.router.add_post("/api/power_presets", power_presets_post)
+
+    # ---- optional Wingman AI bridge + Star Comms launcher (wingman_bridge.py); never affects standalone Dash
+    class _WM:
+        def __getattr__(self, name):          # resolved per request: the bridge object is created after make_app()
+            w = getattr(hub, "wingman", None)
+            if w is None:
+                raise AttributeError(name)
+            return getattr(w, name)
+    WM = _WM()
+
+    async def wingman_status(request):
+        import wingman_bridge as wb
+        if getattr(hub, "wingman", None) is None:
+            st = {"enabled": False, "connected": False, "auto_mute_betty": True, "speaking": False,
+                  "last_wingman": "", "last_line": "", "wingmen": []}
+        else:
+            st = dict(WM.status())
+        st["skill_installed"] = wb.wingman_skill_installed()
+        return web.json_response(st, headers={"Cache-Control": "no-store"})
+
+    async def wingman_config(request):
+        if getattr(hub, "wingman", None) is None:
+            return web.json_response({"ok": False, "error": "Wingman bridge unavailable"}, status=503)
+        body = await _body(request)
+        return web.json_response({"ok": True, "wingman": WM.update_config(body)})
+
+    async def wingman_control(request):
+        if getattr(hub, "wingman", None) is None:
+            return web.json_response({"ok": False, "error": "Wingman bridge unavailable"}, status=503)
+        body = await _body(request)
+        res = await WM.control(str(body.get("action") or ""), body.get("text") or "", body.get("wingman") or "")
+        return web.json_response(res, status=200 if res.get("ok") else 409)
+
+    async def nav_status(request):
+        """Compact read-only NAV summary (used by the optional Wingman AI skill)."""
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        snap = vg.snapshot()
+        spot = snap.get("spot") or {}
+        route = snap.get("route") or {}
+        guide = snap.get("guide") or {}
+        tgt = route.get("to") if route.get("active") else None
+        def poi(q):
+            return {k: q.get(k) for k in ("id", "name", "body", "lat", "lon", "scar", "distance_text", "bearing_deg", "type")
+                    if q.get(k) is not None}
+        return web.json_response({
+            "ok": True,
+            "body": snap.get("body"),
+            "has_fix": bool(spot),
+            "lat": spot.get("lat_deg"), "lon": spot.get("lon_deg"), "scar": spot.get("scar"),
+            "fix_age_s": spot.get("age_s"), "status": (snap.get("link") or {}).get("hint"),
+            "heading_deg": snap.get("heading_deg"),
+            "target": ({"name": tgt.get("name"), "body": route.get("body_name"), "scar": tgt.get("scar"),
+                        "bearing_deg": guide.get("bearing_deg"), "distance_text": guide.get("distance_text"),
+                        "instruction": guide.get("instruction"), "eta_text": guide.get("eta_text")} if tgt else None),
+            "pois": [poi(q) for q in (snap.get("pois") or [])],
+            "nearby": [poi(q) for q in (snap.get("nearby") or [])],
+        }, headers={"Cache-Control": "no-store"})
+
+    async def power_preset_apply(request):
+        """Ask the Edge (native) dash to recall a saved power preset by slot number or label/name."""
+        import power_presets as pp
+        body = await _body(request)
+        want = str(body.get("name") or body.get("slot") or "").strip()
+        if not want:
+            return web.json_response({"ok": False, "error": "name required"}, status=400)
+        store = pp.PowerPresets()
+        store.load()
+        ship = str(body.get("ship") or hub.state.get("vehicle.state.name") or "")
+        slots = store.slots_for(ship)
+        slot = None
+        if want in pp.SLOTS:
+            slot = want
+        else:
+            w = want.lower()
+            aliases = {"combat": "cmbt", "shield": "shld", "shields": "shld", "navigation": "nav", "travel": "nav"}
+            w2 = aliases.get(w, w)
+            for n, sl in slots.items():
+                lab_ = str(sl.get("label") or "").lower()
+                if lab_ and (lab_ == w or lab_ == w2):
+                    slot = n
+                    break
+            if slot is None:
+                for n, sl in slots.items():
+                    lab_ = str(sl.get("label") or "").lower()
+                    if lab_ and (lab_.startswith(w2) or w2.startswith(lab_)):
+                        slot = n
+                        break
+            if slot is None and w in ("1", "one", "first"):
+                slot = "1"
+        if slot is None:
+            names = ", ".join(f"{n} ({sl.get('label')})" for n, sl in slots.items())
+            return web.json_response({"ok": False, "error": f"no power preset called {want!r}; saved: {names}"}, status=404)
+        if not getattr(hub, "native_dash", 0):
+            return web.json_response({"ok": False, "slot": slot, "error": "the Edge dash window is not open, so the preset cannot be applied"},
+                                     status=409)
+        hub.broadcast({"type": "power_preset_apply", "slot": slot})
+        return web.json_response({"ok": True, "slot": slot, "label": slots[slot].get("label"),
+                                  "text": f"Applied power preset {slots[slot].get('label') or slot}"})
+
+    async def launch_starcomms(request):
+        try:
+            import wingman_bridge as wb
+            res = await asyncio.to_thread(wb.launch_starcomms)
+        except Exception as e:
+            res = {"ok": False, "method": "none", "error": f"Could not start Star Comms ({type(e).__name__})"}
+        return web.json_response(res)
+
+    async def launch_status(request):
+        try:
+            import wingman_bridge as wb
+            st = dict(wb.starcomms_status())
+            st["auto_launch_starcomms"] = bool(st.get("auto_launch", False))
+            try:
+                md = HERE / "maps"
+                st["map_count"] = sum(1 for q in md.rglob("*") if q.is_file() and q.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")) if md.is_dir() else 0
+            except Exception:
+                st["map_count"] = 0
+            return web.json_response(st)
+        except Exception:
+            return web.json_response({"ok": False})
+
+    app.router.add_get("/api/wingman/status", wingman_status)
+    app.router.add_post("/api/wingman/config", wingman_config)
+    app.router.add_post("/api/wingman/control", wingman_control)
+    app.router.add_get("/api/nav/status", nav_status)
+    app.router.add_post("/api/power_presets/apply", power_preset_apply)
+    app.router.add_post("/api/launch/starcomms", launch_starcomms)
+    app.router.add_get("/api/launch/status", launch_status)
+    # ---- tablet/phone pairing QR + OBS overlay URL, and runtime Demo/Simulator mode
+    async def lan_info(request):
+        import qr_svg
+        ips = [ip for ip in lan_ips() if not ip.startswith("127.")]
+        port = int(getattr(getattr(hub, "args", None), "port", 8765) or 8765)
+        url = f"http://{ips[0] if ips else '127.0.0.1'}:{port}/"
+        local = f"http://127.0.0.1:{port}/"
+        return web.json_response({"url": url, "obs_url": local + "?obs=1", "obs_lan_url": url + "?obs=1",
+                                  "svg": qr_svg.qr_svg(url), "matrix": qr_svg.qr_matrix(url)},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def demo_get(request):
+        d = getattr(hub, "demo", None)
+        return web.json_response({"ok": d is not None, "demo": d.status() if d else {"enabled": False, "active": False}})
+
+    async def demo_post(request):
+        d = getattr(hub, "demo", None)
+        if d is None:
+            return web.json_response({"ok": False, "error": "demo not available"}, status=503)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        want = (not d.enabled) if "enabled" not in body else bool(body.get("enabled"))
+        st = d.set_enabled(want)
+        return web.json_response({"ok": True, "demo": st})
+
+    async def setup_guide_get(request):
+        import setup_guide
+        return web.json_response(setup_guide.guide(), headers={"Cache-Control": "no-store"})
+
+    app.router.add_get("/api/setup-guide", setup_guide_get)
+
+    # ---- Discord QRF / MAYDAY panic button + 1-click add-on setup (qrf.py, wingman_bridge.py helpers)
+    def _qrf():
+        q = getattr(hub, "qrf", None)
+        if q is None:
+            import qrf as qrfm
+            q = hub.qrf = qrfm.QrfManager()
+        return q
+
+    def _vg_snap():
+        vg = getattr(hub, "vg", None)
+        try:
+            return vg.snapshot() if vg is not None else None
+        except Exception:
+            return None
+
+    async def qrf_status(request):
+        return web.json_response(_qrf().public_status(), headers={"Cache-Control": "no-store"})
+
+    async def qrf_config(request):
+        body = await _body(request)
+        res = _qrf().update_config(body)
+        hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
+        return web.json_response(res, status=200 if res.get("ok") else 400)
+
+    async def qrf_login(request):
+        """Start Connect Discord: returns the org relay login URL (opens the PC browser if open_browser)."""
+        body = await _body(request)
+        port = int(getattr(getattr(hub, "args", None), "port", 8765) or 8765)
+        res = _qrf().start_login(port)
+        if res.get("ok") and body.get("open_browser"):
+            import webbrowser
+            try:
+                res["opened"] = bool(await asyncio.to_thread(webbrowser.open, res["url"]))
+            except Exception:
+                res["opened"] = False
+        res.pop("state", None)
+        return web.json_response(res, status=200 if res.get("ok") else 400)
+
+    async def qrf_callback(request):
+        """Discord/relay sends the browser here on 127.0.0.1 after the member clicks Authorize."""
+        import html as _html
+        q = request.query
+        res = _qrf().complete_login(q.get("token", ""), q.get("user", ""), q.get("state", ""))
+        hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
+        ok = bool(res.get("ok"))
+        user = _html.escape(str(res.get("discord_user") or q.get("user") or "member"))
+        title = f"Connected to Apex QRF as {user} — you can close this tab." if ok else "QRF login failed"
+        msg = "" if ok else _html.escape(str(res.get("error") or "Please try CONNECT DISCORD again."))
+        col = "#3dff9a" if ok else "#ff6b6b"
+        page = (f'<!doctype html><html><head><meta charset="utf-8"><title>{title}</title></head>'
+                f'<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+                f'background:#070d14;color:#d6e6f5;font:18px system-ui,Segoe UI,sans-serif"><div style="max-width:560px;'
+                f'padding:32px;border:1px solid #1e3a52;border-radius:10px;background:#0b1622;text-align:center">'
+                f'<h2 style="color:{col}">{title}</h2><p>{msg}</p></div></body></html>')
+        return web.Response(text=page, content_type="text/html", status=200 if ok else 400,
+                            headers={"Cache-Control": "no-store"})
+
+    async def qrf_send(request):
+        body = await _body(request)
+        res = await _qrf().send_alert(dict(hub.state), _vg_snap(), test=bool(body.get("test")),
+                                      note=str(body.get("note") or "")[:300], combat=hub.combat_snapshot())
+        hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
+        return web.json_response(res, status=200 if res.get("ok") else (429 if res.get("cooldown") else 409))
+
+    async def wingman_install_skill(request):
+        import wingman_bridge as wb
+        res = await asyncio.to_thread(wb.install_wingman_skill)
+        return web.json_response(res, status=200 if res.get("ok") else 409)
+
+    async def open_maps_folder(request):
+        import wingman_bridge as wb
+        vg = getattr(hub, "vg", None)
+        md = None
+        try:
+            md = vg.maps_dir() if vg is not None and hasattr(vg, "maps_dir") else None
+        except Exception:
+            md = None
+        res = await asyncio.to_thread(wb.open_maps_folder, md)
+        return web.json_response(res)
+
+    async def launch_config(request):
+        import wingman_bridge as wb
+        body = await _body(request)
+        if "auto_launch_starcomms" not in body:
+            return web.json_response({"ok": False, "error": "auto_launch_starcomms required"}, status=400)
+        res = await asyncio.to_thread(wb.set_auto_launch_starcomms, bool(body.get("auto_launch_starcomms")))
+        return web.json_response(res, status=200 if res.get("ok") else 500)
+
+    async def combat_get(request):
+        return web.json_response(hub.combat_snapshot() or {"events": [], "stats": {}, "last_attacker": None,
+                                                           "log_found": False},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def combat_clear(request):
+        gl = getattr(hub, "gamelog", None)
+        if gl is not None:
+            gl.clear()
+        snap = hub.combat_snapshot()
+        hub.broadcast({"type": "combat", "combat": snap})
+        return web.json_response({"ok": gl is not None, "combat": snap})
+
+    async def combat_refresh(request):
+        # Manual SYNC button: read Game.log right now instead of waiting for the next poll
+        gl = getattr(hub, "gamelog", None)
+        if gl is not None and hasattr(gl, "force_refresh"):
+            try:
+                await asyncio.to_thread(gl.force_refresh)
+            except Exception:
+                pass
+        snap = hub.combat_snapshot()
+        hub.broadcast({"type": "combat", "combat": snap})
+        return web.json_response({"ok": True, "combat": snap}, headers={"Cache-Control": "no-store"})
+
+    app.router.add_get("/api/combat", combat_get)
+    app.router.add_post("/api/combat/clear", combat_clear)
+    app.router.add_post("/api/combat/refresh", combat_refresh)
+    app.router.add_get("/api/qrf/status", qrf_status)
+    app.router.add_post("/api/qrf/config", qrf_config)
+    app.router.add_post("/api/qrf/send", qrf_send)
+    app.router.add_post("/api/qrf/login", qrf_login)
+    app.router.add_get("/api/qrf/callback", qrf_callback)
+    app.router.add_post("/api/wingman/install-skill", wingman_install_skill)
+    app.router.add_post("/api/open-folder/maps", open_maps_folder)
+    app.router.add_post("/api/launch/config", launch_config)
+    app.router.add_get("/api/lan-info", lan_info)
+    app.router.add_get("/api/lan-qr", lan_info)
+    app.router.add_get("/api/demo", demo_get)
+    app.router.add_post("/api/demo", demo_post)
+    if getattr(hub, "extras", None) is not None:
+        hub.extras.routes(app)
     app.router.add_static("/static/", WEB_DIR)
     return app
 
@@ -1601,6 +2084,28 @@ async def actionmaps_sync_loop(hub: "Hub", args):
         await asyncio.sleep(args.actionmaps_poll)
 
 
+async def verseguide_push_loop(hub: "Hub", hz: float = 10.0):
+    """Broadcast {type: verseguide, vg: ...} when NAV state changed, at most hz times a second.
+    Also feeds live telemetry (heading, speed, altitude, body) into the NAV dead-reckoning."""
+    vg = hub.vg
+    last = None
+    while True:
+        await asyncio.sleep(1.0 / hz)
+        try:
+            if hasattr(vg, "update_telemetry"):
+                vg.update_telemetry(hub.state)
+            if vg._dirty:
+                vg._dirty = False
+                snap = vg.snapshot()
+                key = json.dumps([snap["link"], snap["values"], snap.get("pois"), snap.get("active_poi_id")],
+                                 sort_keys=True, default=str)
+                if key != last:
+                    last = key
+                    hub.broadcast({"type": "verseguide", "vg": snap})
+        except Exception as e:
+            log.debug("verseguide push: %s", e)
+
+
 async def main_async(args):
     hub = Hub()
     hub.meta = {"bridge": "sc-dash 1.1", "game": f"{args.game_host}:{args.game_port}"}
@@ -1627,6 +2132,20 @@ async def main_async(args):
             log.info("focus guard: %s", hub.meta["focus_guard"])
         except Exception as e:
             log.warning("focus guard not started: %s", e)
+    try:
+        import dash_extras
+        hub.extras = dash_extras.Extras(hub, args)
+        hub.extras.action_allowed = dash_extras.action_allowed
+    except Exception as e:
+        hub.extras = None
+        log.warning("dash extras not loaded: %s", e)
+    hub.vg = None
+    try:
+        import verseguide as vgm
+        hub.vg = vgm.VerseGuide(HERE / "verseguide.json")
+        hub.vg.start_poi_db_autoload()      # background StarMap download only if nothing is cached
+    except Exception as e:
+        log.warning("VerseGuide link not loaded: %s", e)
     app = make_app(hub)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
@@ -1680,9 +2199,114 @@ async def main_async(args):
     if args.replay:
         tasks.append(asyncio.create_task(Replay(hub, args.replay, args.rate, args.replay_alerts).run()))
     elif args.demo:
-        tasks.append(asyncio.create_task(Demo(hub, args.rate).run()))
+        # --demo: simulated telemetry, but keep watching for the real game so live telemetry can take over
+        tasks.append(asyncio.create_task(GameLink(hub, args).run()))
     else:
         tasks.append(asyncio.create_task(GameLink(hub, args).run()))
+    hub.demo = None
+    if not args.replay:
+        import demo_sim
+        hub.demo = demo_sim.DemoController(hub, enabled=bool(args.demo), rate=args.rate)
+        tasks.append(asyncio.create_task(hub.demo.run()))
+    if getattr(hub, "vg", None) is not None:
+        try:
+            hub.vg.start()
+            tasks.append(asyncio.create_task(verseguide_push_loop(hub)))
+        except Exception as e:
+            log.warning("VerseGuide link not started: %s", e)
+    if getattr(hub, "extras", None) is not None:
+        try:
+            await hub.extras.start()
+        except Exception as e:
+            log.warning("dash extras not started: %s", e)
+    hub.qrf = None
+    try:
+        import qrf as qrfm
+        hub.qrf = qrfm.QrfManager()
+    except Exception as e:
+        log.warning("QRF not loaded: %s", type(e).__name__)
+    # Read-only Game.log combat / kill feed (gamelog.py)
+    hub.gamelog = None
+    try:
+        import gamelog as glm
+        loop = asyncio.get_running_loop()
+
+        def _demo_on():
+            d = getattr(hub, "demo", None)
+            return bool(d is not None and d.status().get("active"))
+
+        def _combat_snap():
+            gl = getattr(hub, "gamelog", None)
+            if gl is None:
+                return None
+            pn = hub.state.get("actor.state.player_name") or hub.state.get("actor.state.playerName")
+            if pn:
+                gl.set_player_name(pn)
+            return gl.snapshot(demo=_demo_on())
+        hub._combat_fn = _combat_snap
+        hub.combat_snapshot = _combat_snap
+
+        def _combat_changed(_snap):
+            def push():
+                hub.broadcast({"type": "combat", "combat": _combat_snap()})
+            loop.call_soon_threadsafe(push)
+        hub.gamelog = glm.GameLogWatcher(getattr(args, "ptu_dir", None) or DEFAULT_PTU_DIR, on_change=_combat_changed)
+        hub.gamelog.demo_events = glm.demo_events()   # shown only while demo telemetry is active
+        hub.gamelog.start()
+
+        def _death_location_now():
+            """Location snapshot used when the local player dies / loses the ship."""
+            st = hub.state
+            names = []
+            for i in range(8):
+                n = st.get("actor.state.location.hierarchy.%d.display_name" % i) or st.get("actor.state.location.hierarchy.%d.id" % i)
+                if not n:
+                    break
+                names.append(str(n))
+            out = {"body": names[-1] if names else "", "location": " > ".join(names)}
+            try:
+                vg = _vg_snap() or {}
+            except Exception:
+                vg = {}
+            spot = vg.get("spot") or {}
+            if not out["body"] and spot.get("body_name"):
+                out["body"] = str(spot.get("body_name"))
+            out["scar"] = spot.get("scar")
+            out["lat"] = spot.get("lat_deg")
+            out["lon"] = spot.get("lon_deg")
+            near = [q for q in (vg.get("nearby") or []) if isinstance(q, dict) and q.get("name")]
+            if near:
+                q = near[0]
+                out["nearest_poi"] = str(q["name"]) + ((" (" + str(q["distance_text"]) + ")") if q.get("distance_text") else "")
+            else:
+                out["nearest_poi"] = None
+            return out
+        hub.gamelog.location_fn = _death_location_now
+
+        async def _telemetry_combat_loop():
+            # Live telemetry combat events (missile lock, shield/hull hits, on-foot injury) -> Combat Log + QRF
+            while True:
+                await asyncio.sleep(0.5)
+                gl = getattr(hub, "gamelog", None)
+                if gl is None or _demo_on():
+                    continue
+                try:
+                    pn = hub.state.get("actor.state.player_name") or hub.state.get("actor.state.playerName")
+                    if pn:
+                        gl.set_player_name(pn)
+                    gl.observe_telemetry(dict(hub.state))
+                except Exception as e:
+                    log.debug("telemetry combat scan failed: %s", type(e).__name__)
+        hub._telemetry_combat_task = asyncio.create_task(_telemetry_combat_loop())
+    except Exception as e:
+        log.warning("Game.log watcher not started: %s", type(e).__name__)
+    hub.wingman = None
+    try:
+        import wingman_bridge
+        hub.wingman = wingman_bridge.WingmanBridge()
+        hub.wingman.start(on_change=lambda st: hub.broadcast({"type": "wingman", "wingman": st}))
+    except Exception:
+        hub.wingman = None
     hub.shutdown_event = asyncio.Event()
     shutdown_waiter = asyncio.create_task(hub.shutdown_event.wait())
     all_tasks = [shutdown_waiter, *tasks]
@@ -1714,7 +2338,7 @@ async def main_async(args):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Star Citizen telemetry -> tablet dashboard bridge")
-    p.add_argument("--demo", action="store_true", help="fake data, no game needed")
+    p.add_argument("--demo", action="store_true", help="start in Demo/Simulator mode (fake telemetry; real game telemetry takes over when it connects)")
     p.add_argument("--legacy-mine-keys", action="store_true",
                    help="4.x only: guess mining/scan mode from key presses (5.0 uses telemetry operatorMode)")
     p.add_argument("--no-mine-key", action="store_true",

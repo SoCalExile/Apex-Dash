@@ -652,9 +652,11 @@ BETTY_PRESETS = [("all", "ALL ON"), ("combat", "COMBAT"), ("mining_quiet", "MINI
 
 
 BETTY_PACKS = [("standard", "STANDARD")]
-BETTY_VOICES = [("amy", "AMY (US)"), ("kristin", "KRISTIN (US)"), ("kathleen", "KATHLEEN (US)"), ("lessac", "LESSAC (US)"),
-                ("hfc_female", "HFC FEMALE (US)"),
-                ("alba", "ALBA (UK)"), ("jenny_dioco", "JENNY (UK)"), ("cori", "CORI (UK)"), ("southern_english_female", "SOUTHERN (UK)")]
+BETTY_VOICES = [("amy", "AMY (US)"), ("kristin", "KRISTIN (US)"), ("cheetah", "CHEETAH (US)"), ("zira", "ZIRA (US)"),
+                ("alba", "ALBA (UK)"),
+                ("erika", "ERIKA (DE)"), ("maria", "MARIA (IT)"), ("anna", "ANNA (PL)"),
+                ("sheila", "SHEILA (AU)"),
+                ("dry_ai", "DRY AI"), ("dispatch", "DISPATCH"), ("wso", "WSO")]
 
 
 def betty_state(apex: dict | None) -> dict:
@@ -853,3 +855,170 @@ EMOTE_GROUPS = [
                       ("chicken", "CHICKEN"), ("burp", "BURP"), ("smell", "SMELL"), ("failure", "FAILURE")]),
 ]
 EMOTE_COMMANDS = frozenset(cmd for _, items in EMOTE_GROUPS for cmd, _ in items)
+
+
+# ---------------------------------------------------------------------------
+# Remaining 5.0 telemetry extras (tracked contract, armistice, transformation, light amp,
+# force feedback, verse clock, perf/net, extra IFCS flags). Pure readers over the flat state.
+# ---------------------------------------------------------------------------
+import math
+
+
+def _tx_num(v):
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, str):
+        try:
+            v = float(v)
+        except ValueError:
+            return None
+    if not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e17:
+        return None
+    return v
+
+
+def _Model_tx_contract(self):
+    """Tracked contract -> {id,title,giver,objective,done,total,ends_at_ms} or None when nothing is tracked."""
+    C = "actor.state.tracked_contract.details."
+    vals = {k: self.g(C + k) for k in ("contract_id", "title", "giver_name", "current_objective.text",
+                                       "objectives_completed", "objectives_total", "ends_at_unix_ms")}
+    if all(v in (None, "", 0, False) for v in vals.values()):
+        return None
+    done, total = _tx_num(vals["objectives_completed"]), _tx_num(vals["objectives_total"])
+    ends = _tx_num(vals["ends_at_unix_ms"]) or 0
+    return {"id": str(vals["contract_id"] or ""), "title": str(vals["title"] or ""),
+            "giver": str(vals["giver_name"] or ""), "objective": str(vals["current_objective.text"] or ""),
+            "done": int(done) if done is not None else 0, "total": int(total) if total is not None else 0,
+            "ends_at_ms": int(ends) if ends > 0 else 0}
+
+
+def _Model_tx_transformation(self) -> str:
+    v = self.g(V + "flight.state.transformation")
+    if v is None:
+        return ""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return {1: "RETRACTED", 2: "DEPLOYING", 3: "DEPLOYED", 4: "RETRACTING"}.get(int(v), "")
+    s = str(v).upper().replace("VEHICLE_COMPONENT_DEPLOYMENT_STATE_", "")
+    return s if s in ("RETRACTED", "DEPLOYING", "DEPLOYED", "RETRACTING") else ""
+
+
+def _Model_tx_ffb(self) -> dict:
+    def f(p):
+        v = _tx_num(self.g(p))
+        return 0.0 if v is None else max(0.0, min(1.0, float(v)))
+    mags = []
+    for ax in "xyz":
+        rr = _tx_num(self.g("force_feedback.angular." + ax + ".resistance")) or 0.0
+        dd = _tx_num(self.g("force_feedback.angular." + ax + ".damping")) or 0.0
+        mags.append(math.hypot(rr, dd))
+    ang = math.sqrt(sum(m * m for m in mags) / 3.0)
+    return {"stick_shaker": f("force_feedback.stick_shaker"), "gunfire": f("force_feedback.gunfire"),
+            "angular_mag": round(max(0.0, min(1.0, ang)), 4)}
+
+
+def _Model_tx_verse_time(self) -> int:
+    for p in ("game.debug.universe_time_unix_ms", "header.game_time_unix_ms"):
+        v = _tx_num(self.g(p))
+        if v and v > 0:
+            return int(v)
+    return 0
+
+
+def _Model_tx_perf(self) -> dict:
+    n = lambda p: _tx_num(self.g(p))  # noqa: E731
+    main, rend, gpu = n("game.debug.main_thread_ms"), n("game.debug.render_thread_ms"), n("game.debug.gpu_ms")
+    gside = gpu if gpu is not None else rend
+    bottleneck = ""
+    if main is not None and gside is not None and (main > 0 or gside > 0):
+        bottleneck = "CPU" if main >= gside else "GPU"
+    nin, nout = n("game.debug.network.bits_per_second_in"), n("game.debug.network.bits_per_second_out")
+    r = lambda v: None if v is None else round(float(v), 1)  # noqa: E731
+    return {"main_ms": r(main), "render_ms": r(rend), "gpu_ms": r(gpu), "bottleneck": bottleneck,
+            "srv_min_ms": r(n("game.debug.server.min_frame_time_ms")),
+            "srv_max_ms": r(n("game.debug.server.max_frame_time_ms")),
+            "net_in_kbps": None if nin is None else round(nin / 1000.0, 1),
+            "net_out_kbps": None if nout is None else round(nout / 1000.0, 1)}
+
+
+def _Model_tx_ifcs_extra(self) -> dict:
+    F = V + "flight.settings."
+    b = lambda p: self.g(p) is True  # noqa: E731
+    return {"wind_comp": self.avail_state(F + "ifcs_wind_compensation") is True,
+            "prox_assist": self.avail_state(F + "ifcs_proximity_assist_landing") is True,
+            "gsafe_boost_off": b(F + "ifcs_g_safe_disabled_by_boost"),
+            "spacebrake_boost": b(F + "ifcs_spacebreak_enables_boost"),
+            "course_pred": b(F + "course_prediction"),
+            "adv_hud_scm": b(F + "advanced_hud_enabled_scm"),
+            "adv_hud_nav": b(F + "advanced_hud_enabled_nav"),
+            "adv_hud_labels": b(F + "advanced_hud_labels")}
+
+
+def _Model_telemetry_extras(self) -> dict:
+    """All remaining-5.0 extras in one normalized dict (safe defaults when telemetry lacks them)."""
+    return {
+        "contract": self.tx_contract(),
+        "armistice": self.g("actor.state.location.armistice_zone") is True,
+        "transformation": self.tx_transformation(),
+        "light_amp": self.g(V + "flight.settings.flight_light_amplification") is True
+                     or self.g("turret.light_amplification") is True,
+        "ffb": self.tx_ffb(),
+        "verse_time_ms": self.tx_verse_time(),
+        "perf": self.tx_perf(),
+        "ifcs_extra": self.tx_ifcs_extra(),
+    }
+
+
+Model.tx_contract = _Model_tx_contract
+Model.tx_transformation = _Model_tx_transformation
+Model.tx_ffb = _Model_tx_ffb
+Model.tx_verse_time = _Model_tx_verse_time
+Model.tx_perf = _Model_tx_perf
+Model.tx_ifcs_extra = _Model_tx_ifcs_extra
+Model.telemetry_extras = _Model_telemetry_extras
+
+
+def tx_countdown(ends_at_ms, now_ms=None) -> str:
+    """Live MM:SS (or H:MM:SS) until ends_at_ms; '' when no timer."""
+    import time
+    if not ends_at_ms or ends_at_ms <= 0:
+        return ""
+    now_ms = time.time() * 1000.0 if now_ms is None else now_ms
+    sec = max(0, int((ends_at_ms - now_ms) / 1000.0))
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return "%d:%02d:%02d" % (h, m, s) if h else "%02d:%02d" % (m, s)
+
+
+def tx_verse_clock(verse_ms) -> str:
+    if not verse_ms or verse_ms <= 0:
+        return ""
+    import datetime
+    try:
+        d = datetime.datetime.fromtimestamp(verse_ms / 1000.0, datetime.timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return ""
+    return "%02d:%02d UTC" % (d.hour, d.minute)
+
+
+def tx_perf_text(pf: dict) -> str:
+    """'CPU 6.1ms · GPU 4.8ms · SRV 28-41ms · in/out kbps' (only the parts that exist)."""
+    pf = pf or {}
+    bits = []
+    if pf.get("main_ms") is not None:
+        bits.append("CPU %.1fms" % pf["main_ms"])
+    g = pf.get("gpu_ms") if pf.get("gpu_ms") is not None else pf.get("render_ms")
+    if g is not None:
+        bits.append("GPU %.1fms" % g)
+    if pf.get("srv_min_ms") is not None or pf.get("srv_max_ms") is not None:
+        a = "-" if pf.get("srv_min_ms") is None else "%.0f" % pf["srv_min_ms"]
+        b = "-" if pf.get("srv_max_ms") is None else "%.0f" % pf["srv_max_ms"]
+        bits.append("SRV %s-%sms" % (a, b))
+    if pf.get("net_in_kbps") is not None or pf.get("net_out_kbps") is not None:
+        a = "-" if pf.get("net_in_kbps") is None else "%.0f" % pf["net_in_kbps"]
+        b = "-" if pf.get("net_out_kbps") is None else "%.0f" % pf["net_out_kbps"]
+        bits.append("NET %s/%s kbps" % (a, b))
+    return " · ".join(bits)
+
+
+TX_IFCS_LABELS = [("wind_comp", "WIND"), ("prox_assist", "PROX"), ("gsafe_boost_off", "G-BST"),
+                  ("spacebrake_boost", "SB-BST"), ("course_pred", "PRED"), ("adv_hud_scm", "ADV")]

@@ -1,0 +1,29 @@
+module: skills.apex_dash.main
+name: ApexDash
+api_version: 3
+display_name: Apex Dash
+author: SoCalExile
+discoverable_by_default: true
+tags:
+  - Star Citizen
+  - Navigation
+description:
+  en: Lets your Wingman use Apex Dash - read your position and SCAR grid, ping your location, save and target POIs, apply power presets, and toggle AFK or chat.
+  de: Lässt deinen Wingman Apex Dash nutzen - Position und SCAR-Raster lesen, Standort pingen, POIs speichern und ansteuern, Power-Presets anwenden sowie AFK oder Chat umschalten.
+discovery_keywords:
+  - apex dash
+  - dash
+  - navigation
+  - scar grid
+  - ping location
+  - showlocation
+  - poi
+  - power preset
+  - afk
+custom_properties:
+  - id: dash_url
+    name: Apex Dash URL
+    property_type: string
+    required: false
+    value: http://127.0.0.1:8765
+    hint: Local address of the Apex Dash bridge. Leave the default unless you changed the Dash port.

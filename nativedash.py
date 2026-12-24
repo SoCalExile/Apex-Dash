@@ -20,10 +20,67 @@ from PySide6.QtCore import Qt, QObject, Signal, QTimer, QRect, QRectF, QPointF, 
 from PySide6.QtGui import (QPixmap, QIcon, QGuiApplication, QPainter, QPainterPath,
                            QColor, QPen, QBrush, QFont, QFontMetrics, QLinearGradient, QRadialGradient, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QSlider, QHBoxLayout, QVBoxLayout,
-                               QGridLayout, QFrame, QScrollArea, QScroller, QSizePolicy, QStackedWidget)
+                               QGridLayout, QFrame, QScrollArea, QScroller, QSizePolicy, QStackedWidget, QLineEdit)
 
 import dashmodel as dm
 import power_presets as pp
+
+# ---- UI language packs (locales/*.json, shared with web/apex.html) ----
+try:
+    import i18n
+except Exception:                                   # pragma: no cover - keep the dash usable without i18n.py
+    i18n = None
+
+_I18N_PREFIXES = ("✕  ", "⟳  ")
+_I18N_REV: dict = {}
+_I18N_REV_LANG = None
+
+
+def _i18n_rev():
+    """{displayed text in the current language: key}; cached per language."""
+    global _I18N_REV, _I18N_REV_LANG
+    if i18n is None:
+        return {}
+    if _I18N_REV_LANG != "all":
+        rev = dict(i18n.en_index())
+        for code in i18n.load_all():                 # every language, so switching back and forth works
+            for k, v in i18n.load_pack(code).items():
+                if k != "_meta" and isinstance(v, str) and v:
+                    rev.setdefault(v, k)
+        _I18N_REV, _I18N_REV_LANG = rev, "all"
+    return _I18N_REV
+
+
+def L(text):
+    """Translate a UI label given in English (known pack strings only; anything else is returned unchanged)."""
+    if i18n is None or not isinstance(text, str) or not text:
+        return text
+    pre = ""
+    core = text
+    for px in _I18N_PREFIXES:
+        if core.startswith(px):
+            pre, core = px, core[len(px):]
+            break
+    key = _i18n_rev().get(core)
+    if not key:
+        return text
+    return pre + i18n.tr(key, core)
+
+
+def L_split(label):
+    """Ribbon-style label 'RAD ALT  m' -> translated name + unit."""
+    if not isinstance(label, str) or "  " not in label:
+        return L(label)
+    name, unit = label.split("  ", 1)
+    return L(name) + "  " + unit
+
+
+def _i18n_saved_pref() -> str:
+    try:
+        d = json.loads((Path(__file__).resolve().parent / "dash_extras.json").read_text(encoding="utf-8"))
+        return str(d.get("language") or "auto")
+    except Exception:
+        return "auto"
 
 HERE = Path(__file__).resolve().parent
 TITLE = "Apex Dynamics Flight Dash"
@@ -243,6 +300,9 @@ class Btn(QPushButton):
         self.set_st(st)
         self.pressed.connect(self._hit)
 
+    def setText(self, text):
+        super().setText(L(text))
+
     def set_st(self, st):
         if self.property("st") != st:
             self.setProperty("st", st)
@@ -350,7 +410,98 @@ class Btn(QPushButton):
         p.end()
 
 
-class AnnLamp(QWidget):
+# ---------------------------------------------------------------------------
+# 5.0 batch (native port): bridge extras HTTP, gold change-flash, 5.0 readouts
+# ---------------------------------------------------------------------------
+def extras_http(base: str, path: str, body=None, timeout: float = 3.0, method: str | None = None) -> dict:
+    """GET (body=None) / POST JSON to the bridge's extras endpoints. Never raises."""
+    import urllib.request
+    import urllib.error
+    try:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(base.rstrip("/") + path, data=data,
+                                     method=method or ("GET" if body is None else "POST"),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:      # 4xx with a JSON error body (e.g. NAV POI errors)
+        try:
+            j = json.loads(e.read().decode("utf-8") or "{}")
+            if isinstance(j, dict):
+                j.setdefault("ok", False)
+                return j
+        except Exception:
+            pass
+        return {"ok": False, "message": f"HTTP {e.code}"}
+    except Exception as e:
+        return {"ok": False, "message": f"bridge not reachable ({type(e).__name__})"}
+
+
+class _FlashMixin:
+    """Gold flash (~0.6 s) on readout tiles whose displayed value changed (after the first paint)."""
+    FLASH_S = 0.6
+
+    def _flash_init(self):
+        self._fl_prev: dict = {}
+        self._fl_until: dict = {}
+        self._fl_ready = False
+        self._fl_timer = QTimer(self)
+        self._fl_timer.setSingleShot(True)
+        self._fl_timer.timeout.connect(self.update)
+
+    def _flash_track(self, values: dict, skip=()):
+        now = time.monotonic()
+        for k, v in values.items():
+            v = str(v)
+            prev = self._fl_prev.get(k)
+            self._fl_prev[k] = v
+            if self._fl_ready and prev is not None and prev != v and k not in skip and v not in ("", "—"):
+                self._fl_until[k] = now + self.FLASH_S
+        self._fl_ready = True
+        if any(t > now for t in self._fl_until.values()):
+            self._fl_timer.start(int(self.FLASH_S * 1000) + 40)
+
+    def _flash_on(self, k) -> bool:
+        return self._fl_until.get(k, 0.0) > time.monotonic()
+
+    def _flash_draw(self, p, rect, k, cut=6.0):
+        if not self._flash_on(k):
+            return
+        left = max(0.0, self._fl_until[k] - time.monotonic()) / self.FLASH_S
+        p.save()
+        path = chamfer_path(QRectF(rect).adjusted(1.5, 1.5, -1.5, -1.5), cut)
+        p.fillPath(path, QColor(255, 196, 74, int(70 * left)))
+        p.setPen(QPen(QColor(255, 210, 122, int(120 + 135 * left)), 2.5))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+        p.restore()
+
+
+def tele5_parts(s: dict) -> list:
+    """[(text, colour)] for the native 5.0 summary line."""
+    out = []
+    if s.get("is_landed") is True:
+        out.append(("LANDED", C_GREEN))
+    ct = s.get("contract") or {}
+    if ct.get("title"):
+        t = "MISSION " + str(ct["title"]) + (f" ({ct['progress']})" if ct.get("progress") else "")
+        if ct.get("objective"):
+            t += " — " + str(ct["objective"])
+        out.append((t, C_AMBER))
+    loc = s.get("location") or {}
+    if loc.get("jurisdiction"):
+        out.append(("JURIS " + str(loc["jurisdiction"]), C_TEXT))
+    cs = s.get("crimestat")
+    if cs is not None:
+        out.append((f"CS {cs}", C_RED if isinstance(cs, (int, float)) and cs > 0 else C_MUTED))
+    o2 = s.get("o2_frac")
+    if isinstance(o2, (int, float)):
+        out.append((f"O2 {round(o2 * 100)}%", C_RED if o2 < 0.25 else C_CYAN))
+    return out
+
+
+
+class AnnLamp(_FlashMixin, QWidget):
     """Fighter-style illuminated chamfered cockpit caution/status lamp."""
 
     def __init__(self, label: str, parent=None, compact: bool = False):
@@ -360,11 +511,13 @@ class AnnLamp(QWidget):
         self.compact = compact
         self._state = ""  # "", "nom", "minor", "major", "dim"
         self.setFocusPolicy(Qt.NoFocus)
+        self._flash_init()
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumHeight(34)
 
     def set_state(self, st: str):
         if self._state != st:
+            self._flash_track({"lamp": st})
             self._state = st
             self.update()
 
@@ -374,6 +527,14 @@ class AnnLamp(QWidget):
             self.update()
 
     def paintEvent(self, e):
+        self._paint_lamp(e)
+        if self._flash_on("lamp"):
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing, True)
+            self._flash_draw(p, QRectF(self.rect()), "lamp", 4.0)
+            p.end()
+
+    def _paint_lamp(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
@@ -489,7 +650,7 @@ class ShipMfdWidget(QWidget):
             p.drawLine(QPointF(mx, bar.top() - 1), QPointF(mx, bar.bottom() + 1))
 
     # ---- PFD: Top Scrolling Heading Compass Tape
-    def _draw_heading_tape(self, p: QPainter, rect: QRectF, hdg: float | None):
+    def _draw_heading_tape(self, p: QPainter, rect: QRectF, hdg: float | None, k: float = 1.0):
         p.save()
         p.setClipRect(rect)
         p.fillRect(rect, QColor("#050d18"))
@@ -502,8 +663,8 @@ class ShipMfdWidget(QWidget):
         cardinals = {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW"}
 
         base_deg = int(math.floor(cur / 5.0) * 5)
-        f_card = QFont(UI_FONT, 10, QFont.Bold)
-        f_deg = QFont(MONO_FONT, 8, QFont.Bold)
+        f_card = QFont(UI_FONT, int(round(10 * k)), QFont.Bold)
+        f_deg = QFont(MONO_FONT, int(round(8 * k)), QFont.Bold)
 
         for d_off in range(-65, 70, 5):
             deg_val = (base_deg + d_off) % 360
@@ -513,33 +674,33 @@ class ShipMfdWidget(QWidget):
                 continue
             is_card = deg_val in cardinals
             is_major = (deg_val % 15 == 0)
-            tick_h = 11.0 if is_card else (8.0 if is_major else 4.5)
+            tick_h = (11.0 if is_card else (8.0 if is_major else 4.5)) * k
             col = C_CYAN if is_card else (QColor("#7fb4d4") if is_major else QColor("#2a5573"))
             p.setPen(QPen(col, 1.4 if is_card else 1.0))
             p.drawLine(QPointF(x, rect.bottom() - 1.0), QPointF(x, rect.bottom() - 1.0 - tick_h))
             if is_card:
                 p.setFont(f_card)
                 p.setPen(C_CYAN)
-                p.drawText(QRectF(x - 18, rect.top() + 3, 36, 18), Qt.AlignCenter, cardinals[deg_val])
+                p.drawText(QRectF(x - 18 * k, rect.top() + 3 * k, 36 * k, 18 * k), Qt.AlignCenter, cardinals[deg_val])
             elif is_major:
                 p.setFont(f_deg)
                 p.setPen(QColor("#8cb3cc"))
-                p.drawText(QRectF(x - 18, rect.top() + 4, 36, 16), Qt.AlignCenter, f"{deg_val:03d}")
+                p.drawText(QRectF(x - 18 * k, rect.top() + 4 * k, 36 * k, 16 * k), Qt.AlignCenter, f"{deg_val:03d}")
 
-        bw, bh = 68.0, 24.0
-        box = QRectF(cx - bw / 2.0, rect.top() + 3.0, bw, bh)
+        bw, bh = 68.0 * k, 24.0 * k
+        box = QRectF(cx - bw / 2.0, rect.top() + 3.0 * k, bw, bh)
         p.fillPath(chamfer_path(box, 5.0), QColor("#040b14"))
         p.setPen(QPen(C_CYAN, 1.8))
         p.drawPath(chamfer_path(box, 5.0))
-        p.setFont(QFont(MONO_FONT, 12, QFont.Bold))
+        p.setFont(QFont(MONO_FONT, int(round(12 * k)), QFont.Bold))
         p.setPen(C_CYAN if hdg is not None else C_MUTED)
         htxt = f"{int(round(cur)) % 360:03d}°" if hdg is not None else "---°"
         p.drawText(box, Qt.AlignCenter, htxt)
 
         tri = QPolygonF([
             QPointF(cx, rect.bottom() - 1.0),
-            QPointF(cx - 5.5, rect.bottom() - 8.0),
-            QPointF(cx + 5.5, rect.bottom() - 8.0),
+            QPointF(cx - 5.5 * k, rect.bottom() - 8.0 * k),
+            QPointF(cx + 5.5 * k, rect.bottom() - 8.0 * k),
         ])
         p.setBrush(C_CYAN)
         p.setPen(Qt.NoPen)
@@ -976,7 +1137,7 @@ class ShipMfdWidget(QWidget):
         bpct = s.get("boost_pct")
         bcol = QColor(s.get("boost_col", "#28e0ff"))
         self._draw_seg_bar(p, QRectF(c2.left() + 10, c2.top() + 7, c2.width() - 20, bh_row - 4),
-                           "BOOST", None if bpct is None else bpct / 100.0,
+                           L("BOOST"), None if bpct is None else bpct / 100.0,
                            f"{bpct}%" if bpct is not None else "—", bcol, segments=14, compact=True)
 
         h2 = s.get("h2_frac")
@@ -993,7 +1154,7 @@ class ShipMfdWidget(QWidget):
         w_pct = wall.get("pct", 0)
         w_col = C_RED if wall.get("warn") else C_CYAN
         self._draw_seg_bar(p, QRectF(c2.left() + 10, c2.top() + 7 + bh_row * 3, c2.width() - 20, bh_row - 4),
-                           "SPEED WALL", w_pct / 100.0 if w_pct else 0.0,
+                           L("SPEED WALL"), w_pct / 100.0 if w_pct else 0.0,
                            wall.get("text", "(boost to learn)"), w_col, segments=14,
                            warn_frac=(wall.get("thr", 90) / 100.0), compact=True)
 
@@ -1006,7 +1167,7 @@ class ShipMfdWidget(QWidget):
         p.setFont(f_hdr)
         p.setPen(qcol)
         p.drawText(QRectF(c3.left() + 10, c3.top() + 6, c3.width() - 20, 16),
-                   Qt.AlignLeft | Qt.AlignVCenter, f"QUANTUM  ·  {qst}")
+                   Qt.AlignLeft | Qt.AlignVCenter, f"{L('QUANTUM')}  ·  {qst}")
 
         dest = qt.get("destination") or ("STANDBY" if not qactive else "LOCKED")
         p.setFont(QFont(UI_FONT, 12, QFont.Bold))
@@ -1083,8 +1244,15 @@ def set_text(w, text):
         w.setText(text)
 
 
+class I18nLabel(QLabel):
+    """QLabel whose text is translated on every set (only known English UI strings change)."""
+
+    def setText(self, text):
+        super().setText(L(text))
+
+
 def lab(text="", cls="", parent=None):
-    l = QLabel(text, parent)
+    l = I18nLabel(L(text), parent)
     if cls:
         l.setObjectName(cls)
     l.setFocusPolicy(Qt.NoFocus)
@@ -1206,8 +1374,11 @@ class ConfigPanel(QFrame):
         self.nav = nav
         nav.addStretch(1)
         self.add_section("betty", "BETTY", self._betty_page())
+        self.add_section("pair", "PAIRING & DEMO", self._pairing_page())
+        self.add_section("addons", "ADD-ONS", self._addons_page())
         self.add_section("ship", "SHIP TOGGLES", self._ship_page())
         self.add_section("controls", "CONTROLS / KEYBINDS", self._controls_page())
+        self.add_section("batch", "5.0 FEATURES", self._batch_page())
         body.addLayout(nav, 0)
         body.addWidget(self.stack, 1)
         root.addLayout(body, 1)
@@ -1309,6 +1480,543 @@ class ConfigPanel(QFrame):
         v.addLayout(g, 12)
         return w
 
+    def _wm(self):
+        return getattr(self.d, "wingman", None) or {}
+
+    def wm_config(self, body):
+        self.d.extras_call("/api/wingman/config", body, done=lambda res: self.d.apply_wingman((res or {}).get("wingman")))
+
+    def launch_starcomms(self):
+        def done(res):
+            res = res or {}
+            self.d.toast(L("STAR COMMS LAUNCHED") if res.get("ok") else (res.get("error") or L("STAR COMMS NOT AVAILABLE")))
+        self.d.extras_call("/api/launch/starcomms", {}, done=done)
+
+    def refresh_wingman(self):
+        if not hasattr(self, "wmBtn"):
+            return
+        wm = self._wm()
+        en = bool(wm.get("enabled", True))
+        self.wmBtn.setText(L("ON") if en else L("OFF"))
+        self.wmBtn.set_base("on" if en else "off")
+        am = bool(wm.get("auto_mute_betty", True))
+        self.wmMuteBtn.setText(L("AUTO-MUTE BETTY") + ": " + (L("ON") if am else L("OFF")))
+        self.wmMuteBtn.set_base("on" if am else "")
+        on = bool(wm.get("connected"))
+        self.wmPill.setText(L("WINGMAN ONLINE") if on else L("WINGMAN OFFLINE"))
+        if hasattr(self, "wmDot"):
+            self._set_dot(self.wmDot, on, L("CONNECTED") if on else L("OFFLINE"))
+        if hasattr(self, "wmSkillBtn"):
+            inst = bool(getattr(self, "_skill_installed", False) or wm.get("skill_installed"))
+            self.wmSkillBtn.setText(L("SKILL INSTALLED ✓") if inst else L("INSTALL SKILL"))
+            self.wmSkillBtn.set_base("on" if inst else "cyan")
+        self.wmPill.setStyleSheet("color:%s;" % ("#98ffca" if on else "#6d8aa5"))
+        if on:
+            who = str(wm.get("last_wingman") or "")
+            line = str(wm.get("last_line") or "")
+            txt = "WINGMAN" + (f" · {who}" if who else "") + ("  ●" if wm.get("speaking") else "") + (f"  {line}" if line else "")
+            self.wmTick.setText(txt[:160])
+        self.wmTick.setVisible(on)
+
+
+    # ------------------------------------------------------------ ADD-ONS (Wingman AI, Discord QRF, Star Comms, PlanetFab maps)
+    def _addons_page(self):
+        outer = QWidget()
+        ov = QVBoxLayout(outer)
+        ov.setContentsMargins(0, 0, 0, 0)
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QFrame.NoFrame)
+        sa.setStyleSheet("QScrollArea{background:transparent;border:0;} QScrollArea > QWidget > QWidget{background:transparent;}")
+        try:
+            QScroller.grabGesture(sa.viewport(), QScroller.ScrollerGestureType.LeftMouseButtonGesture)
+        except Exception:
+            pass
+        w = QWidget()
+        w.setStyleSheet("background:transparent;")
+        sa.setWidget(w)
+        sa.viewport().setStyleSheet("background:transparent;")
+        ov.addWidget(sa)
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 8, 0)
+        v.setSpacing(6)
+        card_css = "QFrame#addoncard{border:1px solid #1f4a6b;background:#071625;}"
+        dot_css = "font-weight:900;font-size:14px;letter-spacing:1px;border:0;background:transparent;"
+
+        def card(title):
+            f = QFrame()
+            f.setObjectName("addoncard")
+            f.setStyleSheet(card_css)
+            cv = QVBoxLayout(f)
+            cv.setContentsMargins(12, 6, 12, 8)
+            cv.setSpacing(4)
+            h = QHBoxLayout()
+            t = lab(L(title), "h3f")
+            h.addWidget(t, 0)
+            h.addStretch(1)
+            dot = QLabel("")
+            dot.setStyleSheet(dot_css)
+            h.addWidget(dot, 0)
+            cv.addLayout(h)
+            v.addWidget(f, 0)
+            return cv, dot
+
+        def hint(text):
+            x = lab(text, "cfghint")
+            x.setWordWrap(True)
+            return x
+
+        def btn(text, st=""):
+            b = Btn(text, st)
+            b.setObjectName("cfgpreset")
+            b.setMinimumHeight(38)
+            return b
+
+        def edit(placeholder, pw=False):
+            e = QLineEdit()
+            e.setPlaceholderText(placeholder)
+            e.setMinimumHeight(36)
+            if pw:
+                e.setEchoMode(QLineEdit.Password)
+            e.setStyleSheet("QLineEdit{background:#050d18;color:#e8fbff;border:1px solid #1f4a6b;font-size:15px;padding:3px 8px;}")
+            return e
+
+        # top: prominent setup guide
+        top = QHBoxLayout()
+        _t = lab(L("ADD-ONS"), "h3f")
+        _t.setMinimumWidth(_t.fontMetrics().horizontalAdvance(L("ADD-ONS")) + 16)
+        top.addWidget(_t, 0)
+        self.addonsGuideBtn = btn(L("SETUP GUIDE"), "cyan")
+        self.addonsGuideBtn.clicked.connect(self.open_guide)
+        top.addWidget(self.addonsGuideBtn, 1)
+        top.addWidget(hint(L("Optional extras. Anything you don't set up stays hidden on the dash.")), 4)
+        v.addLayout(top)
+
+        # 1) Wingman AI plugin
+        cv, self.wmDot = card("WINGMAN AI PLUGIN")
+        cv.addWidget(hint(L("Talk to a voice copilot that can read Dash and switch views.")))
+        wr = QHBoxLayout()
+        wr.setSpacing(8)
+        self.wmBtn = btn("ON", "on")
+        self.wmBtn.clicked.connect(lambda: self.wm_config({"enabled": not self._wm().get("enabled", True)}))
+        wr.addWidget(self.wmBtn, 1)
+        self.wmMuteBtn = btn("AUTO-MUTE BETTY: ON")
+        self.wmMuteBtn.clicked.connect(lambda: self.wm_config({"auto_mute_betty": not self._wm().get("auto_mute_betty", True)}))
+        wr.addWidget(self.wmMuteBtn, 2)
+        self.wmPill = lab(L("WINGMAN OFFLINE"), "cfghint")
+        self.wmPill.hide()
+        self.wmSkillBtn = btn(L("INSTALL SKILL"), "cyan")
+        self.wmSkillBtn.clicked.connect(self.install_skill)
+        wr.addWidget(self.wmSkillBtn, 2)
+        cv.addLayout(wr)
+        self.wmTick = lab("", "cfghint")
+        self.wmTick.setVisible(False)
+        cv.addWidget(self.wmTick)
+        self.wmSkillStat = hint("")
+        cv.addWidget(self.wmSkillStat)
+
+        # 2) Discord QRF / MAYDAY
+        cv, self.qrfDot = card("DISCORD QRF / MAYDAY")
+        cv.addWidget(hint(L("Connect Discord once through your org relay. A red QRF button then appears on the dash to call for help with your location.")))
+        # Org Relay (recommended): 1-click Connect Discord, access follows org membership
+        rl = QLabel(L("ORG RELAY (RECOMMENDED)"))
+        rl.setStyleSheet("font-weight:900;letter-spacing:1px;color:#9fd8ff;border:0;background:transparent;")
+        cv.addWidget(rl)
+        rr = QHBoxLayout()
+        rr.setSpacing(8)
+        self.qrfRelay = edit(L("Org Relay URL (from your Discord admin)"))
+        rr.addWidget(self.qrfRelay, 5)
+        self.qrfRelaySave = btn(L("SAVE"), "on")
+        self.qrfRelaySave.clicked.connect(self.save_qrf_relay)
+        rr.addWidget(self.qrfRelaySave, 1)
+        self.qrfConnect = btn(L("CONNECT DISCORD"), "cyan")
+        self.qrfConnect.clicked.connect(self.connect_qrf)
+        rr.addWidget(self.qrfConnect, 2)
+        self.qrfDisconnect = btn(L("DISCONNECT"))
+        self.qrfDisconnect.clicked.connect(self.disconnect_qrf)
+        rr.addWidget(self.qrfDisconnect, 1)
+        cv.addLayout(rr)
+        self.qrfRelayStat = hint("")
+        self.qrfRelayStat.setWordWrap(True)
+        self.qrfRelayStat.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        cv.addWidget(self.qrfRelayStat)
+        dl = QLabel(L("DIRECT WEBHOOK (TESTING / SOLO)"))
+        dl.setStyleSheet("font-weight:900;letter-spacing:1px;color:#6d8aa5;border:0;background:transparent;")
+        cv.addWidget(dl)
+        qr = QHBoxLayout()
+        qr.setSpacing(8)
+        self.qrfUrl = edit(L("Discord webhook URL"), pw=True)
+        qr.addWidget(self.qrfUrl, 5)
+        self.qrfRole = edit(L("@QRF Role ID (optional)"))
+        qr.addWidget(self.qrfRole, 2)
+        self.qrfCall = edit(L("Callsign (optional)"))
+        qr.addWidget(self.qrfCall, 2)
+        cv.addLayout(qr)
+        qb = QHBoxLayout()
+        qb.setSpacing(8)
+        self.qrfSave = btn(L("SAVE"), "on")
+        self.qrfSave.clicked.connect(self.save_qrf)
+        qb.addWidget(self.qrfSave, 1)
+        qb.addStretch(3)
+        self.qrfClear = btn(L("REMOVE"))
+        self.qrfClear.clicked.connect(self.clear_qrf)
+        qb.addWidget(self.qrfClear, 1)
+        self.qrfStat = hint("")
+        qb.addWidget(self.qrfStat, 4)
+        cv.addLayout(qb)
+        tb = QHBoxLayout()
+        self.qrfTest = btn(L("SEND TEST ALERT"), "cyan")
+        self.qrfTest.clicked.connect(self.test_qrf)
+        tb.addWidget(self.qrfTest, 2)
+        tb.addStretch(5)
+        cv.addLayout(tb)
+
+        # 3) Star Comms
+        cv, self.scDot = card("STAR COMMS")
+        cv.addWidget(hint(L("Org voice chat app. Start it from here, or have it open together with Dash.")))
+        sr = QHBoxLayout()
+        sr.setSpacing(8)
+        self.scBtn = btn(L("LAUNCH STAR COMMS"), "cyan")
+        self.scBtn.clicked.connect(self.launch_starcomms)
+        sr.addWidget(self.scBtn, 2)
+        self.scAutoBtn = btn(L("AUTO-LAUNCH WITH DASH") + ": " + L("OFF"))
+        self.scAutoBtn.clicked.connect(self.toggle_sc_auto)
+        sr.addWidget(self.scAutoBtn, 2)
+        sr.addStretch(2)
+        cv.addLayout(sr)
+
+        # 4) PlanetFab terrain maps
+        cv, self.mapsDot = card("PLANETFAB TERRAIN MAPS")
+        mr = QHBoxLayout()
+        mr.setSpacing(8)
+        self.mapsCount = hint(L("Put PlanetFab map PNGs in the maps folder to see terrain on NAV."))
+        mr.addWidget(self.mapsCount, 4)
+        self.mapsBtn = btn(L("OPEN MAPS FOLDER"), "cyan")
+        self.mapsBtn.clicked.connect(self.open_maps)
+        mr.addWidget(self.mapsBtn, 2)
+        cv.addLayout(mr)
+        v.addStretch(1)
+
+        self._skill_installed = False
+        self._sc_auto = False
+        self.refresh_wingman()
+        self.refresh_qrf()
+        self.refresh_addons()
+        return outer
+
+    def refresh_addons(self):
+        if not hasattr(self, "wmSkillBtn"):
+            return
+
+        def done_wm(res):
+            if isinstance(res, dict) and "skill_installed" in res:
+                self._skill_installed = bool(res.get("skill_installed"))
+                self.d.wingman = {**(getattr(self.d, "wingman", None) or {}), **res}
+            self.refresh_wingman()
+
+        def done_launch(res):
+            res = res or {}
+            self._sc_auto = bool(res.get("auto_launch_starcomms", res.get("auto_launch", False)))
+            self.scAutoBtn.setText(L("AUTO-LAUNCH WITH DASH") + ": " + (L("ON") if self._sc_auto else L("OFF")))
+            self.scAutoBtn.set_base("on" if self._sc_auto else "")
+            n = res.get("map_count")
+            if isinstance(n, int):
+                self.mapsCount.setText(f"{n} " + L("maps") + " · " + L("Put PlanetFab map PNGs in the maps folder to see terrain on NAV."))
+                self._set_dot(self.mapsDot, n > 0, L("READY") if n > 0 else L("NOT SET UP"))
+            sc_ok = bool(res.get("exe_found")) or self._sc_auto
+            self._set_dot(self.scDot, sc_ok or bool(res.get("ok")), L("READY") if res.get("ok") else L("NOT SET UP"))
+
+        def done_qrf(res):
+            if isinstance(res, dict) and "configured" in res:
+                self.d.qrf = {**(getattr(self.d, "qrf", None) or {}), **res}
+                if res.get("role_id") is not None and not self.qrfRole.hasFocus():
+                    self.qrfRole.setText(str(res.get("role_id") or ""))
+                if res.get("callsign") is not None and not self.qrfCall.hasFocus():
+                    self.qrfCall.setText(str(res.get("callsign") or ""))
+                if res.get("webhook_masked") and not self.qrfUrl.text():
+                    self.qrfUrl.setPlaceholderText(L("Saved webhook") + " " + str(res["webhook_masked"]) + " — " + L("paste a new one to replace it"))
+                if res.get("relay_url") and not self.qrfRelay.text() and not self.qrfRelay.hasFocus():
+                    self.qrfRelay.setText(str(res["relay_url"]))
+            self.refresh_qrf()
+            self.d.apply_qrf(getattr(self.d, "qrf", None))
+
+        self.d.extras_call("/api/wingman/status", done=done_wm)
+        self.d.extras_call("/api/launch/status", done=done_launch)
+        self.d.extras_call("/api/qrf/status", done=done_qrf)
+
+    @staticmethod
+    def _set_dot(dot, ok, text):
+        dot.setText(("● " if ok else "○ ") + text)
+        dot.setStyleSheet("font-weight:900;font-size:14px;letter-spacing:1px;border:0;background:transparent;color:%s;"
+                          % ("#3dff9a" if ok else "#6d8aa5"))
+
+    def install_skill(self):
+        self.wmSkillStat.setText(L("Installing…"))
+
+        def done(res):
+            res = res or {}
+            self.wmSkillStat.setText(str(res.get("message") or res.get("error") or ""))
+            if res.get("ok"):
+                self._skill_installed = True
+            self.refresh_wingman()
+        self.d.extras_call("/api/wingman/install-skill", {}, done=done)
+
+    def save_qrf(self):
+        body = {"role_id": self.qrfRole.text().strip(), "callsign": self.qrfCall.text().strip(), "enabled": True}
+        url = self.qrfUrl.text().strip()
+        if url:
+            body["webhook_url"] = url
+
+        def done(res):
+            res = res or {}
+            if res.get("ok"):
+                self.qrfUrl.clear()
+                self.qrfStat.setText(L("Saved."))
+            else:
+                self.qrfStat.setText(str(res.get("error") or res.get("message") or L("Save failed")))
+            q = res.get("qrf")
+            if isinstance(q, dict):
+                self.d.qrf = {**(getattr(self.d, "qrf", None) or {}), **q}
+                if q.get("webhook_masked"):
+                    self.qrfUrl.setPlaceholderText(L("Saved webhook") + " " + str(q["webhook_masked"]) + " — " + L("paste a new one to replace it"))
+            self.refresh_qrf()
+            self.d.apply_qrf(getattr(self.d, "qrf", None))
+        self.d.extras_call("/api/qrf/config", body, done=done)
+
+    def _qrf_merge(self, res):
+        q = (res or {}).get("qrf")
+        if isinstance(q, dict):
+            self.d.qrf = {**(getattr(self.d, "qrf", None) or {}), **q}
+        self.refresh_qrf()
+        self.d.apply_qrf(getattr(self.d, "qrf", None))
+
+    def save_qrf_relay(self):
+        def done(res):
+            res = res or {}
+            self.qrfRelayStat.setText(L("Saved.") if res.get("ok") else str(res.get("error") or L("Save failed")))
+            self._qrf_merge(res)
+        self.d.extras_call("/api/qrf/config", {"relay_url": self.qrfRelay.text().strip()}, done=done)
+
+    def connect_qrf(self):
+        typed = self.qrfRelay.text().strip()
+        saved = str((getattr(self.d, "qrf", None) or {}).get("relay_url") or "")
+
+        def start(_res=None):
+            def done(res):
+                res = res or {}
+                if res.get("ok"):
+                    self.qrfRelayStat.setText(L("Finish signing in with Discord in your browser, then come back here."))
+                else:
+                    self.qrfRelayStat.setText(str(res.get("error") or L("Could not start the Discord login.")))
+                self._qrf_merge(res)
+            self.d.extras_call("/api/qrf/login", {"open_browser": True}, done=done)
+
+        if typed and typed.rstrip("/") != saved:
+            def saved_then(res):
+                res = res or {}
+                if res.get("ok"):
+                    start()
+                else:
+                    self.qrfRelayStat.setText(str(res.get("error") or L("Save failed")))
+            self.d.extras_call("/api/qrf/config", {"relay_url": typed}, done=saved_then)
+        else:
+            start()
+
+    def disconnect_qrf(self):
+        def done(res):
+            self.qrfRelayStat.setText(L("Disconnected from Discord."))
+            self._qrf_merge(res)
+        self.d.extras_call("/api/qrf/config", {"disconnect_relay": True}, done=done)
+
+    def clear_qrf(self):
+        def done(res):
+            res = res or {}
+            self.qrfUrl.clear()
+            self.qrfUrl.setPlaceholderText(L("Discord webhook URL"))
+            self.qrfStat.setText(L("Removed. The QRF button is hidden again."))
+            q = res.get("qrf")
+            if isinstance(q, dict):
+                self.d.qrf = {**(getattr(self.d, "qrf", None) or {}), **q}
+            self.refresh_qrf()
+            self.d.apply_qrf(getattr(self.d, "qrf", None))
+        self.d.extras_call("/api/qrf/config", {"webhook_url": ""}, done=done)
+
+    def test_qrf(self):
+        self.qrfStat.setText(L("Sending test…"))
+
+        def done(res):
+            res = res or {}
+            self.qrfStat.setText(L("Test alert sent to Discord ✓") if res.get("ok")
+                                 else str(res.get("error") or res.get("message") or L("Test alert failed")))
+        self.d.extras_call("/api/qrf/send", {"test": True}, done=done)
+
+    def toggle_sc_auto(self):
+        def done(res):
+            res = res or {}
+            self._sc_auto = bool(res.get("auto_launch_starcomms", res.get("auto_launch", False)))
+            self.scAutoBtn.setText(L("AUTO-LAUNCH WITH DASH") + ": " + (L("ON") if self._sc_auto else L("OFF")))
+            self.scAutoBtn.set_base("on" if self._sc_auto else "")
+            if not res.get("ok", True) and res.get("error"):
+                self.d.toast(str(res["error"]))
+        self.d.extras_call("/api/launch/config", {"auto_launch_starcomms": not self._sc_auto}, done=done)
+
+    def open_maps(self):
+        def done(res):
+            res = res or {}
+            n = res.get("map_count")
+            if isinstance(n, int):
+                self.mapsCount.setText(f"{n} " + L("maps") + " · " + L("Put PlanetFab map PNGs in the maps folder to see terrain on NAV."))
+            if res.get("message"):
+                self.d.toast(str(res["message"]))
+            elif not res.get("ok"):
+                self.d.toast(str(res.get("error") or res.get("message") or ""))
+        self.d.extras_call("/api/open-folder/maps", {}, done=done)
+
+    def refresh_qrf(self):
+        if not hasattr(self, "qrfDot"):
+            return
+        q = getattr(self.d, "qrf", None) or {}
+        ok = bool(q.get("configured")) and bool(q.get("enabled", True))
+        self._set_dot(self.qrfDot, ok, L("READY") if ok else L("NOT SET UP"))
+        self.qrfTest.setEnabled(bool(q.get("configured")))
+        self.qrfClear.setVisible(bool(q.get("webhook_masked")))
+        conn = bool(q.get("relay_connected"))
+        self.qrfDisconnect.setVisible(conn)
+        self.qrfConnect.setText(L("CONNECT DISCORD"))
+        if conn:
+            self.qrfRelayStat.setStyleSheet("color:#3dff9a;font-weight:900;border:0;background:transparent;")
+            if not self.qrfRelayStat.text().startswith(L("Finish")):
+                self.qrfRelayStat.setText(L("CONNECTED AS") + " " + str(q.get("discord_user") or "Discord") + " ✓")
+        else:
+            self.qrfRelayStat.setStyleSheet("")
+            if self.qrfRelayStat.text().startswith(L("CONNECTED AS")):
+                self.qrfRelayStat.setText("")
+
+    def _pairing_page(self):
+        """PAIRING & OVERLAY (LAN QR + OBS URL), AUTOMATION & DEMO (auto-view, demo mode), SETUP GUIDE."""
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(18)
+        # left: pairing QR
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        left.addWidget(lab(L("PAIRING & OVERLAY"), "h3f"))
+        self.qr = QrWidget(300)
+        qrrow = QHBoxLayout()
+        qrrow.addStretch(1)
+        qrrow.addWidget(self.qr)
+        qrrow.addStretch(1)
+        left.addLayout(qrrow)
+        hint = lab(L("Scan with a tablet or phone to open Dash"), "cfghint")
+        hint.setAlignment(Qt.AlignCenter)
+        left.addWidget(hint)
+        self.lanUrl = QLabel("—")
+        self.lanUrl.setAlignment(Qt.AlignCenter)
+        self.lanUrl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lanUrl.setStyleSheet("color:#e8fbff;font-weight:800;font-size:20px;font-family:Consolas,'DejaVu Sans Mono',monospace;")
+        left.addWidget(self.lanUrl)
+        left.addStretch(1)
+        h.addLayout(left, 4)
+        # right: OBS + automation
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        right.addWidget(lab(L("OBS Browser Source (transparent overlay)"), "h3f"))
+        orow = QHBoxLayout()
+        self.obsUrl = QLineEdit("—")
+        self.obsUrl.setReadOnly(True)
+        self.obsUrl.setFocusPolicy(Qt.ClickFocus)
+        self.obsUrl.setStyleSheet("QLineEdit{background:#050d18;color:#e8fbff;border:1px solid #1f4a6b;font-size:16px;padding:4px 8px;font-family:Consolas,'DejaVu Sans Mono',monospace;}")
+        self.obsUrl.setMinimumHeight(40)
+        orow.addWidget(self.obsUrl, 1)
+        self.obsCopy = Btn(L("COPY"), "cyan")
+        self.obsCopy.setObjectName("cfgpreset")
+        self.obsCopy.setFixedWidth(120)
+        self.obsCopy.clicked.connect(self.copy_obs_url)
+        orow.addWidget(self.obsCopy)
+        right.addLayout(orow)
+        oh = lab("Add a Browser Source in OBS and paste this URL. Add &view=flight or &panel=shields to show just one view.", "cfghint")
+        oh.setWordWrap(True)
+        right.addWidget(oh)
+        right.addSpacing(6)
+        right.addWidget(lab(L("AUTOMATION & DEMO"), "h3f"))
+        arow = QHBoxLayout()
+        self.avBtn = Btn("AUTO-VIEW: OFF")
+        self.avBtn.setObjectName("cfgpreset")
+        self.avBtn.setMinimumHeight(44)
+        self.avBtn.clicked.connect(self.toggle_auto_view)
+        arow.addWidget(self.avBtn, 2)
+        ah = lab("Switch views automatically by flight state: on foot, combat, quantum, landing gear (pauses 15 s after a manual tap)", "cfghint")
+        ah.setWordWrap(True)
+        arow.addWidget(ah, 5)
+        right.addLayout(arow)
+        drow = QHBoxLayout()
+        self.demoBtn = Btn("DEMO MODE: OFF")
+        self.demoBtn.setObjectName("cfgpreset")
+        self.demoBtn.setMinimumHeight(44)
+        self.demoBtn.clicked.connect(self.toggle_demo)
+        drow.addWidget(self.demoBtn, 2)
+        dh = lab("Simulate live telemetry without Star Citizen running (real game telemetry always takes over)", "cfghint")
+        dh.setWordWrap(True)
+        drow.addWidget(dh, 5)
+        right.addLayout(drow)
+        right.addSpacing(6)
+        grow = QHBoxLayout()
+        self.guideBtn = Btn(L("SETUP GUIDE"), "cyan")
+        self.guideBtn.setObjectName("cfgpreset")
+        self.guideBtn.setMinimumHeight(44)
+        self.guideBtn.clicked.connect(self.open_guide)
+        grow.addWidget(self.guideBtn, 2)
+        grow.addWidget(lab("Step-by-step setup for optional add-ons", "cfghint"), 5)
+        right.addLayout(grow)
+        right.addStretch(1)
+        h.addLayout(right, 6)
+        self.refresh_ux()
+        return w
+
+    def copy_obs_url(self):
+        txt = self.obsUrl.text()
+        if txt and txt != "—":
+            QGuiApplication.clipboard().setText(txt)
+            self.obsCopy.setText(L("COPIED"))
+            self.obsCopy.set_base("on")
+            QTimer.singleShot(1500, lambda: (self.obsCopy.setText(L("COPY")), self.obsCopy.set_base("cyan")))
+
+    def toggle_auto_view(self):
+        d = self.d
+        d.prefs["auto_view"] = not bool(d.prefs.get("auto_view"))
+        save_prefs(d.prefs)
+        d.auto_view.manual_at = None
+        self.refresh_ux()
+        d.dirty = True
+
+    def toggle_demo(self):
+        on = not bool((getattr(self.d, "demo", None) or {}).get("enabled"))
+        self.d.extras_call("/api/demo", {"enabled": on}, done=lambda res: self.d.apply_demo((res or {}).get("demo")))
+
+    def open_guide(self):
+        self.d.guide.open()
+
+    def load_lan_info(self):
+        def done(res):
+            if not isinstance(res, dict) or not res.get("url"):
+                return
+            self.qr.set_matrix(res.get("matrix"))
+            self.lanUrl.setText(str(res.get("url")))
+            self.obsUrl.setText(str(res.get("obs_url") or ""))
+        self.d.extras_call("/api/lan-info", done=done)
+
+    def refresh_ux(self):
+        if not hasattr(self, "avBtn"):
+            return
+        on = bool(self.d.prefs.get("auto_view"))
+        self.avBtn.setText(L("AUTO-VIEW") + ": " + (L("ON") if on else L("OFF")))
+        self.avBtn.set_base("on" if on else "")
+        dm_ = getattr(self.d, "demo", None) or {}
+        den = bool(dm_.get("enabled"))
+        self.demoBtn.setText(L("DEMO MODE") + ": " + (L("ON") if den else L("OFF")))
+        self.demoBtn.set_base("warn" if den else "")
+
     def _ship_page(self):
         w = QWidget()
         v = QVBoxLayout(w)
@@ -1397,6 +2105,185 @@ class ConfigPanel(QFrame):
             self.syncStatus.setStyleSheet("font-size:22px;color:#ff9aa4;")
         self.syncStatus.setText(msg or ("Sync finished" if m.get("ok") else "Sync failed"))
 
+
+    # ------------------------------------------------------------ 5.0 FEATURES page
+    def _batch_page(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(6)
+        d = self.d
+
+        def row():
+            h = QHBoxLayout()
+            h.setSpacing(8)
+            v.addLayout(h, 1)
+            return h
+
+        def step(h, text, fn):
+            b = Btn(text)
+            b.setObjectName("cfgpreset")
+            b.setMaximumWidth(90)
+            b.clicked.connect(fn)
+            h.addWidget(b, 1)
+            return b
+
+        # language
+        h = row()
+        h.addWidget(lab("LANGUAGE", "h3f"), 0)
+        self.langBtns = {}
+        avail = [m["code"] for m in (i18n.available_locales() if i18n else [{"code": "en"}])]
+        order = ["en", "de", "fr", "es", "el", "au"]
+        codes = ["auto"] + [c for c in order if c in avail] + [c for c in avail if c not in order]
+        for code in codes:
+            b = Btn("AUTO" if code == "auto" else ("AUSTRALIAN (MATE)" if code == "au" else code.upper()))
+            b.setMinimumHeight(52)
+            b.clicked.connect(lambda _=False, c=code: self.set_language(c))
+            self.langBtns[code] = b
+            h.addWidget(b, 1)
+        self.langStat = lab("", "cfghint")
+        h.addWidget(self.langStat, 2)
+        self.refresh_language_buttons()
+
+        # AFK
+        h = row()
+        h.addWidget(lab("AFK MACRO", "h3f"), 0)
+        self.bxAfk = Btn("AFK OFF")
+        self.bxAfk.clicked.connect(lambda: d.toggle_afk())
+        h.addWidget(self.bxAfk, 2)
+        h.addWidget(lab("INTERVAL", "h3f"), 0)
+        step(h, "−", lambda: self._bx_interval(-15))
+        self.bxAfkInt = lab("180 s", "cfgvol")
+        self.bxAfkInt.setAlignment(Qt.AlignCenter)
+        h.addWidget(self.bxAfkInt, 1)
+        step(h, "+", lambda: self._bx_interval(15))
+        self.bxAfkStat = lab("", "cfghint")
+        h.addWidget(self.bxAfkStat, 3)
+
+        # auto-decoy
+        h = row()
+        h.addWidget(lab("AUTO-DECOY BURST ON SEAT ENTRY", "h3f"), 0)
+        self.bxDecoy = Btn("OFF")
+        self.bxDecoy.clicked.connect(lambda: d.extras_call("/api/extras/settings", {"decoy": {"enabled": not self._bx_decoy().get("enabled")}}))
+        h.addWidget(self.bxDecoy, 2)
+        h.addWidget(lab("DEFAULT BURST", "h3f"), 0)
+        step(h, "−", lambda: self._bx_burst(-1))
+        self.bxBurst = lab("3", "cfgvol")
+        self.bxBurst.setAlignment(Qt.AlignCenter)
+        h.addWidget(self.bxBurst, 1)
+        step(h, "+", lambda: self._bx_burst(1))
+        self.bxBind = lab("", "cfghint")
+        h.addWidget(self.bxBind, 2)
+
+        h = row()
+        h.addWidget(lab("PER-SHIP OVERRIDES", "h3f"), 0)
+        self.bxShips = lab("none (set them in the web CONFIG or dash_extras.json)", "cfghint")
+        self.bxShips.setWordWrap(True)
+        h.addWidget(self.bxShips, 6)
+        self.bxDecoyStat = lab("", "cfghint")
+        h.addWidget(self.bxDecoyStat, 3)
+
+        # voice
+        h = row()
+        h.addWidget(lab("OFFLINE VOICE", "h3f"), 0)
+        self.bxVoice = Btn("OFF")
+        self.bxVoice.clicked.connect(lambda: d.extras_call("/api/extras/settings", {"voice": {"enabled": not self._bx_voice().get("enabled")}}))
+        h.addWidget(self.bxVoice, 2)
+        self.bxVoiceMode = Btn("MODE: PUSH-TO-TALK")
+        self.bxVoiceMode.clicked.connect(lambda: d.extras_call("/api/extras/settings", {"voice": {
+            "mode": "ptt" if self._bx_voice().get("mode") == "wake" else "wake"}}))
+        h.addWidget(self.bxVoiceMode, 2)
+        self.bxPtt = Btn("TALK NOW", "cyan")
+        self.bxPtt.clicked.connect(lambda: d.extras_call("/api/voice/ptt", {}))
+        h.addWidget(self.bxPtt, 2)
+        self.bxVoiceStat = lab("", "cfghint")
+        self.bxVoiceStat.setWordWrap(True)
+        h.addWidget(self.bxVoiceStat, 4)
+
+        # telemetry
+        h = row()
+        h.addWidget(lab("SC 5.0 TELEMETRY", "h3f"), 0)
+        b = Btn("ENABLE SC 5.0 TELEMETRY (user.cfg)", "cyan")
+        b.clicked.connect(lambda: self._bx_tele(True))
+        h.addWidget(b, 3)
+        b = Btn("DISABLE")
+        b.clicked.connect(lambda: self._bx_tele(False))
+        h.addWidget(b, 1)
+        self.bxActions = Btn("TELEMETRY ACTIONS: ON")
+        self.bxActions.clicked.connect(lambda: d.extras_call("/api/extras/settings", {"actions": {
+            "enabled": (d.extras.get("actions") or {}).get("enabled") is False}}))
+        h.addWidget(self.bxActions, 2)
+        h = row()
+        self.bxTeleStat = lab("", "cfghint")
+        self.bxTeleStat.setWordWrap(True)
+        h.addWidget(self.bxTeleStat, 1)
+        v.addStretch(1)
+        return w
+
+    def refresh_language_buttons(self):
+        pref = i18n.current_pref() if i18n else "auto"
+        for c, b in getattr(self, "langBtns", {}).items():
+            b.set_base("cyan" if c == pref else "")
+        if hasattr(self, "langStat") and i18n is not None:
+            self.langStat.setText(i18n.current_lang().upper() if pref == "auto" else "")
+
+    def set_language(self, code):
+        self.d.set_ui_language(code)
+
+    def _bx_decoy(self):
+        return self.d.extras.get("decoy") or {}
+
+    def _bx_voice(self):
+        return self.d.extras.get("voice") or {}
+
+    def _bx_interval(self, delta):
+        cur = int((self.d.extras.get("afk") or {}).get("interval_s") or 180)
+        self.d.extras_call("/api/extras/settings", {"afk": {"interval_s": max(1, min(3600, cur + delta))}})
+
+    def _bx_burst(self, delta):
+        cur = int(self._bx_decoy().get("default_burst") or 3)
+        self.d.extras_call("/api/extras/settings", {"decoy": {"default_burst": max(1, min(10, cur + delta))}})
+
+    def _bx_tele(self, enable):
+        self.bxTeleStat.setText("updating user.cfg…")
+        def done(res):
+            self._bx_tele_msg = str(res.get("message") or "")
+            self.refresh_extras()
+        self.d.extras_call("/api/telemetry_cfg", {"enable": enable}, done)
+
+    def refresh_extras(self):
+        if not hasattr(self, "bxAfk"):
+            return
+        ex = self.d.extras or {}
+        afk = ex.get("afk") or {}
+        self.bxAfk.setText("AFK ON  (tap to stop)" if afk.get("on") else "AFK OFF  (tap to start)")
+        self.bxAfk.set_base("warn" if afk.get("on") else "")
+        self.bxAfkInt.setText(f"{int(afk.get('interval_s') or 180)} s")
+        self.bxAfkStat.setText(str(afk.get("last") or ""))
+        dc = self._bx_decoy()
+        self.bxDecoy.setText("ENABLED" if dc.get("enabled") else "OFF")
+        self.bxDecoy.set_base("on" if dc.get("enabled") else "")
+        self.bxBurst.setText(str(int(dc.get("default_burst") or 3)))
+        self.bxBind.setText(f"keybind: {dc.get('bind') or 'decoy_burst_up'}")
+        ships = dc.get("ships") or {}
+        self.bxShips.setText("   ·   ".join(f"{k} = {v}" for k, v in ships.items()) if ships
+                             else "none (set them in the web CONFIG or dash_extras.json)")
+        self.bxDecoyStat.setText(str(dc.get("last") or ""))
+        vc = self._bx_voice()
+        self.bxVoice.setText("ENABLED" if vc.get("enabled") else "OFF")
+        self.bxVoice.set_base("on" if vc.get("enabled") else "")
+        self.bxVoiceMode.setText("MODE: WAKE WORD" if vc.get("mode") == "wake" else "MODE: PUSH-TO-TALK")
+        self.bxPtt.setVisible(vc.get("mode") != "wake")
+        self.bxVoiceStat.setText(str(vc.get("status") or "") + (f"   ·   last: {vc['last']}" if vc.get("last") else ""))
+        aon = (ex.get("actions") or {}).get("enabled") is not False
+        self.bxActions.setText("TELEMETRY ACTIONS: " + ("ON" if aon else "OFF"))
+        self.bxActions.set_base("on" if aon else "")
+        chans = ex.get("telemetry_cfg") or []
+        base = "   ·   ".join(f"{c.get('channel')}: telemetry {'ON' if c.get('enabled') else 'OFF'}" for c in chans) \
+            or "Star Citizen folder not detected"
+        msg = getattr(self, "_bx_tele_msg", "")
+        self.bxTeleStat.setText(base + (f"   ·   {msg}" if msg else ""))
+
     def refresh_ship(self):
         M = self.d.m
         F = dm.V + "flight.settings."
@@ -1449,8 +2336,17 @@ class ConfigPanel(QFrame):
     def open(self):
         self.reposition(True)
         self.refresh()
+        if hasattr(self, "refresh_extras"):
+            self.d.extras_call("/api/extras")
+            self.refresh_extras()
         self.raise_()
         self.show()
+        if hasattr(self, "load_lan_info"):
+            self.load_lan_info()
+            self.refresh_ux()
+        if hasattr(self, "refresh_addons"):
+            self.refresh_addons()
+            self.d.extras_call("/api/demo", done=lambda res: self.d.apply_demo((res or {}).get("demo")))
 
     def close_panel(self):
         self.hide()
@@ -1474,12 +2370,12 @@ class TwoLineBtn(Btn):
     setText() from telemetry updates only changes the primary line; the tag is always kept."""
 
     def __init__(self, primary, sub, st="", parent=None, led: bool = False, cut: float = 8.0):
-        self._primary = str(primary)
+        self._primary = L(str(primary))
         self.sub = str(sub)
         super().__init__(self._primary, st, parent=parent, led=led, cut=cut)
 
     def setText(self, text):
-        self._primary = str(text)
+        self._primary = L(str(text))
         super().setText(self._primary)
         self.update()
 
@@ -1522,7 +2418,7 @@ class TwoLineBtn(Btn):
         p.drawText(QRectF(area.left(), y0, area.width(), ph), Qt.AlignCenter, self._primary)
         p.setFont(sf)
         p.setPen(QColor(subc))
-        p.drawText(QRectF(area.left(), y0 + ph + gap, area.width(), sh), Qt.AlignCenter, self.sub)
+        p.drawText(QRectF(area.left(), y0 + ph + gap, area.width(), sh), Qt.AlignCenter, L(self.sub))
         p.end()
 
 
@@ -2027,21 +2923,78 @@ class CompassStrip(ShipMfdWidget):
         super().__init__(parent)
         self.setMinimumHeight(40)
         self.setMaximumHeight(48)
+        self.vg = None
+        self.k = 1.0            # drawing scale for ticks / labels / heading readout
 
     def set_heading(self, hdg):
+        try:
+            hdg = float(hdg) if hdg is not None else None
+        except (TypeError, ValueError):
+            hdg = None
+        if hdg is not None and not math.isfinite(hdg):
+            hdg = None          # NaN / inf -> show "---°" instead of failing to paint
         self.snap = {"hdg_num": hdg}
         self.update()
+
+    def set_vg(self, vg):
+        """VerseGuide snapshot: target bearing pip + steering cue on the tape."""
+        if vg is not self.vg:
+            self.vg = vg
+            self.update()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.update()           # repaint fresh when the FPS view becomes visible
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.fillRect(self.rect(), QColor("#040a12"))
-        self._draw_heading_tape(p, rect, self.snap.get("hdg_num"))
+        self._draw_heading_tape(p, rect, self.snap.get("hdg_num"), self.k)
+        self._draw_vg_target(p, rect, self.snap.get("hdg_num"))
         p.setPen(QPen(QColor("#153c59"), 1.0))
         p.setBrush(Qt.NoBrush)
         p.drawRect(rect)
         p.end()
+
+    def _draw_vg_target(self, p: QPainter, rect: QRectF, hdg):
+        brg = vg_target_bearing(self.vg)
+        if brg is None or hdg is None:
+            return
+        p.save()
+        p.setClipRect(rect)
+        cx = rect.center().x()
+        px_per_deg = rect.width() / 110.0
+        delta = ((brg - (hdg % 360.0) + 540.0) % 360.0) - 180.0
+        x = cx + delta * px_per_deg
+        col = QColor("#ffb62e")
+        lo, hi = rect.left() + 9.0, rect.right() - 9.0
+        yb = rect.bottom() - 1.0
+        if x < lo or x > hi:
+            # off the tape: amber chevron pinned to the side the target lies on
+            edge = lo if x < lo else hi
+            sgn = -1.0 if x < lo else 1.0
+            p.setBrush(col)
+            p.setPen(Qt.NoPen)
+            p.drawPolygon(QPolygonF([QPointF(edge + sgn * 7, yb - 8), QPointF(edge - sgn * 2, yb - 15),
+                                     QPointF(edge - sgn * 2, yb - 1)]))
+        else:
+            p.setBrush(col)
+            p.setPen(QPen(QColor("#3a2400"), 1.0))
+            p.drawPolygon(QPolygonF([QPointF(x, yb - 14), QPointF(x + 6.5, yb - 7.5), QPointF(x, yb - 1),
+                                     QPointF(x - 6.5, yb - 7.5)]))
+            p.setPen(QPen(col, 1.4))
+            p.drawLine(QPointF(x, rect.top() + 1), QPointF(x, yb - 15))
+        p.setFont(QFont(MONO_FONT, 8, QFont.Bold))
+        p.setPen(col)
+        p.drawText(QRectF(rect.left() + 6, rect.top() + 2, 70, 14), Qt.AlignLeft | Qt.AlignVCenter, f"TGT {int(round(brg)) % 360:03d}°")
+        cue, cc = vg_steer_cue(self.vg)
+        if cue:
+            p.setFont(QFont(UI_FONT, 9, QFont.Bold))
+            p.setPen(QColor(cc))
+            p.drawText(QRectF(rect.right() - 260, rect.top() + 2, 252, 14), Qt.AlignRight | Qt.AlignVCenter, cue)
+        p.restore()
 
 
 class FlightReadyOverlay(QWidget):
@@ -2101,13 +3054,13 @@ class FlightReadyOverlay(QWidget):
         p.setFont(f)
         p.setPen(QColor("#eafaff"))
         p.drawText(QRectF(r.left(), r.top() + r.height() * 0.16, r.width(), r.height() * 0.42),
-                   Qt.AlignCenter, "FLIGHT READY")
+                   Qt.AlignCenter, L("FLIGHT READY"))
         f2 = QFont(UI_FONT, 13, QFont.Bold)
         f2.setLetterSpacing(QFont.AbsoluteSpacing, 2.4)
         p.setFont(f2)
         p.setPen(QColor("#ffc24a"))
         p.drawText(QRectF(r.left(), r.top() + r.height() * 0.58, r.width(), r.height() * 0.26),
-                   Qt.AlignCenter, "SHIP POWER OFFLINE — TAP TO INITIALIZE")
+                   Qt.AlignCenter, L("SHIP POWER OFFLINE — TAP TO INITIALIZE"))
         p.end()
 
 
@@ -2201,20 +3154,22 @@ class IfcsPill(QWidget):
             p.setBrush(QColor("#0e2336"))
             p.setPen(QPen(QColor("#2a4a64"), 1.0))
         p.drawEllipse(QPointF(cx, cy), dot / 2.0, dot / 2.0)
-        p.setFont(QFont(UI_FONT, 8, QFont.Bold))
+        big = getattr(self, "big", False)
+        p.setFont(QFont(UI_FONT, 12 if big else 8, QFont.Bold))
         p.setPen(QColor("#8fb6d2"))
-        p.drawText(QRectF(cx + 8, r.top(), r.width() * 0.62, r.height()), Qt.AlignLeft | Qt.AlignVCenter, label)
-        p.setFont(QFont(MONO_FONT, 9, QFont.Bold))
+        p.drawText(QRectF(cx + (10 if big else 8), r.top(), r.width() * 0.62, r.height()), Qt.AlignLeft | Qt.AlignVCenter, label)
+        p.setFont(QFont(MONO_FONT, 13 if big else 9, QFont.Bold))
         p.setPen(col)
         p.drawText(r.adjusted(0, 0, -7, 0), Qt.AlignRight | Qt.AlignVCenter, txt)
         p.end()
 
 
-class FlightRibbon(QWidget):
+class FlightRibbon(_FlashMixin, QWidget):
     """Large bright telemetry ribbon: MODE | G-LOAD | SPEED | ALT | RAD ALT | VSI with warning colours."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._flash_init()
         self.setFocusPolicy(Qt.NoFocus)
         self.setFixedHeight(76)
         self.snap: dict = {}
@@ -2260,7 +3215,7 @@ class FlightRibbon(QWidget):
         f_l.setLetterSpacing(QFont.AbsoluteSpacing, 1.6)
         p.setFont(f_l)
         p.setPen(QColor("#9fc3dc"))
-        p.drawText(rect.adjusted(12, 5, -8, 0), Qt.AlignLeft | Qt.AlignTop, "MODE")
+        p.drawText(rect.adjusted(12, 5, -8, 0), Qt.AlignLeft | Qt.AlignTop, L("MODE"))
         size, avail = 30, rect.width() - 22
         while size > 14 and QFontMetrics(QFont(MONO_FONT, size, QFont.Bold)).horizontalAdvance(value) > avail:
             size -= 1
@@ -2286,7 +3241,9 @@ class FlightRibbon(QWidget):
         mm_base = s.get("master_mode") or "—"
         mm = s.get("mode_label") or mm_base
         mm_col = C_AMBER if "NAV" in mm_base else (QColor("#35e6ff") if "SCM" in mm_base else C_GREEN)
+        self._flash_track({"mode": mm})
         self._mode_cell(p, QRectF(0, 0, cw, h), mm, mm_col)
+        self._flash_draw(p, QRectF(0, 0, cw, h), "mode")
         spd_col = col_for("speed", bright)
         vsi = s.get("vsi_num")
         vsi_txt = s.get("vsi_txt", "—")
@@ -2295,28 +3252,31 @@ class FlightRibbon(QWidget):
         vsi_base = QColor("#3dff8a") if st["vsi"] == "climb" else bright
         gm_txt = s.get("gm_txt", "—")
         cells = [
-            (1, "g", "G-LOAD", gm_txt, QColor("#35e6ff")),
-            (3, "alt", "ALT  m", s.get("alt_txt", "—"), bright),
-            (4, "ralt", "RAD ALT  m", s.get("ralt_txt", "—"), bright),
-            (5, "vsi", "VSI  m/s", vsi_txt, vsi_base),
+            (1, "g", L("G-LOAD"), gm_txt, QColor("#35e6ff")),
+            (3, "alt", L_split("ALT  m"), s.get("alt_txt", "—"), bright),
+            (4, "ralt", L_split("RAD ALT  m"), s.get("ralt_txt", "—"), bright),
+            (5, "vsi", L_split("VSI  m/s"), vsi_txt, vsi_base),
         ]
-        self._cell(p, QRectF(2 * (cw + gap), 0, cw, h), "SPEED  m/s", s.get("speed_txt", "—"), spd_col, big=True,
-                   sub=("BOOST" if s.get("boost_engaged") else ""),
+        self._cell(p, QRectF(2 * (cw + gap), 0, cw, h), L_split("SPEED  m/s"), s.get("speed_txt", "—"), spd_col, big=True,
+                   sub=(L("BOOST") if s.get("boost_engaged") else ""),
                    alert=st["speed"] if st["speed"] in ("amber", "red") else None)
         for i, key, lb, val, base in cells:
             c = col_for(key, base) if val != "—" else C_MUTED
             alert = st[key] if st[key] in ("amber", "red") else None
             self._cell(p, QRectF(i * (cw + gap), 0, cw, h), lb, val, c, alert=alert)
+            if key == "alt":
+                self._flash_draw(p, QRectF(i * (cw + gap), 0, cw, h), "alt")
         p.end()
 
 
-class BottomCards(ShipMfdWidget):
+class BottomCards(_FlashMixin, ShipMfdWidget):
     """Flight U-layout cards. part='all' draws the 3 cards side by side; 'shields' / 'nav' / 'fuel'
     draw only that card filling the whole widget (left leg / center bottom / right leg of the U)."""
 
     def __init__(self, parent=None, part: str = "all"):
         super().__init__(parent)
         self.part = part
+        self._flash_init()
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -2385,10 +3345,10 @@ class BottomCards(ShipMfdWidget):
             else:
                 top_faces = [("P", face(2)), ("F", face(0)), ("A", face(1)), ("S", face(3))]
             p.setFont(f_hdr)
-            title_w = QFontMetrics(f_hdr).horizontalAdvance("SHIELDS")
+            title_w = QFontMetrics(f_hdr).horizontalAdvance(L("SHIELDS"))
             p.setPen(C_MUTED)
             p.drawText(QRectF(c1.left() + 10, c1.top() + 4, title_w + 2, 20), Qt.AlignLeft | Qt.AlignVCenter,
-                       "SHIELDS")
+                       L("SHIELDS"))
             armor_h = s.get("armor")
             f_side = QFont(MONO_FONT, 9, QFont.Bold)
             p.setFont(f_side)
@@ -2526,7 +3486,7 @@ class BottomCards(ShipMfdWidget):
             p.setFont(f_hdr)
             p.setPen(qcol)
             p.drawText(QRectF(c2.left() + 10, c2.top() + 6, c2.width() - 20, 16), Qt.AlignLeft | Qt.AlignVCenter,
-                       f"QUANTUM  ·  {qst}")
+                       f"{L('QUANTUM')}  ·  {qst}")
             dest = qt.get("destination") or ("STANDBY" if not qactive else "LOCKED")
             p.setFont(QFont(UI_FONT, 12, QFont.Bold))
             p.setPen(C_TEXT if qactive else C_MUTED)
@@ -2571,7 +3531,7 @@ class BottomCards(ShipMfdWidget):
             et, rd, br, gv = (env.get("external_temperature"), env.get("ambient_radiation_rate"),
                              env.get("breathable"), env.get("gravity"))
             top = div_y + 27.0
-            bot = c2.bottom() - 6.0
+            bot = c2.bottom() - 24.0          # leave a slim row for the 5.0 summary line
             cells = [
                 ("EXT TEMP", "—" if et is None else f"{et:.1f} °C",
                  C_MUTED if et is None else (C_CYAN if -10 <= et <= 40 else C_AMBER)),
@@ -2583,6 +3543,7 @@ class BottomCards(ShipMfdWidget):
             ]
             x0, gap = c2.left() + 8.0, 5.0
             cw_ = (c2.width() - 16.0 - gap * 3) / 4.0
+            self._flash_track({f"env{n}": c[1] for n, c in enumerate(cells)})
             for i, (lb, val, col) in enumerate(cells):
                 cr = QRectF(x0 + i * (cw_ + gap), top, cw_, max(20.0, bot - top))
                 p.fillPath(chamfer_path(cr, 4.0), QColor("#06121f"))
@@ -2598,6 +3559,27 @@ class BottomCards(ShipMfdWidget):
                 p.setFont(QFont(MONO_FONT, size, QFont.Bold))
                 p.setPen(col)
                 p.drawText(cr.adjusted(4, cr.height() * 0.36, -4, -2), Qt.AlignHCenter | Qt.AlignVCenter, val)
+                self._flash_draw(p, cr, f"env{i}", 4.0)
+            parts = tele5_parts(s)
+            if parts:
+                sr = QRectF(c2.left() + 8.0, bot + 3.0, c2.width() - 16.0, 18.0)
+                size = 9
+                total = lambda sz: sum(QFontMetrics(QFont(MONO_FONT, sz, QFont.Bold)).horizontalAdvance(t) for t, _ in parts) + 14 * (len(parts) - 1)
+                while size > 6 and total(size) > sr.width():
+                    size -= 1
+                fnt = QFont(MONO_FONT, size, QFont.Bold)
+                p.setFont(fnt)
+                fm = QFontMetrics(fnt)
+                x = sr.left() + max(0.0, (sr.width() - total(size)) / 2.0)
+                for t, col in parts:
+                    tw = fm.horizontalAdvance(t)
+                    p.setPen(col)
+                    p.drawText(QRectF(x, sr.top(), tw + 2, sr.height()), Qt.AlignLeft | Qt.AlignVCenter, t)
+                    x += tw
+                    if (t, col) != parts[-1]:
+                        p.setPen(QColor("#2a5573"))
+                        p.drawText(QRectF(x, sr.top(), 14, sr.height()), Qt.AlignCenter, "·")
+                        x += 14
 
         if part in ("all", "fuel"):
             # -- Right: vertical segmented columns BOOST / H2 / QT / WALL
@@ -2607,7 +3589,7 @@ class BottomCards(ShipMfdWidget):
             wall = s.get("wall") or {}
             w_pct = wall.get("pct", 0) or 0
             cols = [
-                ("BOOST", None if bpct is None else bpct / 100.0, f"{bpct}%" if bpct is not None else "—",
+                (L("BOOST"), None if bpct is None else bpct / 100.0, f"{bpct}%" if bpct is not None else "—",
                  QColor(s.get("boost_col", "#28e0ff")), None),
                 ("H2", h2, f"{round(h2 * 100)}%" if h2 is not None else "—",
                  self._level_color(h2, hi=0.35, mid=0.15, hi_col=C_CYAN), None),
@@ -2819,6 +3801,332 @@ class SegGauge(QWidget):
         p.end()
 
 
+class VitalsPanel(QWidget):
+    """FPS PILOT VITALS card styled like the Environment card: slanted segmented mini-bars for
+    HEALTH / OXYGEN / HUNGER / THIRST, a BODY TEMP tick-bar with pointer, HEART RATE with an ECG accent,
+    and INTOXICATION. Same data & colour thresholds as the old gauges/tiles."""
+
+    ROWS = (("health", "HEALTH", "#2de88a"), ("oxygen", "OXYGEN", "#28e0ff"),
+            ("hunger", "HUNGER", "#ffaa22"), ("thirst", "THIRST", "#28e0ff"))
+    TEMP_LO, TEMP_HI = 30.0, 43.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.frac = {k: None for k, _, _ in self.ROWS}
+        self.body_temp = None
+        self.heart = None
+        self.intox = None
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_vitals(self, vt):
+        for k, _, _ in self.ROWS:
+            self.frac[k] = (vt.get(k) or {}).get("frac")
+        self.body_temp = (vt.get("body_temperature") or {}).get("current")
+        self.heart = vt.get("heart_rate")
+        self.intox = vt.get("intoxication")
+        self.update()
+
+    @staticmethod
+    def _slant_bar(p, x, y, w, h, n, lit, col):
+        gap = max(2.0, w / n * 0.34)
+        tw = (w - gap * (n - 1)) / n
+        slant = h * 0.42
+        p.setPen(Qt.NoPen)
+        for i in range(n):
+            x0 = x + i * (tw + gap)
+            p.setBrush(QColor(col) if i < lit else QColor("#0d2236"))
+            p.drawPolygon(QPolygonF([QPointF(x0 + slant, y), QPointF(min(x0 + tw + slant, x + w + slant), y),
+                                     QPointF(min(x0 + tw, x + w), y + h), QPointF(x0, y + h)]))
+
+    @staticmethod
+    def _lab(p, rect, text, size=10, align=Qt.AlignLeft):
+        f = QFont(UI_FONT, size, QFont.Bold)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 1.6)
+        p.setFont(f)
+        p.setPen(QColor("#7fa8c6"))
+        p.drawText(rect, align | Qt.AlignVCenter, text)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        p.fillPath(chamfer_path(r, 7.0), QColor("#06111e"))
+        p.setPen(QPen(QColor("#153a54"), 1.1))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(chamfer_path(r, 7.0))
+        pad = 14.0
+        L, R = r.left() + pad, r.right() - pad
+        W = R - L
+        hh = 20.0
+        self._lab(p, QRectF(L, r.top() + 4, W, hh), "PILOT VITALS", 10)
+        lw = QFontMetrics(QFont(UI_FONT, 10, QFont.Bold)).horizontalAdvance("PILOT VITALS") + 30
+        p.setPen(QPen(QColor("#14354d"), 1.0))
+        p.drawLine(QPointF(L + lw, r.top() + 4 + hh / 2), QPointF(R, r.top() + 4 + hh / 2))
+        top = r.top() + 6 + hh
+        bottom_h = max(92.0, (r.bottom() - top) * 0.27)
+        rows_h = r.bottom() - 8 - bottom_h - top
+        rh = rows_h / 4.0
+        for i, (k, label, base) in enumerate(self.ROWS):
+            y = top + i * rh
+            f = self.frac[k]
+            col = base
+            if f is not None and f < 0.15:
+                col = "#ff3b4e"
+            elif f is not None and f < 0.35:
+                col = "#ffaa22"
+            lh = max(16.0, rh * 0.42)
+            self._lab(p, QRectF(L, y, W * 0.6, lh), label)
+            p.setFont(QFont(MONO_FONT, max(13, int(lh * 0.8)), QFont.Bold))
+            p.setPen(QColor(col) if f is not None else C_MUTED)
+            p.drawText(QRectF(L + W * 0.4, y, W * 0.6, lh), Qt.AlignRight | Qt.AlignVCenter,
+                       f"{round(f * 100)}%" if f is not None else "—")
+            bh = max(8.0, min(18.0, rh - lh - 6))
+            lit = 0 if f is None else int(round(max(0.0, min(1.0, f)) * 24))
+            if f is not None and f > 0 and lit == 0:
+                lit = 1
+            self._slant_bar(p, L, y + lh + 3, W - bh * 0.42, bh, 24, lit, col)
+        # bottom band: BODY TEMP (tick-bar + pointer) | HEART RATE (ECG) | INTOXICATION
+        by = r.bottom() - 6 - bottom_h
+        p.setPen(QPen(QColor("#14354d"), 1.0))
+        p.drawLine(QPointF(L, by), QPointF(R, by))
+        gap = 10.0
+        cw = (W - 2 * gap) * 0.36
+        cw2 = (W - 2 * gap) * 0.34
+        cw3 = (W - 2 * gap) - cw - cw2
+        cells = [QRectF(L, by + 6, cw, bottom_h - 10), QRectF(L + cw + gap, by + 6, cw2, bottom_h - 10),
+                 QRectF(L + cw + cw2 + 2 * gap, by + 6, cw3, bottom_h - 10)]
+        for c in cells[1:]:
+            p.setPen(QPen(QColor("#14354d"), 1.0))
+            p.drawLine(QPointF(c.left() - gap / 2, c.top() + 2), QPointF(c.left() - gap / 2, c.bottom() - 2))
+        # body temp
+        c = cells[0]
+        bt = self.body_temp
+        tcol = "#28e0ff" if bt is None or 35.5 <= bt <= 38.5 else ("#ffaa22" if 34.0 <= bt <= 40.0 else "#ff3b4e")
+        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "BODY TEMP", 9)
+        p.setFont(QFont(MONO_FONT, max(12, min(22, int(c.height() * 0.24))), QFont.Bold))
+        p.setPen(QColor(tcol) if bt is not None else C_MUTED)
+        p.drawText(QRectF(c.left(), c.top() + 16, c.width(), c.height() * 0.42),
+                   Qt.AlignLeft | Qt.AlignVCenter, f"{bt:.1f}°C" if bt is not None else "—")
+        th = 10.0
+        ty = c.bottom() - th - 3
+        n = 13
+        zones = [(34.0, "#3f8cff"), (35.5, "#28e0ff"), (38.5, "#2de88a"), (40.0, "#ffaa22"), (1e9, "#ff3b4e")]
+        g = max(1.5, c.width() / n * 0.3)
+        tw = (c.width() - g * (n - 1)) / n
+        sl = th * 0.42
+        p.setPen(Qt.NoPen)
+        for i in range(n):
+            mid = self.TEMP_LO + (i + 0.5) / n * (self.TEMP_HI - self.TEMP_LO)
+            zc = next(zc for ze, zc in zones if mid < ze)
+            zq = QColor(zc)
+            if bt is None:
+                zq.setAlpha(70)
+            x0 = c.left() + i * (tw + g)
+            p.setBrush(zq)
+            p.drawPolygon(QPolygonF([QPointF(x0 + sl, ty), QPointF(min(x0 + tw + sl, c.right()), ty),
+                                     QPointF(min(x0 + tw, c.right() - sl), ty + th), QPointF(x0, ty + th)]))
+        if bt is not None:
+            fr = max(0.0, min(1.0, (bt - self.TEMP_LO) / (self.TEMP_HI - self.TEMP_LO)))
+            px = max(c.left() + 6, min(c.right() - 6, c.left() + sl * 0.5 + fr * (c.width() - sl)))
+            ph = 10.0
+            p.setPen(QPen(QColor("#02060c"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawLine(QPointF(px, ty - 2), QPointF(px, ty + th + 3))
+            p.setBrush(QColor("#ffffff"))
+            p.drawPolygon(QPolygonF([QPointF(px - 7, ty - ph - 2), QPointF(px + 7, ty - ph - 2), QPointF(px, ty - 1.5)]))
+            p.setPen(QPen(QColor("#ffffff"), 2.0))
+            p.drawLine(QPointF(px, ty - 1), QPointF(px, ty + th + 2))
+        # heart rate + ECG accent
+        c = cells[1]
+        hr = self.heart
+        hcol = "#ff3b4e" if (hr is not None and (hr > 150 or hr < 40)) else ("#ffaa22" if (hr is not None and hr > 120) else "#2de88a")
+        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "HEART RATE", 9)
+        p.setFont(QFont(MONO_FONT, max(12, min(22, int(c.height() * 0.24))), QFont.Bold))
+        p.setPen(QColor(hcol) if hr is not None else C_MUTED)
+        txt = f"{round(hr)}" if hr is not None else "—"
+        p.drawText(QRectF(c.left(), c.top() + 16, c.width(), c.height() * 0.42), Qt.AlignLeft | Qt.AlignVCenter, txt)
+        if hr is not None:
+            adv = QFontMetrics(p.font()).horizontalAdvance(txt)
+            p.setFont(QFont(MONO_FONT, 10, QFont.Bold))
+            p.drawText(QRectF(c.left() + adv + 5, c.top() + 16, c.width() - adv - 5, c.height() * 0.42),
+                       Qt.AlignLeft | Qt.AlignVCenter, "BPM")
+        ey = c.bottom() - 14
+        ecg = QColor(hcol) if hr is not None else QColor("#34506a")
+        p.setPen(QPen(ecg, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x0, x1 = c.left(), c.right()
+        span = x1 - x0
+        pts = [(0.00, 0), (0.18, 0), (0.24, -3), (0.30, 0), (0.38, 0), (0.42, 3), (0.47, -11), (0.52, 6),
+               (0.56, 0), (0.64, 0), (0.71, -4), (0.78, 0), (1.00, 0)]
+        p.drawPolyline(QPolygonF([QPointF(x0 + fx * span, ey + dy) for fx, dy in pts]))
+        # intoxication
+        c = cells[2]
+        ix = self.intox
+        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "INTOXICATION", 9)
+        if ix is not None and ix > 0:
+            itxt, icol = f"LVL {int(ix)}", ("#ffaa22" if ix < 3 else "#ff3b4e")
+        else:
+            itxt, icol = ("NONE" if ix is not None else "—"), ("#2de88a" if ix is not None else None)
+        p.setFont(QFont(MONO_FONT, max(14, int(c.height() * 0.28)), QFont.Bold))
+        p.setPen(QColor(icol) if icol else C_MUTED)
+        p.drawText(QRectF(c.left(), c.top() + 16, c.width(), c.height() * 0.42), Qt.AlignLeft | Qt.AlignVCenter, itxt)
+        p.end()
+
+
+class EnvPanel(QWidget):
+    """FPS environment card: slanted segmented tick-bar gauges with a white pointer (Wingman-style).
+    Rows: EXTERNAL TEMP (full width) / PRESSURE | GRAVITY / AMBIENT RADIATION (full width)."""
+
+    # key: (label, lo, hi, [(zone_end, colour), ...])  zone_end is in value units
+    GAUGES = {
+        "ext_temp": ("EXTERNAL TEMP", -60.0, 120.0, [(0.0, "#3f8cff"), (35.0, "#28e0ff"), (60.0, "#ffaa22"), (1e9, "#ff3b4e")]),
+        "pressure": ("PRESSURE", 0.0, 2.0, [(0.2, "#ff6a3d"), (1.3, "#2de8c8"), (1e9, "#ffaa22")]),
+        "gravity": ("GRAVITY", 0.0, 3.0, [(0.3, "#3f6f9a"), (1.5, "#2de8c8"), (2.2, "#ffaa22"), (1e9, "#ff3b4e")]),
+        "radiation": ("AMBIENT RADIATION", 0.0, 100.0, [(10.0, "#2de88a"), (50.0, "#ffaa22"), (1e9, "#ff3b4e")]),
+    }
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.raw = {k: None for k in self.GAUGES}
+        self.txt = {k: "—" for k in self.GAUGES}
+        self.col = {k: C_MUTED for k in self.GAUGES}
+        self.breathable = None
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.envTiles = {k: _EnvSlot(self, k) for k in self.GAUGES}
+
+    def set_env(self, ext_temp, pressure, gravity, radiation, breathable):
+        self.raw.update(ext_temp=ext_temp, pressure=pressure, gravity=gravity, radiation=radiation)
+        self.breathable = breathable if isinstance(breathable, bool) else None
+        self.txt["ext_temp"] = "—" if ext_temp is None else f"{ext_temp:.1f} °C"
+        self.col["ext_temp"] = C_MUTED if ext_temp is None else (C_CYAN if -10 <= ext_temp <= 40 else C_AMBER)
+        self.txt["pressure"] = "—" if pressure is None else f"{pressure:.2f} atm"
+        self.txt["gravity"] = "—" if gravity is None else f"{gravity:.2f} G"
+        self.txt["radiation"] = "—" if radiation is None else f"{radiation:.1f} RAD/S"
+        self.col["radiation"] = C_MUTED if radiation is None else (C_RED if radiation >= 50 else C_AMBER if radiation >= 10 else C_GREEN)
+        self.col["pressure"] = C_MUTED if pressure is None else C_CYAN
+        self.col["gravity"] = C_MUTED if gravity is None else C_CYAN
+        self.update()
+
+    @staticmethod
+    def _zone_col(zones, v):
+        for end, c in zones:
+            if v < end:
+                return QColor(c)
+        return QColor(zones[-1][1])
+
+    def _ticks(self, p, key, x, y, w, h, n):
+        label, lo, hi, zones = self.GAUGES[key]
+        v = self.raw[key]
+        gap = max(2.0, w / n * 0.38)
+        tw = (w - gap * (n - 1)) / n
+        slant = h * 0.42
+        for i in range(n):
+            mid = lo + (i + 0.5) / n * (hi - lo)
+            c = self._zone_col(zones, mid)
+            if v is None:
+                c.setAlpha(70)
+            x0 = x + i * (tw + gap)
+            p.setPen(Qt.NoPen)
+            p.setBrush(c)
+            p.drawPolygon(QPolygonF([QPointF(x0 + slant, y), QPointF(x0 + tw + slant, y),
+                                     QPointF(x0 + tw, y + h), QPointF(x0, y + h)]))
+        if v is None:
+            return
+        f = max(0.0, min(1.0, (v - lo) / (hi - lo)))
+        px = x + slant * 0.5 + f * (w - slant * 0.0)
+        px = max(x + 5.0, min(x + w + slant - 5.0, px))
+        # bold pointer: larger bright-white triangle with a dark outline + thin needle through the bar
+        ph = max(11.0, h * 0.95)
+        hw = ph * 0.72
+        tri = QPolygonF([QPointF(px - hw, y - ph - 2.5), QPointF(px + hw, y - ph - 2.5), QPointF(px, y - 2.0)])
+        p.setPen(QPen(QColor("#02060c"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawLine(QPointF(px, y - 3.0), QPointF(px, y + h + 3.0))
+        p.setBrush(QColor("#ffffff"))
+        p.drawPolygon(tri)
+        p.setPen(QPen(QColor("#ffffff"), 2.2))
+        p.drawLine(QPointF(px, y - 2.0), QPointF(px, y + h + 2.5))
+        p.setPen(QPen(QColor("#9fe8ff"), 1.0))
+        p.drawLine(QPointF(px, y - 1.0), QPointF(px, y + h + 2.0))
+
+    def _label(self, p, rect, text, size=9):
+        f = QFont(UI_FONT, size, QFont.Bold)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 1.6)
+        p.setFont(f)
+        p.setPen(QColor("#7fa8c6"))
+        p.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
+
+    def _value(self, p, rect, key, size):
+        p.setFont(QFont(MONO_FONT, size, QFont.Bold))
+        p.setPen(self.col[key] if self.raw[key] is not None else C_MUTED)
+        p.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, self.txt[key])
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        p.fillPath(chamfer_path(r, 7.0), QColor("#06111e"))
+        p.setPen(QPen(QColor("#153a54"), 1.1))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(chamfer_path(r, 7.0))
+        H = r.height()
+        pad = 16.0
+        L, R = r.left() + pad, r.right() - pad
+        W = R - L
+        # header
+        hh = max(18.0, H * 0.11)
+        self._label(p, QRectF(L, r.top() + 4, W, hh), "ENVIRONMENT", 10)
+        p.setPen(QPen(QColor("#14354d"), 1.0))
+        p.drawLine(QPointF(L + 120, r.top() + 4 + hh / 2), QPointF(R, r.top() + 4 + hh / 2))
+        body_top = r.top() + 4 + hh
+        body_h = r.bottom() - 8 - body_top
+        row_h = body_h / 3.0
+        # each row = label/value line on top, then the bold pointer (which hangs above its
+        # tick-bar), then the slanted tick-bar, with a gap before the next row's label
+        tick_h = max(8.0, min(16.0, row_h * 0.24))
+        ptr_h = max(11.0, tick_h * 0.95) + 4.0          # pointer triangle height + clearance
+        lab_h = max(15.0, min(24.0, row_h - tick_h - ptr_h - 6.0))
+
+        def row_label_y(ri):
+            return body_top + ri * row_h
+
+        def row_tick_y(ri):
+            return body_top + (ri + 1) * row_h - tick_h - 6.0
+
+        # row 1: temperature full width
+        y = row_label_y(0)
+        self._label(p, QRectF(L, y, W * 0.5, lab_h), "EXTERNAL TEMP", 10)
+        lw = QFontMetrics(QFont(UI_FONT, 10, QFont.Bold)).horizontalAdvance("EXTERNAL TEMP") + 26
+        p.setFont(QFont(MONO_FONT, max(14, int(lab_h * 0.62)), QFont.Bold))
+        # left-align the temperature value beside its label (Kindle's mission overlay covers the top-right)
+        vr = QRectF(L + lw, y, W * 0.3, lab_h)
+        p.setPen(self.col["ext_temp"] if self.raw["ext_temp"] is not None else C_MUTED)
+        p.drawText(vr, Qt.AlignLeft | Qt.AlignVCenter, self.txt["ext_temp"])
+        self._ticks(p, "ext_temp", L, row_tick_y(0), W - tick_h * 0.42, tick_h, 48)
+        # rows 2 & 3: pressure | gravity, then ambient radiation full width
+        cw = (W - 28.0) / 2.0
+        cols = [(L, cw), (L + cw + 28.0, cw)]
+        cells = [(1, 0, "pressure", cw), (1, 1, "gravity", cw), (2, 0, "radiation", W)]
+        for ri, ci, key, wdt in cells:
+            x, _ = cols[ci]
+            y = row_label_y(ri)
+            self._label(p, QRectF(x, y, wdt * 0.5, lab_h), self.GAUGES[key][0])
+            vw = wdt * 0.6 if wdt < W else cw * 0.6
+            self._value(p, QRectF(x + wdt - vw, y, vw, lab_h), key, max(12, int(lab_h * 0.55)))
+            self._ticks(p, key, x, row_tick_y(ri), wdt - tick_h * 0.42, tick_h, 24 if wdt < W else 48)
+        p.end()
+
+
+class _EnvSlot:
+    """Back-compat handle for the old per-value environment tiles (read-only view of EnvPanel)."""
+
+    def __init__(self, panel, key):
+        self.panel, self.key = panel, key
+
+    @property
+    def value(self):
+        return self.panel.txt[self.key]
+
+
 class StatTile(QWidget):
     """Small labelled readout tile (body temp, heart rate, environment cards)."""
 
@@ -2874,7 +4182,7 @@ class AtmoBanner(QWidget):
         self.state = None
         self.sub = ""
         self.setFocusPolicy(Qt.NoFocus)
-        self.setFixedHeight(84)
+        self.setFixedHeight(40)          # compact status strip (was 84)
 
     def set(self, state, sub=""):
         self.state, self.sub = state, sub
@@ -2894,15 +4202,15 @@ class AtmoBanner(QWidget):
         p.setPen(QPen(bd, 2.2))
         p.setBrush(Qt.NoBrush)
         p.drawPath(chamfer_path(r, 10.0))
-        f = QFont(UI_FONT, 26, QFont.Black)
+        f = QFont(UI_FONT, 17, QFont.Black)
         f.setLetterSpacing(QFont.AbsoluteSpacing, 3.0)
         p.setFont(f)
         p.setPen(fg)
-        p.drawText(r.adjusted(0, 4, 0, -18 if self.sub else 0), Qt.AlignCenter, txt)
+        p.drawText(r, Qt.AlignCenter, txt)
         if self.sub:
             p.setFont(QFont(MONO_FONT, 9, QFont.Bold))
             p.setPen(C_MUTED if self.state is None else fg)
-            p.drawText(r.adjusted(0, 0, 0, -6), Qt.AlignHCenter | Qt.AlignBottom, self.sub)
+            p.drawText(r.adjusted(0, 0, -18, 0), Qt.AlignRight | Qt.AlignVCenter, self.sub)
         p.end()
 
 class EmoteDialog(QWidget):
@@ -2925,9 +4233,9 @@ class EmoteDialog(QWidget):
         v.setContentsMargins(14, 10, 14, 12)
         v.setSpacing(6)
         head = QHBoxLayout()
-        title = QLabel("EMOTES")
+        title = QLabel(L("EMOTES"))
         title.setFocusPolicy(Qt.NoFocus)
-        close = QPushButton("CLOSE")
+        close = QPushButton(L("CLOSE"))
         close.setFocusPolicy(Qt.NoFocus)
         close.setFixedSize(150, 46)
         close.clicked.connect(self.hide)
@@ -2992,8 +4300,440 @@ class EmoteDialog(QWidget):
         return False, 0
 
 
+def M_has_vehicle(M) -> bool:
+    return any(k.startswith(dm.V) for k in M.S)
+
+
+class QrfHazardBtn(QPushButton):
+    """QRF / MAYDAY panic button: red & white diagonal hazard stripes around a dark-red centre label badge.
+    mode: idle | armed (amber) | sending | sent (green) | failed. Painted with QPainter only."""
+
+    REST = "HOLD FOR QRF / MAYDAY"
+    HOLD_MS = 1500
+    holdDone = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(self.REST, parent)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_AcceptTouchEvents, True)
+        self._mode = "idle"
+        self.progress = 0.0
+        self._holding = False
+        self._touch = False
+        self._hold_t0 = 0.0
+        self._hold_timer = QTimer(self)
+        self._hold_timer.setInterval(30)
+        self._hold_timer.timeout.connect(self._hold_tick)
+        self.pressed.connect(self.update)
+
+    def _busy(self):
+        return self._mode in ("sending", "sent", "failed")
+
+    def reset_hold(self):
+        self._holding = False
+        self._hold_timer.stop()
+        self.progress = 0.0
+        self.update()
+
+    def _begin_hold(self):
+        if self._holding or self._busy():
+            return
+        self._holding = True
+        self._hold_t0 = time.monotonic()
+        self.progress = 0.0
+        self.setText(L("HOLDING..."))
+        self.set_mode("holding")
+        self._hold_timer.start()
+
+    def _hold_tick(self):
+        if not self._holding:
+            return
+        self.progress = min(1.0, (time.monotonic() - self._hold_t0) * 1000.0 / self.HOLD_MS)
+        if self.progress >= 1.0:
+            self._holding = False
+            self._hold_timer.stop()
+            self.progress = 1.0
+            self.update()
+            self.holdDone.emit()
+            return
+        self.update()
+
+    def _cancel_hold(self):
+        if not self._holding:
+            return
+        self.reset_hold()
+        self.setText(self.REST)
+        self.set_mode("idle")
+
+    # ---- mouse
+    def mousePressEvent(self, e):
+        if self._touch:
+            e.accept()
+            return
+        if e.button() == Qt.LeftButton:
+            self._begin_hold()
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self._holding and not self._touch and not self.rect().contains(e.position().toPoint()):
+            self._cancel_hold()
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        if self._touch:
+            e.accept()
+            return
+        self._cancel_hold()          # released before 1.5 s: nothing sent
+        e.accept()
+
+    def _clear_touch(self):
+        self._touch = False
+
+    # ---- raw touch (touchscreens that do not synthesize mouse events)
+    def event(self, e):
+        t = e.type()
+        if t in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd, QEvent.Type.TouchCancel):
+            if t == QEvent.Type.TouchBegin:
+                self._touch = True
+                self._begin_hold()
+            elif t == QEvent.Type.TouchUpdate:
+                pts = e.points()
+                if self._holding and pts and not self.rect().adjusted(-12, -12, 12, 12).contains(pts[0].position().toPoint()):
+                    self._cancel_hold()
+            else:
+                self._cancel_hold()      # lifted early or cancelled
+                QTimer.singleShot(150, self._clear_touch)
+            e.accept()
+            return True
+        return super().event(e)
+
+    def setText(self, text):
+        super().setText(L(text))
+        self.update()
+
+    def set_mode(self, mode):
+        if mode != self._mode:
+            self._mode = mode
+            self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        if r.width() < 8 or r.height() < 8:
+            p.end()
+            return
+        path = chamfer_path(r, 8.0)
+        mode = self._mode
+        dark, light, border = QColor("#c8102e"), QColor("#f4f4f4"), QColor("#ff5a6e")
+        badge_bg, badge_fg = QColor(38, 4, 10, 240), QColor("#ffffff")
+        if mode in ("armed", "holding"):
+            dark, light, border = QColor("#d98a00"), QColor("#fff1c2"), QColor("#ffb62e")
+            badge_bg, badge_fg = QColor(58, 36, 4, 242), QColor("#fff3d6")
+        elif mode == "sent":
+            dark, light, border = QColor("#0f7a3c"), QColor("#d8ffe9"), QColor("#3dff9a")
+            badge_bg, badge_fg = QColor(6, 44, 24, 242), QColor("#d8ffe9")
+        p.save()
+        p.setClipPath(path)
+        p.fillRect(r, dark)
+        step, h = 13.0, r.height() + 4
+        p.setPen(Qt.NoPen)
+        p.setBrush(light)
+        x = r.left() - h - step * 2
+        while x < r.right() + step * 2:
+            # -45 degree bands: top edge shifted right by the button height
+            p.drawPolygon(QPolygonF([QPointF(x, r.bottom() + 2), QPointF(x + step, r.bottom() + 2),
+                                     QPointF(x + step + h, r.top() - 2), QPointF(x + h, r.top() - 2)]))
+            x += step * 2
+        if self.progress > 0.0:
+            fw = r.width() * min(1.0, self.progress)
+            fill = QRectF(r.left(), r.top(), fw, r.height())
+            g = QLinearGradient(fill.topLeft(), fill.bottomLeft())
+            g.setColorAt(0.0, QColor(255, 236, 150, 120))
+            g.setColorAt(0.5, QColor(255, 200, 70, 175))
+            g.setColorAt(1.0, QColor(255, 150, 30, 130))
+            p.fillRect(fill, g)
+            ex = fill.right()
+            glow = QLinearGradient(ex - 18, 0, ex + 2, 0)
+            glow.setColorAt(0.0, QColor(255, 250, 210, 0))
+            glow.setColorAt(1.0, QColor(255, 250, 210, 220))
+            p.fillRect(QRectF(ex - 18, r.top(), 20, r.height()), glow)
+            p.setPen(QPen(QColor("#fffbe0"), 3.0))
+            p.drawLine(QPointF(ex, r.top()), QPointF(ex, r.bottom()))
+        fm_txt = self.text()
+        f = QFont(self.font())
+        f.setBold(True)
+        f.setPixelSize(max(15, min(24, int(r.height() * 0.40))))
+        p.setFont(f)
+        tw = QFontMetrics(f).horizontalAdvance(fm_txt)
+        bw = min(r.width() - 28, max(tw + 44, r.width() * 0.46))
+        bh = r.height() * 0.70
+        badge = QRectF(r.center().x() - bw / 2, r.center().y() - bh / 2, bw, bh)
+        p.setPen(QPen(QColor(255, 255, 255, 150), 1.4))
+        p.setBrush(badge_bg)
+        p.drawRoundedRect(badge, 5, 5)
+        p.setPen(badge_fg)
+        p.drawText(badge, Qt.AlignCenter, fm_txt)
+        p.restore()
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(border, 2.0))
+        p.drawPath(path)
+        p.end()
+
+
+class TxMissionOverlay(QWidget):
+    """Floating tracked-mission HUD card (right edge, upper-mid). Auto-hidden when no contract is tracked;
+    tap the header / x to tuck it into a tiny MISSION tab on the right edge, tap the tab to expand again.
+    Painted, translucent dark glass, child of the main window so it never takes layout space."""
+
+    W, H, TAB_W, TAB_H = 330, 118, 26, 118
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.ct = None
+        self.collapsed = False
+        self.setAttribute(Qt.WA_TranslucentBackground, True) if hasattr(Qt, "WA_TranslucentBackground") else None
+        self.setCursor(Qt.PointingHandCursor)
+        self.hide()
+
+    def set_contract(self, ct):
+        self.ct = ct or None
+        if not self.ct:
+            if self.isVisible():
+                self.hide()
+            return
+        self.place()
+        if not self.isVisible():
+            self.show()
+        self.raise_()
+        self.update()
+
+    def place(self):
+        pw = self.parentWidget()
+        if pw is None:
+            return
+        w = self.TAB_W if self.collapsed else self.W
+        h = self.TAB_H if self.collapsed else self.H
+        x = pw.width() - w - (0 if self.collapsed else 12)
+        y = int(pw.height() * 0.21)
+        g = (x, y, w, h)
+        if (self.x(), self.y(), self.width(), self.height()) != g:
+            self.setGeometry(*g)
+
+    def mousePressEvent(self, e):
+        if self.collapsed:
+            self.collapsed = False
+        else:
+            # header row (top 30 px) or the x button toggles collapse
+            if e.position().y() <= 32:
+                self.collapsed = True
+        self.place()
+        self.update()
+        e.accept()
+
+    def paintEvent(self, e):
+        ct = self.ct
+        if not ct:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        w, h = self.width(), self.height()
+        glass = QColor(4, 14, 24, 215)
+        if self.collapsed:
+            p.setPen(QPen(QColor("#2f8fb3"), 1.2))
+            p.setBrush(glass)
+            p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 5, 5)
+            p.setPen(C_CYAN)
+            p.setFont(QFont(MONO_FONT, 8, QFont.Bold))
+            p.save()
+            p.translate(w / 2 + 4, h - 10)
+            p.rotate(-90)
+            p.drawText(QRectF(0, -8, h - 20, 16), Qt.AlignCenter, L("MISSION"))
+            p.restore()
+            p.setFont(QFont(MONO_FONT, 9, QFont.Bold))
+            p.drawText(QRectF(0, 4, w - 2, 16), Qt.AlignCenter, "\u25c2")
+            p.end()
+            return
+        p.setPen(QPen(QColor(63, 216, 255, 170), 1.2))
+        p.setBrush(glass)
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 7, 7)
+        p.fillRect(QRectF(1, 1, 4, h - 2), C_CYAN)
+        # header: MISSION · giver/title, progress pill, timer, collapse x
+        head = ct.get("giver") or ct.get("title") or ""
+        p.setFont(QFont(MONO_FONT, 9, QFont.Bold))
+        p.setPen(C_CYAN)
+        title = L("MISSION") + (" \u00b7 " + head.upper() if head else "")
+        p.drawText(QRectF(14, 6, w - 150, 22), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(title, Qt.ElideRight, int(w - 150)))
+        rx = w - 30
+        p.setPen(QPen(QColor("#5f8aa8"), 1.4))
+        p.drawLine(QPointF(rx - 5, 12), QPointF(rx + 5, 22))
+        p.drawLine(QPointF(rx + 5, 12), QPointF(rx - 5, 22))
+        timer = dm.tx_countdown(ct.get("ends_at_ms") or 0)
+        if timer:
+            p.setFont(QFont(MONO_FONT, 10, QFont.Bold))
+            p.setPen(C_AMBER if timer.startswith("00:") or timer == "00:00" else C_TEXT)
+            p.drawText(QRectF(rx - 92, 6, 72, 22), Qt.AlignRight | Qt.AlignVCenter, timer)
+            rx -= 96
+        if ct.get("total"):
+            pr = QRectF(rx - 52, 8, 40, 18)
+            p.setPen(QPen(QColor("#2f8fb3"), 1.0))
+            p.setBrush(QColor("#07202e"))
+            p.drawRoundedRect(pr, 4, 4)
+            p.setFont(QFont(MONO_FONT, 9, QFont.Bold))
+            p.setPen(C_TEXT)
+            p.drawText(pr, Qt.AlignCenter, f"{ct.get('done', 0)}/{ct.get('total')}")
+        p.setPen(QPen(QColor(42, 85, 115, 200), 1.0))
+        p.drawLine(QPointF(14, 31), QPointF(w - 12, 31))
+        # title (small) + objective
+        y = 36
+        if ct.get("title") and ct.get("giver"):
+            p.setFont(QFont(UI_FONT, 9, QFont.Bold))
+            p.setPen(QColor("#9fc6e6"))
+            p.drawText(QRectF(14, y, w - 26, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                       p.fontMetrics().elidedText(ct["title"], Qt.ElideRight, int(w - 26)))
+            y += 19
+        p.setFont(QFont(UI_FONT, 11, QFont.Bold))
+        p.setPen(C_TEXT)
+        obj = ct.get("objective") or ct.get("title") or ""
+        p.drawText(QRectF(14, y, w - 26, h - y - 8), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap,
+                   "\u25b8 " + obj if obj else "")
+        p.end()
+
+
+class CombatLogPanel(QFrame):
+    """COMBAT LOG card fed by the read-only Game.log watcher (bridge 'combat' snapshots)."""
+
+    KIND = {"kill": ("KILL", "#2de88a"), "death": ("DEATH", "#ff3b4e"), "ship_kill": ("SHIP", "#ffaa22"),
+            "ship_loss": ("SHIP", "#ff8a3b"), "nearby": ("NEAR", "#5d84a6"),
+            "missile_lock": ("LOCK", "#ffb62e"), "shield_hit": ("HIT", "#ffb62e"),
+            "hull_hit": ("HIT", "#ffb62e"), "injury": ("HIT", "#ffb62e")}
+
+    def __init__(self, on_clear=None, rows: int = 6, compact: bool = False, parent=None, on_sync=None):
+        super().__init__(parent)
+        self.setObjectName("combatlog")
+        self.setStyleSheet("#combatlog{background:#050e19;border:1px solid #1b5c7d;}")
+        self.rows = rows
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 3, 8, 4)
+        v.setSpacing(2)
+        h = QHBoxLayout()
+        h.setSpacing(6)
+        self.title = lab("COMBAT LOG", "h3")
+        h.addWidget(self.title, 0)
+        self.stats = lab("", "combatstats")
+        self.stats.setTextFormat(Qt.RichText)
+        self.stats.setStyleSheet("font-size:12px;font-weight:800;padding:0 4px;")
+        h.addWidget(self.stats, 0)
+        h.addStretch(1)
+        # NB-42: manual SYNC (re-read Game.log now) beside a larger, easy-to-tap CLR on the right of the header
+        self.sync = Btn("SYNC", cut=4.0)
+        self.sync.setObjectName("combatsync")
+        self.sync.setFixedSize(62, 30)
+        self.sync.setStyleSheet("#combatsync{font-size:12px;font-weight:800;color:#7fe6ff;}"
+                                "#combatsync[synced='1']{color:#2de88a;}")
+        self.sync.setToolTip("SYNC: read Game.log now and refresh the combat log")
+        self.sync.setFocusPolicy(Qt.NoFocus)
+        if on_sync:
+            self.sync.clicked.connect(lambda _=False: on_sync())
+        h.addWidget(self.sync, 0)
+        self.clr = Btn("CLR", cut=4.0)
+        self.clr.setObjectName("combatclr")
+        self.clr.setFixedSize(58, 30)
+        self.clr.setStyleSheet("#combatclr{font-size:13px;font-weight:800;}")
+        self.clr.setToolTip("Clear the combat log and session counters")
+        self.clr.setFocusPolicy(Qt.NoFocus)
+        if on_clear:
+            self.clr.clicked.connect(lambda _=False: on_clear())
+        h.addWidget(self.clr, 0)
+        v.addLayout(h)
+        self.body = QLabel("")
+        self.body.setTextFormat(Qt.RichText)
+        self.body.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.body.setWordWrap(False)
+        self.body.setStyleSheet(f"font-family:{MONO_FONT};font-size:{12 if compact else 13}px;color:#dff6ff;")
+        self.body.setFocusPolicy(Qt.NoFocus)
+        v.addWidget(self.body, 1)
+        self.snap = None
+        self.set_combat(None)
+
+    def flash_synced(self, ok: bool = True):
+        self.sync.setText("SYNCED" if ok else "SYNC?")
+        self.sync.setProperty("synced", "1" if ok else "0")
+        self.sync.style().unpolish(self.sync)
+        self.sync.style().polish(self.sync)
+        QTimer.singleShot(1200, self._unsync)
+
+    def _unsync(self):
+        try:
+            self.sync.setText("SYNC")
+            self.sync.setProperty("synced", "0")
+            self.sync.style().unpolish(self.sync)
+            self.sync.style().polish(self.sync)
+        except RuntimeError:
+            pass
+
+    @staticmethod
+    def _esc(t) -> str:
+        return (str(t or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+    def set_combat(self, snap):
+        self.snap = snap if isinstance(snap, dict) else None
+        s = (self.snap or {}).get("stats") or {}
+        self.stats.setText(
+            f"<span style='color:#2de88a'>{L('PVP')} {int(s.get('kills_pvp') or 0)}</span> · "
+            f"<span style='color:#28e0ff'>{L('NPC')} {int(s.get('kills_npc') or 0)}</span> · "
+            f"<span style='color:#ff3b4e'>{L('D')} {int(s.get('deaths') or 0)}</span> · "
+            f"<span style='color:#ffaa22'>{L('SHIPS')} {int(s.get('ships_destroyed') or 0)}</span>")
+        evs = (self.snap or {}).get("events") or []
+        if not evs:
+            msg = L("No combat events yet") if (self.snap or {}).get("log_found") else L("Waiting for Game.log")
+            self.body.setText(f"<span style='color:#5d84a6'>{self._esc(msg)}</span>")
+            return
+        out = []
+        for e in evs[:self.rows]:
+            tag, col = self.KIND.get(e.get("kind"), ("NEAR", "#5d84a6"))
+            npc = bool(e.get("is_npc"))
+            pill = L("NPC") if npc else L("PVP")
+            kind = e.get("kind")
+            tele = e.get("type") == "telemetry" or kind in ("missile_lock", "shield_hit", "hull_hit", "injury")
+            if tele:
+                txt = e.get("summary") or str(kind or "").replace("_", " ").upper()
+            elif kind == "death":
+                who = e.get("killer_display") or e.get("killer") or "?"
+                npc = bool(e.get("killer_is_npc"))
+                pill = L("NPC") if npc else L("PVP")
+                txt = f"{L('by')} {who}"
+            elif kind == "ship_loss":
+                who = e.get("killer_display") or e.get("killer") or "?"
+                pill = L("NPC") if e.get("killer_is_npc") else L("PVP")
+                txt = f"{e.get('vehicle') or ''} {L('by')} {who}".strip()
+            elif kind == "ship_kill":
+                txt = e.get("vehicle") or e.get("other") or "?"
+            elif kind == "nearby":
+                txt = (e.get("vehicle") or e.get("victim_display") or e.get("victim") or "?") + (f" ← {e.get('killer_display') or e.get('killer')}" if e.get("killer") else "")
+            else:
+                txt = e.get("other_display") or e.get("other") or e.get("victim") or "?"
+            wpn = e.get("weapon") or ""
+            try:
+                hhmm = time.strftime("%H:%M", time.localtime(float(e.get("ts_unix") or 0)))
+            except Exception:
+                hhmm = ""
+            pcol = "#7fa6c4" if npc else "#ffd27a"
+            line = (f"<span style='color:{col};font-weight:800'>{self._esc(L(tag))}</span> "
+                    + ("" if tele else f"<span style='color:{pcol}'>[{self._esc(pill)}]</span> ")
+                    + f"<span style='color:#dff6ff'>{self._esc(txt)}</span>"
+                    + (f" <span style='color:#7fa6c4'>· {self._esc(wpn)}</span>" if wpn else "")
+                    + f" <span style='color:#5d84a6'>{hhmm}</span>")
+            out.append(line)
+        self.body.setText("<div style='line-height:125%'>" + "<br>".join(out) + "</div>")
+
+
 class NativeDash(QWidget):
     def __init__(self, client: BridgeClient | None, geom=(0, 1440, 2560, 720), topmost=True, probe=False):
+        if i18n is not None:
+            i18n.set_language(_i18n_saved_pref())
         super().__init__(None)
         self.client, self.geom, self.topmost = client, geom, topmost
         self.m = dm.Model()
@@ -3010,6 +4750,11 @@ class NativeDash(QWidget):
         self._quit_armed = False
         self._jettison_armed = False
         self.view_override = None
+        import demo_sim
+        self._demo_sim = demo_sim
+        self.auto_view = demo_sim.AutoView()
+        self.demo: dict = {}
+        self.guide = SetupGuideDialog(self)
         self._last_loco = None
         flags = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
         if topmost:
@@ -3072,14 +4817,37 @@ class NativeDash(QWidget):
         msl = QHBoxLayout(self.modeSelBox)
         msl.setContentsMargins(0, 0, 0, 0)
         msl.setSpacing(4)
-        for mk in ("FLIGHT", "MINING", "FPS"):
+        for mk in ("FLIGHT", "MINING", "FPS", "NAV"):
             b = Btn(mk, cut=5.0)
             b.setObjectName("modeBtn")
             b.setFixedSize(72, 30)
             b.clicked.connect(lambda _=False, k=mk: self.set_view_mode(k))
             self.modeSel[mk] = b
             msl.addWidget(b)
+        self.autoPill = lab("AUTO", "tstrip")
+        self.autoPill.setAlignment(Qt.AlignCenter)
+        self.autoPill.setFixedSize(52, 30)
+        self.autoPill.setStyleSheet("color:#b8f6ff;border:1px solid #2f8fb3;background:#07202e;font-weight:900;")
+        self.autoPill.setToolTip("Auto-view is on: views switch with flight state")
+        self.autoPill.hide()
+        msl.addWidget(self.autoPill)
         self.statusl = lab("connecting…", "status")
+        self.vgBtn = Btn("VG POI", cut=5.0)
+        self.vgBtn.setObjectName("vgBtn")
+        self.vgBtn.setFixedSize(74, 30)
+        self.vgBtn.setToolTip("Open VerseGuide POI search in the browser")
+        self.vgBtn.clicked.connect(lambda: vg_open_browser(vg_open_url(self.vg)))
+        self.vg = None
+        self.afkBtn = Btn("AFK", cut=5.0)
+        self.afkBtn.setObjectName("afkBtn")
+        self.afkBtn.setFixedSize(70, 30)
+        self.afkBtn.setToolTip("AFK macro: step forward, step back, [")
+        self.afkBtn.clicked.connect(self.toggle_afk)
+        self._afk_on = False
+        self._afk_pulse = False
+        self._afk_timer = QTimer(self)
+        self._afk_timer.timeout.connect(self._afk_tick)
+        self.extras: dict = {}
         self.cfgBtn = Btn("CONFIG", cut=5.0)
         self.cfgBtn.setObjectName("cfgBtn")
         self.cfgBtn.setFixedSize(90, 30)
@@ -3092,6 +4860,11 @@ class NativeDash(QWidget):
         self.quitBtn.setObjectName("quitBtn")
         self.quitBtn.setFixedSize(92, 30)
         self.quitBtn.clicked.connect(self.on_quit_click)
+        self.txOverlay = TxMissionOverlay(self)   # floating mission card disabled for now
+        self.txOverlay.set_contract = lambda ct: None
+        self._tx_timer = QTimer(self)
+        self._tx_timer.timeout.connect(lambda: self.txOverlay.update() if self.txOverlay.isVisible() else None)
+        self._tx_timer.start(1000)
         self._quit_timer = QTimer(self)
         self._quit_timer.setSingleShot(True)
         self._quit_timer.timeout.connect(self._reset_quit)
@@ -3100,7 +4873,35 @@ class NativeDash(QWidget):
             hdr.addWidget(w, 0)
         self.modeBtn.hide()
         hdr.addWidget(self.telemStrip, 1)
+        self.txVerse = lab("", "tstrip")
+        self.txVerse.setAlignment(Qt.AlignCenter)
+        self.txVerse.setToolTip("Star Citizen universe time")
+        self.txVerse.hide()
+        hdr.addWidget(self.txVerse, 0)
+        self.txArm = lab("", "tstrip")
+        self.txArm.setAlignment(Qt.AlignCenter)
+        self.txArm.setStyleSheet("color:#0b1a12;background:#ffc24a;border:1px solid #ffd98a;font-weight:900;padding:2px 8px;")
+        self.txArm.hide()
+        hdr.addWidget(self.txArm, 0)
+        self.txNvg = lab("", "tstrip")
+        self.txNvg.setAlignment(Qt.AlignCenter)
+        self.txNvg.setStyleSheet("color:#b6ffcf;background:#06301c;border:1px solid #2de88a;font-weight:900;padding:2px 8px;")
+        self.txNvg.hide()
+        hdr.addWidget(self.txNvg, 0)
         hdr.addWidget(self.statusl, 0)
+        self.demoPill = Btn("DEMO", "warn", cut=5.0)
+        self.demoPill.setFixedSize(196, 30)
+        self.demoPill.setToolTip("Demo mode is running simulated telemetry - tap to open CONFIG")
+        self.demoPill.clicked.connect(self.open_demo_config)
+        self.demoPill.hide()
+        hdr.addWidget(self.demoPill, 0)
+        hdr.addWidget(self.vgBtn, 0)
+        hdr.addWidget(self.afkBtn, 0)
+        self._qrf_state = "idle"      # idle | armed | sending
+        self._qrf_timer = QTimer(self)
+        self._qrf_timer.setSingleShot(True)
+        self._qrf_timer.timeout.connect(self._qrf_reset)
+        self.qrf: dict = {}
         hdr.addWidget(self.cfgBtn, 0)
         hdr.addWidget(self.mute, 0)
         hdr.addWidget(self.quitBtn, 0)
@@ -3122,7 +4923,14 @@ class NativeDash(QWidget):
         root.addLayout(body, 1)
 
         self.config = ConfigPanel(self)
+        self._lang_pref = i18n.current_pref() if i18n else "auto"
+        self._extras_poll = QTimer(self)
+        self._extras_poll.timeout.connect(lambda: self.extras_call("/api/extras"))
+        self._extras_poll.start(5000)
+        QTimer.singleShot(1500, lambda: self.extras_call("/api/extras"))
         self.presetPanel = PowerPresetPanel(self)
+        if i18n is not None and i18n.current_lang() != "en":
+            self.retranslate()          # labels built in English by Qt constructors -> active language
         self.keypad = Keypad(self, lambda v: self.send({"type": "apex", "cmd": "wall_manual", "value": v}))
         self.toastl = lab("", "toast")
         self.toastl.setParent(self)
@@ -3218,21 +5026,8 @@ class NativeDash(QWidget):
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(7)
-        v.addWidget(lab("PILOT VITALS", "h3"), 0)
-        self.vitals = {}
-        for key, label, col in (("health", "HEALTH", C_GREEN), ("oxygen", "OXYGEN", C_CYAN),
-                                ("hunger", "HUNGER", C_AMBER), ("thirst", "THIRST", C_CYAN)):
-            g = SegGauge(label, col)
-            self.vitals[key] = g
-            v.addWidget(g, 3)
-        row = QHBoxLayout()
-        row.setSpacing(7)
-        self.vitalTiles = {}
-        for key, label in (("body_temperature", "BODY TEMP"), ("heart_rate", "HEART RATE"), ("intoxication", "INTOXICATION")):
-            t = StatTile(label)
-            self.vitalTiles[key] = t
-            row.addWidget(t, 1)
-        v.addLayout(row, 2)
+        self.vitalsPanel = VitalsPanel()
+        v.addWidget(self.vitalsPanel, 1)
         return box
 
     # ---- CENTER COLUMN: Holographic Ship MFD Centerpiece (or Ping Signature Scanner in Mining Mode)
@@ -3248,16 +5043,23 @@ class NativeDash(QWidget):
         fw.addWidget(self.compass, 0)
 
         # Row 2: slim 1x10 caution & systems strip
-        ch = QHBoxLayout()
-        ch.addWidget(lab("CAUTION & SYSTEMS BANK", "h3"))
-        ch.addStretch(1)
+        # Environmental / IFCS readouts (ATMO / GRAV / WIND + WINGS / BUFFET / IFCS flags) moved to the
+        # bottom of the right Systems bank, where they are larger and the warning-light strip stays clean.
+        self.txFlags = lab("", "tstrip")
+        self.txFlags.setTextFormat(Qt.RichText)
+        self.txFlags.setAlignment(Qt.AlignCenter)
+        self.txFlags.setWordWrap(True)
+        self.txFlags.setStyleSheet("font-size:14px;font-weight:800;padding:0 6px;")
+        self.txFlags.hide()
         self.ifcsPills = {}
         for key in ("atmo", "grav", "wind"):
             pl = IfcsPill(key)
+            pl.big = True
+            pl.setFixedHeight(34)
+            pl.setMinimumWidth(90)
+            pl.setMaximumWidth(16777215)
+            pl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             self.ifcsPills[key] = pl
-            ch.addWidget(pl, 0)
-        ch.addSpacing(4)
-        fw.addLayout(ch)
         ag = QGridLayout()
         ag.setSpacing(5)
         self.annCenter = {}
@@ -3290,7 +5092,6 @@ class NativeDash(QWidget):
         wv.setSpacing(4)
         wh = QHBoxLayout()
         wh.setSpacing(6)
-        wh.addWidget(lab("WPN / FC", "h3"))
         self.wpnPreset = lab("PRESET —", "wpnpreset")
         wh.addStretch(1)
         # Weapon group / preset cycling: real touch buttons flanking the live preset name
@@ -3308,14 +5109,32 @@ class NativeDash(QWidget):
         wh.addWidget(self.wpnNextBtn, 0)
         wv.addLayout(wh)
         self.weaponRack = WeaponRack(compact=True)
-        wv.addWidget(self.weaponRack, 1)      # list area absorbs the spare height
+        self.weaponRack.hide()                # individual weapons list dropped (kept off-layout for data updates)
+        # Big thumb-friendly MSL -/+ and SUB prev/next buttons in the freed weapons-list space
+        bigrow = QHBoxLayout()
+        bigrow.setSpacing(10)
+        bigrow.setContentsMargins(0, 4, 0, 4)
+        self.mslSubBtns = {}
+        for txt, bind, tip in (("MSL −", "missile_count_dec", "Armed missiles -"),
+                               ("MSL +", "missile_count_inc", "Armed missiles +"),
+                               ("SUB ◀", "subtarget_prev", "Previous sub-target"),
+                               ("SUB ▶", "subtarget_next", "Next sub-target")):
+            bb = Btn(txt, cut=8.0)
+            bb.setObjectName("mslsub")
+            bb.setToolTip(tip)
+            bb.setStyleSheet("#mslsub{font-size:26px;font-weight:900;}")
+            bb.setMinimumHeight(64)
+            bb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            bb.clicked.connect(lambda _=False, k=bind: self.press(k))
+            self.mslSubBtns[bind] = bb
+            bigrow.addWidget(bb, 1)
+        wv.addLayout(bigrow, 1)
         fcrow = QHBoxLayout()
         fcrow.setSpacing(6)
         self.fcChips = {}
         for cid, label, act in (("gimbal", "GIMBAL", "v_weapon_gimbals_state_toggle"),
                                 ("stagger", "STAGGER", "v_weapon_staggered_fire_toggle"),
-                                ("piptype", "LAG/LEAD PIP", "v_weapon_pip_toggle_lead_lag"),
-                                ("precision", "PRECISION", "v_weapon_pip_prec_line_toggle")):
+                                ("piptype", "LAG/LEAD PIP", "v_weapon_pip_toggle_lead_lag")):
             b = Btn(label, led=True, cut=5.0)
             b.setObjectName("fcchip")
             b.setFixedHeight(42)
@@ -3324,10 +5143,24 @@ class NativeDash(QWidget):
             self.fcChips[cid] = b
             fcrow.addWidget(b, 1)
         wv.addLayout(fcrow)                   # FC buttons anchored at the bottom of the WPN / FC card
-        stack.addWidget(self.wpnPanel, 1)
+        # Combat feed (Game.log): takes the top slot, the QUANTUM / location window moves up and becomes
+        # central, and the (slightly shrunk) WPN / FC buttons sit underneath it.
+        self.combatFlight = CombatLogPanel(self.clear_combat, rows=4, compact=True, on_sync=self.sync_combat)
+        self.qrfBtnFlight = self._make_qrf_btn(40)
+        stack.addWidget(self.qrfBtnFlight, 0)      # NB-41: QRF above the COMBAT LOG
+        stack.addWidget(self.combatFlight, 5)
         self.navCard = BottomCards(part="nav")
-        self.navCard.setFixedHeight(172)
-        stack.addWidget(self.navCard, 0)
+        self.navCard.setMinimumHeight(150)
+        stack.addWidget(self.navCard, 6)
+        for bb in self.mslSubBtns.values():
+            bb.setMinimumHeight(40)
+            bb.setStyleSheet("#mslsub{font-size:20px;font-weight:900;}")
+        for bb in self.fcChips.values():
+            bb.setFixedHeight(30)
+        for bb in (self.wpnPrevBtn, self.wpnNextBtn):
+            bb.setFixedSize(40, 24)
+        self.wpnPanel.setMaximumHeight(112)
+        # WPN / FC panel is built here but lives in the right Systems bank (see _right)
         u.addLayout(stack, 46)
 
         self.fuelLeg = BottomCards(part="fuel")
@@ -3376,6 +5209,9 @@ class NativeDash(QWidget):
         self.fpsCenter = self._fps_center()
         v.addWidget(self.fpsCenter, 1)
         self.fpsCenter.hide()
+        self.navPanel = NavPanel(self)
+        v.addWidget(self.navPanel, 1)
+        self.navPanel.hide()
         return p
 
     def _fps_center(self):
@@ -3383,17 +5219,23 @@ class NativeDash(QWidget):
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(7)
+        self.fpsCompass = CompassStrip()
+        self.fpsCompass.setObjectName("fpsCompass")
+        # FPS compass ~50% larger than the flight compass (48 px -> 72 px), scaled ticks/labels
+        self.fpsCompass.setMinimumHeight(72)
+        self.fpsCompass.setMaximumHeight(72)
+        self.fpsCompass.k = 1.5
+        v.addWidget(self.fpsCompass, 0)
         self.atmoBanner = AtmoBanner()
         v.addWidget(self.atmoBanner, 0)
-        env = QHBoxLayout()
-        env.setSpacing(7)
-        self.envTiles = {}
-        for key, label in (("ext_temp", "EXTERNAL TEMP"), ("radiation", "AMBIENT RADIATION"),
-                           ("gravity", "GRAVITY"), ("pressure", "PRESSURE")):
-            t = StatTile(label)
-            self.envTiles[key] = t
-            env.addWidget(t, 1)
-        v.addLayout(env, 2)
+        # NB-41: QRF + COMBAT LOG moved up into the center, above the Environment / location block
+        self.qrfBtnFps = self._make_qrf_btn(44)
+        v.addWidget(self.qrfBtnFps, 0)
+        self.combatFps = CombatLogPanel(self.clear_combat, rows=4, on_sync=self.sync_combat)
+        v.addWidget(self.combatFps, 3)
+        self.envPanel = EnvPanel()
+        self.envTiles = self.envPanel.envTiles
+        v.addWidget(self.envPanel, 5)     # taller so each gauge row has room for label + pointer + bar
         info = QHBoxLayout()
         info.setSpacing(7)
         # location / jurisdiction / armistice + contract
@@ -3598,6 +5440,7 @@ class NativeDash(QWidget):
         self.rightPanel = p
         self.rightTitle = lab("SHIP SYSTEMS & FLIGHT TOGGLES", "h3")
         v.addWidget(self.rightTitle, 0)
+        self.rightTitle.hide()          # redundant group header dropped (buttons are self-explanatory)
 
         # 1) Top: 2x5 Annunciator Caution Light Bank (Mining mode only; Flight shows the larger center bank)
         self.annBox = QWidget()
@@ -3615,9 +5458,10 @@ class NativeDash(QWidget):
         self.flightBank = QWidget()
         fb = QVBoxLayout(self.flightBank)
         fb.setContentsMargins(0, 4, 0, 0)
-        fb.setSpacing(8)
+        fb.setSpacing(6)
 
-        fb.addWidget(lab("SHIP SYSTEMS", "h3"), 0)
+        # NB-41: Environmental / IFCS readout (ATMO / GRAV / WIND + WINGS / BUFFET / IFCS) at the top of the
+        # Systems button stack, right above LAMP / GEAR / DOORS: big readable pills
         ug = QGridLayout()
         ug.setSpacing(7)
         self.utilBtns = {}
@@ -3632,7 +5476,7 @@ class NativeDash(QWidget):
         for idx, (uid, lbl, kind, target) in enumerate(util_specs):
             b = Btn(lbl, led=True, cut=7.0)
             b.setObjectName("ubtn")
-            b.setMinimumHeight(54)
+            b.setMinimumHeight(44)
             if kind == "key":
                 b.clicked.connect(lambda _=False, k=target: self.press(k))
             else:
@@ -3641,7 +5485,7 @@ class NativeDash(QWidget):
             ug.addWidget(b, idx // 3, idx % 3)
         fb.addLayout(ug, 2)
 
-        fb.addWidget(lab("FLIGHT TOGGLES", "h3"), 0)
+        fb.addWidget(self._thin_div(), 0)
         tg = QGridLayout()
         tg.setSpacing(7)
         self.toggleBtns = {}
@@ -3661,7 +5505,7 @@ class NativeDash(QWidget):
         for idx, (tid, lbl, act) in enumerate(toggle_specs):
             b = Btn(lbl, led=True, cut=7.0)
             b.setObjectName("ubtn")
-            b.setMinimumHeight(50)
+            b.setMinimumHeight(42)
             if tid in toggle_key_only:
                 b.clicked.connect(lambda _=False, k=toggle_key_only[tid]: self.press(k))
             else:
@@ -3671,9 +5515,23 @@ class NativeDash(QWidget):
         self.utilBtns["spd_lim"] = self.toggleBtns["spd_lim"]
         fb.addLayout(tg, 2)
 
+        # WPN / FC (moved out of the center Flight column)
+        self.wpnPanel.setMaximumHeight(16777215)
+        wpv = self.wpnPanel.layout()
+        wpv.setContentsMargins(8, 3, 8, 5)
+        wpv.setSpacing(4)
+        for bb in self.mslSubBtns.values():
+            bb.setMinimumHeight(38)
+            bb.setMaximumHeight(52)
+            bb.setStyleSheet("#mslsub{font-size:19px;font-weight:900;}")
+        for bb in self.fcChips.values():
+            bb.setFixedHeight(34)
+        for bb in (self.wpnPrevBtn, self.wpnNextBtn):
+            bb.setFixedSize(42, 24)
+        fb.addWidget(self.wpnPanel, 3)
+
         # Countermeasures Bank
         cm_hdr = QHBoxLayout()
-        cm_hdr.addWidget(lab("COUNTERMEASURES", "h3"))
         cm_hdr.addStretch(1)
         self.cmCount = lab("DECOY — · NOISE —", "cmcnt")
         cm_hdr.addWidget(self.cmCount)
@@ -3686,7 +5544,7 @@ class NativeDash(QWidget):
             self.cmLaunch[k] = None
             b = Btn(t, "warn", cut=8.0)
             b.setObjectName("cmbtn")
-            b.setMinimumHeight(64)
+            b.setMinimumHeight(46)
             b.clicked.connect(lambda _=False, k=k: self.press(k))
             self.cmLaunch[k] = b
             cm_main.addWidget(b, 1)
@@ -3701,7 +5559,22 @@ class NativeDash(QWidget):
             b.clicked.connect(lambda _=False, k=k: self.press(k))
             cm_sub.addWidget(b, 1)
         fb.addLayout(cm_sub, 0)
+        self.envStrip = QWidget()
+        es = QVBoxLayout(self.envStrip)
+        es.setContentsMargins(0, 0, 0, 0)
+        es.setSpacing(4)
+        er = QHBoxLayout()
+        er.setSpacing(6)
+        for key in ("atmo", "grav", "wind"):
+            er.addWidget(self.ifcsPills[key], 1)
+        es.addLayout(er)
+        es.addWidget(self.txFlags, 0)
+        # NB-41: env strip goes to the top of the Systems button stack, right above LAMP / GEAR / DOORS
+        fb.insertWidget(0, self._thin_div(), 0)
+        fb.insertWidget(0, self.envStrip, 0)
 
+        # QRF / MAYDAY panic button (hazard stripes) - only shown once QRF is configured & enabled
+        self.qrfBtn = self._make_qrf_btn(50)      # Mining view only (Flight/FPS use the button under COMBAT LOG)
         v.addWidget(self.flightBank, 1)
 
         # 3) Mining Mode Bank: LASER MODE + MOD 1/2/3 (beam power dial lives in the center panel)
@@ -3777,6 +5650,12 @@ class NativeDash(QWidget):
         fv = QVBoxLayout(self.fpsRight)
         fv.setContentsMargins(0, 4, 0, 0)
         fv.setSpacing(8)
+        self.fpsAfkBtn = Btn("AFK", cut=8.0)
+        self.fpsAfkBtn.setObjectName("fpsAfkBtn")
+        self.fpsAfkBtn.setMinimumHeight(60)
+        self.fpsAfkBtn.setToolTip("AFK macro: step forward, step back, [")
+        self.fpsAfkBtn.clicked.connect(self.toggle_afk)
+        fv.addWidget(self.fpsAfkBtn, 0)
         fg = QGridLayout()
         fg.setSpacing(8)
         self.fpsBtns = {}
@@ -3806,6 +5685,8 @@ class NativeDash(QWidget):
         fv.addLayout(fg, 1)
         v.addWidget(self.fpsRight, 1)
         self.fpsRight.hide()
+        v.addSpacing(6)
+        v.addWidget(self.qrfBtn, 0)      # Mining right bank only, once QRF is configured
         return p
 
     # ------------------------------------------------------------------ styling
@@ -4014,6 +5895,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.config.reposition()
         if getattr(self, "presetPanel", None) is not None and not self.presetPanel.isHidden():
             self.presetPanel.reposition()
+        if getattr(self, "txOverlay", None) is not None:
+            self.txOverlay.place()
         if (self.width(), self.height()) != self.logical_geom()[2:]:
             QTimer.singleShot(0, self.enforce_geometry)
 
@@ -4060,6 +5943,196 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         return False, 0
 
     # ------------------------------------------------------------------ io
+
+    # ---------------------------------------------------------- 5.0 batch extras
+    def set_ui_language(self, code):
+        """CONFIG language button: switch live, save to the bridge (dash_extras.json), fall back to the file."""
+        code = str(code or "auto").lower()
+        self._lang_pref = code
+        if i18n is not None:
+            i18n.set_language(code)
+        self.extras["language"] = code
+        self.retranslate()
+
+        def saved(res):
+            if not (isinstance(res, dict) and res.get("ok")):
+                try:
+                    f = Path(__file__).resolve().parent / "dash_extras.json"
+                    d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+                    d["language"] = code
+                    f.write_text(json.dumps(d, indent=1), encoding="utf-8")
+                except Exception:
+                    pass
+        self.extras_call("/api/extras/settings", {"language": code}, saved)
+
+    def retranslate(self):
+        """Re-label every widget from its current text (English or previous language) and repaint canvases."""
+        app = QApplication.instance()
+        widgets = list(app.allWidgets()) if app is not None else []
+        for w in widgets + [self]:
+            try:
+                if isinstance(w, TwoLineBtn):
+                    w.setText(w.primary())
+                    w.update()
+                elif isinstance(w, (QPushButton, QLabel)):
+                    txt = w.text()
+                    new = L(txt)
+                    if new != txt:
+                        if isinstance(w, I18nLabel) or isinstance(w, Btn):
+                            w.setText(txt)          # hooks translate
+                        else:
+                            w.setText(new)
+                if isinstance(w, QWidget):
+                    w.update()
+            except RuntimeError:
+                pass
+        cfg = getattr(self, "config", None)
+        if cfg is not None:
+            try:
+                cfg.refresh_language_buttons()
+                cfg.refresh_extras()
+            except Exception:
+                pass
+        try:
+            self.apply_extras()
+        except Exception:
+            pass
+
+    def extras_call(self, path, body=None, done=None, method=None):
+        """Call a bridge extras endpoint off the UI thread; deliver the JSON back on the UI thread."""
+        base = self.api_base
+
+        def work():
+            res = extras_http(base, path, body, method=method)
+            try:
+                QTimer.singleShot(0, self, lambda: self._extras_done(res, done))
+            except RuntimeError:
+                pass   # window already closed
+        threading.Thread(target=work, daemon=True).start()
+
+    def _extras_done(self, res, done):
+        if isinstance(res, dict) and (res.get("afk") or res.get("decoy") or res.get("voice")):
+            for k in ("afk", "decoy", "voice", "actions", "telemetry_cfg", "language"):
+                if k in res:
+                    self.extras[k] = res[k]
+            self.apply_extras()
+        if done:
+            done(res)
+
+    def apply_extras(self):
+        if i18n is not None and "language" in self.extras:
+            pref = str(self.extras.get("language") or "auto").lower()
+            if pref != getattr(self, "_lang_pref", None):
+                self._lang_pref = pref
+                i18n.set_language(pref)
+                QTimer.singleShot(0, self, self.retranslate)
+        on = bool((self.extras.get("afk") or {}).get("on"))
+        self._afk_on = on
+        self.afkBtn.setText("AFK ON" if on else "AFK")
+        fps_afk = getattr(self, "fpsAfkBtn", None)
+        if fps_afk is not None:
+            fps_afk.setText("AFK ON" if on else "AFK")
+        if on and not self._afk_timer.isActive():
+            self._afk_timer.start(700)
+        elif not on:
+            self._afk_timer.stop()
+            self.afkBtn.set_base("")
+            if fps_afk is not None:
+                fps_afk.set_base("")
+        cfg = getattr(self, "config", None)
+        if cfg is not None and hasattr(cfg, "refresh_extras"):
+            cfg.refresh_extras()
+
+    def _afk_tick(self):
+        self._afk_pulse = not self._afk_pulse
+        self.afkBtn.set_base("warn" if self._afk_pulse else "mining")
+        fps_afk = getattr(self, "fpsAfkBtn", None)
+        if fps_afk is not None:
+            fps_afk.set_base("warn" if self._afk_pulse else "mining")
+
+    def _thin_div(self):
+        d = QFrame()
+        d.setFixedHeight(1)
+        d.setStyleSheet("background:#1b4a66;border:0;")
+        return d
+
+    def _make_qrf_btn(self, height):
+        b = QrfHazardBtn()
+        b.setObjectName("qrfBtn")
+        b.setFixedHeight(height)
+        b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        b.setToolTip("QRF / MAYDAY: press and hold for 1.5 s to send your location to the org #qrf Discord channel")
+        b.holdDone.connect(self.qrf_hold_done)
+        b.hide()
+        return b
+
+    def _qrf_buttons(self):
+        return [b for b in (getattr(self, "qrfBtn", None), getattr(self, "qrfBtnFlight", None),
+                            getattr(self, "qrfBtnFps", None)) if b is not None]
+
+    def sync_qrf_buttons(self):
+        q = getattr(self, "qrf", None) or {}
+        show = bool(q.get("configured")) and bool(q.get("enabled", True))
+        try:
+            vm = self.view_mode()
+        except Exception:
+            vm = "FLIGHT"
+        for b, want in ((getattr(self, "qrfBtnFlight", None), vm not in ("FPS", "MINING")),
+                        (getattr(self, "qrfBtnFps", None), vm == "FPS"),
+                        (getattr(self, "qrfBtn", None), vm in ("MINING", "NAV"))):   # NAV hides the center column
+            if b is not None and b.isVisible() != (show and want):
+                b.setVisible(show and want)
+
+    # ------------------------------------------------------------ Discord QRF / MAYDAY (1.5 s hold-to-send)
+    def apply_qrf(self, q):
+        if not isinstance(q, dict):
+            return
+        self.qrf = {**(getattr(self, "qrf", None) or {}), **q}
+        self.sync_qrf_buttons()
+        show = bool(self.qrf.get("configured")) and bool(self.qrf.get("enabled", True))
+        if True:
+            if not show and getattr(self, "_qrf_state", "idle") != "idle":
+                self._qrf_reset()
+        cfg = getattr(self, "config", None)
+        if cfg is not None and hasattr(cfg, "refresh_qrf"):
+            cfg.refresh_qrf()
+
+    def _qrf_reset(self):
+        self._qrf_state = "idle"
+        self._qrf_timer.stop()
+        for b in self._qrf_buttons():
+            b.reset_hold()
+            b.setText(QrfHazardBtn.REST)
+            b.set_mode("idle")
+
+    def qrf_tap(self):
+        """Kept for compatibility: a plain tap never sends; only a completed 1.5 s hold does."""
+        return
+
+    def qrf_hold_done(self):
+        st = getattr(self, "_qrf_state", "idle")
+        if st == "sending":
+            return
+        self._qrf_timer.stop()
+        self._qrf_state = "sending"
+        for b in self._qrf_buttons():
+            b.reset_hold()
+            b.setText(L("SENDING…"))
+            b.set_mode("sending")
+
+        def done(res):
+            res = res or {}
+            ok = bool(res.get("ok"))
+            for b in self._qrf_buttons():
+                b.setText((L("QRF SENT") + " ✓") if ok else L("QRF FAILED"))
+                b.set_mode("sent" if ok else "failed")
+            self.toast(L("QRF alert sent to Discord") if ok else str(res.get("error") or res.get("message") or L("QRF FAILED")))
+            self._qrf_timer.start(2500)
+        self.extras_call("/api/qrf/send", {"test": False}, done=done)
+
+    def toggle_afk(self):
+        self.extras_call("/api/afk", {"on": not self._afk_on})
+
     def send(self, obj) -> bool:
         ok = bool(self.client and self.client.send(obj))
         if not ok:
@@ -4134,6 +6207,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
 
     def set_view_mode(self, mode: str):
         """Top-bar FLIGHT / MINING / FPS selector (manual view choice)."""
+        self.auto_view.manual(time.monotonic())
         self.view_override = mode
         if mode in ("FLIGHT", "MINING"):
             self.m.APEX["manual_mode"] = mode
@@ -4145,7 +6219,84 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.send({"type": "apex", "cmd": "mode", "mode": "FLIGHT"})
         self.dirty = True
 
+    def auto_view_on(self) -> bool:
+        return bool(self.prefs.get("auto_view"))
+
+    def open_demo_config(self):
+        if self.config.isHidden():
+            self.config.open()
+        try:
+            self.config.show_section("pair")
+        except Exception:
+            pass
+
+    def apply_demo(self, d):
+        if isinstance(d, dict):
+            self.demo = d
+            self.dirty = True
+
+    def refresh_tx(self, tx):
+        """Remaining 5.0 telemetry extras: header pills (auto-hidden when inactive) + floating mission card."""
+        vc = dm.tx_verse_clock(tx.get("verse_time_ms"))
+        set_text(self.txVerse, (L("VERSE") + " " + vc) if vc else "")
+        self.txVerse.setVisible(bool(vc))
+        set_text(self.txArm, L("ARMISTICE"))
+        self.txArm.setVisible(bool(tx.get("armistice")))
+        set_text(self.txNvg, L("NVG"))
+        self.txNvg.setVisible(bool(tx.get("light_amp")))
+        bits = []
+        tr_ = tx.get("transformation") or ""
+        if tr_ and tr_ != "RETRACTED":
+            col = "#2de88a" if tr_ == "DEPLOYED" else "#ffc24a"
+            bits.append(f"<span style='color:#7fa8c4'>{L('WINGS')}</span> <span style='color:{col};font-weight:900'>{tr_}</span>")
+        ffb = tx.get("ffb") or {}
+        sh = float(ffb.get("stick_shaker") or 0.0)
+        if sh > 0.05:
+            n = max(1, min(8, int(round(sh * 8))))
+            pulse = "#ff3b4e" if (sh > 0.6 and self.flash_on) else ("#ff7a3b" if sh > 0.6 else "#ffc24a")
+            lab_ = L("STALL") if sh > 0.6 else L("BUFFET")
+            bits.append(f"<span style='color:{pulse};font-weight:900'>{lab_} {'▮' * n}</span>"
+                        f"<span style='color:#23384a'>{'▯' * (8 - n)}</span>")
+        if float(ffb.get("gunfire") or 0.0) > 0.05:
+            bits.append("<span style='color:%s;font-weight:900'>● FIRE</span>" % ("#ff9a4a" if self.flash_on else "#a8552a"))
+        fl = tx.get("ifcs_extra") or {}
+        seated_ship = bool(M_has_vehicle(self.m))
+        if seated_ship:
+            fb = []
+            for key, name in dm.TX_IFCS_LABELS:
+                on = bool(fl.get(key)) or (key == "adv_hud_scm" and bool(fl.get("adv_hud_nav")))
+                fb.append(f"<span style='color:#9fe8ff'>{name}</span>" if on else f"<span style='color:#34506a'>{name}</span>")
+            bits.append("<span style='color:#5f8aa8'>" + L("IFCS") + "</span> " + " ".join(fb))
+        h = " <span style='color:#2a5573'>·</span> ".join(bits)
+        if self.txFlags.text() != h:
+            self.txFlags.setText(h)
+        self.txFlags.setVisible(bool(bits))
+        cfg_open = getattr(self, "config", None) is not None and self.config.isVisible()
+        self.txOverlay.hide()      # floating mission overlay removed for now (telemetry_extras still decoded)
+        if cfg_open:
+            self.config.raise_()
+
+    def refresh_pills(self):
+        av = self.auto_view_on()
+        if self.autoPill.isVisible() != av:
+            self.autoPill.setVisible(av)
+        act = bool(self.demo.get("active"))
+        if self.demoPill.isVisible() != act:
+            self.demoPill.setVisible(act)
+        if self.statusl.isVisible() == act:      # DEMO pill already says it; keeps the header uncluttered
+            self.statusl.setVisible(not act)
+        if act:
+            ph = str(self.demo.get("phase") or "")
+            set_text(self.demoPill, "DEMO" + (f" · {ph}" if ph else ""))
+
     def view_mode(self) -> str:
+        base = self._view_mode_base()
+        if self.auto_view_on():
+            return self.auto_view.choose(self.m.S, base, time.monotonic(), True, self.m.live(), "edge",
+                                         self.m.APEX.get("manual_mode") or "")
+        return base
+
+    def _view_mode_base(self) -> str:
         """Current view: manual choice wins until locomotion changes; otherwise ON_FOOT/EVA -> FPS,
         mining operator mode -> MINING, else FLIGHT."""
         loco = self.m.locomotion()
@@ -4162,6 +6313,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         return "FLIGHT"
 
     def toggle_mode(self):
+        self.auto_view.manual(time.monotonic())
         nxt = "FLIGHT" if self.m.APEX.get("manual_mode") == "MINING" else "MINING"
         self.view_override = nxt
         self.m.APEX["manual_mode"] = nxt
@@ -4194,13 +6346,90 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                 self.set_status(str(m["status"].get("text", "")))
             if self.prefs.get("mode"):
                 self.send({"type": "apex", "cmd": "mode", "mode": self.prefs["mode"]})
+            if isinstance(m.get("extras"), dict):
+                self._extras_done(m["extras"], None)
+            if isinstance(m.get("vg"), dict):
+                self.apply_vg(m["vg"])
+            if isinstance(m.get("wingman"), dict):
+                self.apply_wingman(m["wingman"])
+            if isinstance(m.get("combat"), dict):
+                self.apply_combat(m["combat"])
+            if isinstance(m.get("qrf"), dict):
+                self.apply_qrf(m["qrf"])
+            if isinstance(m.get("demo"), dict):
+                self.apply_demo(m["demo"])
+        elif m.get("type") == "extras":
+            self._extras_done(m, None)
+        elif m.get("type") == "verseguide":
+            self.apply_vg(m.get("vg"))
         elif m.get("type") == "status":
             self.set_status(str((m.get("status") or {}).get("text", "")))
         elif m.get("type") == "sync_controls_result":
             self.config.on_sync_result(m)
+        elif m.get("type") == "wingman":
+            self.apply_wingman(m.get("wingman"))
+        elif m.get("type") == "qrf":
+            self.apply_qrf(m.get("qrf"))
+        elif m.get("type") == "demo":
+            self.apply_demo(m.get("demo"))
+            self.extras_call("/api/combat", done=self.apply_combat)
+        elif m.get("type") == "combat":
+            self.apply_combat(m.get("combat"))
+        elif m.get("type") == "power_preset_apply":
+            try:
+                self.recall_preset(str(m.get("slot")))
+            except Exception:
+                pass
         if t:
             self.toast(t)
         self.dirty = True
+
+    def apply_combat(self, snap):
+        if isinstance(snap, dict) and "combat" in snap and "events" not in snap:
+            snap = snap.get("combat")
+        self.combat = snap if isinstance(snap, dict) else None
+        for pn in (getattr(self, "combatFlight", None), getattr(self, "combatFps", None)):
+            if pn is not None:
+                pn.set_combat(self.combat)
+
+    def clear_combat(self):
+        self.extras_call("/api/combat/clear", {}, done=self.apply_combat)
+
+    def sync_combat(self):
+        """Manual SYNC: ask the bridge to re-read Game.log right now, then flash SYNCED on both panels."""
+        self.extras_call("/api/combat/refresh", {}, done=self._combat_synced)
+
+    def _combat_synced(self, res):
+        self.apply_combat(res)
+        ok = isinstance(res, dict) and res.get("ok", True) is not False
+        for pn in (getattr(self, "combatFlight", None), getattr(self, "combatFps", None)):
+            if pn is not None:
+                pn.flash_synced(ok)
+
+    def apply_wingman(self, wm):
+        if not isinstance(wm, dict):
+            return
+        self.wingman = wm
+        cfg = getattr(self, "config", None)
+        if cfg is not None and hasattr(cfg, "refresh_wingman"):
+            cfg.refresh_wingman()
+
+    def apply_vg(self, vg):
+        if not isinstance(vg, dict):
+            return
+        self.vg = vg
+        for c in (getattr(self, "compass", None), getattr(self, "fpsCompass", None)):
+            if c is not None:
+                c.set_vg(vg)
+        if getattr(self, "navPanel", None) is not None and self.navPanel.isVisible():
+            self.navPanel.set_vg(vg, self._hdg_now())
+        self.dirty = True
+
+    def _hdg_now(self):
+        try:
+            return self.compass.snap.get("hdg_num")
+        except Exception:
+            return None
 
     def toggle_config(self):
         if not self.config.isHidden():
@@ -4240,37 +6469,14 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
     def render_fps(self, loc):
         M = self.m
         vt = M.vitals()
-        for key, g in self.vitals.items():
-            f = vt[key]["frac"]
-            g.set(f, f"{round(f * 100)}%" if f is not None else "—")
-        bt = vt["body_temperature"]
-        if bt["current"] is not None:
-            self.vitalTiles["body_temperature"].set(f"{bt['current']:.1f}°C", C_CYAN)
-        else:
-            self.vitalTiles["body_temperature"].set("—")
-        hr = vt["heart_rate"]
-        hr_col = C_RED if (hr is not None and (hr > 150 or hr < 40)) else (C_AMBER if (hr is not None and hr > 120) else C_GREEN)
-        self.vitalTiles["heart_rate"].set(f"{round(hr)} BPM" if hr is not None else "—", hr_col)
-        ix = vt["intoxication"]
-        if ix is not None and ix > 0:
-            self.vitalTiles["intoxication"].set(f"LVL {int(ix)}", C_AMBER if ix < 3 else C_RED)
-        else:
-            self.vitalTiles["intoxication"].set("NONE" if ix is not None else "—", C_GREEN)
+        self.vitalsPanel.set_vitals(vt)
 
         env = M.environment()
         ai = M.actor_info()
         loco = ai["locomotion"]
         self.atmoBanner.set(env["breathable"], ("EVA" if loco == "EVA" else ("ON FOOT" if loco == "ON_FOOT" else "")))
         et = env["external_temperature"]
-        et_col = C_CYAN if (et is not None and -10 <= et <= 40) else C_AMBER
-        self.envTiles["ext_temp"].set(f"{et:.1f} °C" if et is not None else "—", et_col)
-        rd = env["ambient_radiation_rate"]
-        rd_col = C_RED if (rd is not None and rd >= 50) else (C_AMBER if (rd is not None and rd >= 10) else C_GREEN)
-        self.envTiles["radiation"].set(f"{rd:.1f}" if rd is not None else "—", rd_col, "RAD/S")
-        gv = vt["gravity"]
-        self.envTiles["gravity"].set(f"{gv:.2f} G" if gv is not None else "—", C_CYAN)
-        pr = vt["pressure"]
-        self.envTiles["pressure"].set(f"{pr:.2f} atm" if pr is not None else "—", C_CYAN)
+        self.envPanel.set_env(et, vt["pressure"], vt["gravity"], env["ambient_radiation_rate"], env["breathable"])
 
         set_text(self.fpsLoc, loc.get("breadcrumb") or "NO LOCATION")
         set_text(self.fpsArm, "ARMISTICE" if loc.get("armistice") else "")
@@ -4352,13 +6558,23 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         if shard:
             short = shard if len(shard) <= 18 else shard[:17] + "…"
             hb.append(f"SHARD <span style='color:#dff6ff'>{short.upper()}</span>")
+        tx = M.telemetry_extras()
+        ptxt = dm.tx_perf_text(tx["perf"])
+        if ptxt:
+            bn = tx["perf"].get("bottleneck")
+            if bn:
+                ptxt = ptxt.replace(bn + " ", f"<span style='color:#ffd27a'>{bn}</span> ", 1)
+            hb.append(ptxt)
         set_text(self.telemStrip, sep.join(hb))
+        self.refresh_tx(tx)
 
+        self.refresh_pills()
         view = self.view_mode()
         mining = view == "MINING"
         fps_mode = view == "FPS"
         for mk, b in self.modeSel.items():
             b.set_base(("mining" if mk == "MINING" else "cyan") if mk == view else "")
+        nav_mode = view == "NAV"
 
         self.nt.setVisible(not M.live())
         self.modeBtn.hide()
@@ -4428,7 +6644,6 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             "gimbal": None if ws_["gimbals_locked"] is None else (not ws_["gimbals_locked"]),
             "stagger": ws_["staggered_fire"],
             "piptype": None if ws_["use_lag_pips"] is None else (not ws_["use_lag_pips"]),
-            "precision": ws_["precision_lines"],
         }
         for cid, on in fc.items():
             b = self.fcChips[cid]
@@ -4498,6 +6713,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             "location": loc,
             "contract": M.contract(),
             "crimestat": M.g("actor.state.crimeStat"),
+            "o2_frac": (M.vitals().get("oxygen") or {}).get("frac"),
             "env": {**M.environment(), "gravity": M.vitals().get("gravity")},
             "flight_env": M.flight_env(),
             "chips": M.chips(),
@@ -4512,6 +6728,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         self.ifcsPills["grav"].set_value(fe.get("grav_comp"))
         self.ifcsPills["wind"].set_value(fe.get("wind_comp"))
         self.compass.set_heading(snap["hdg_num"])
+        if getattr(self, "fpsCompass", None) is not None:
+            self.fpsCompass.set_heading(snap["hdg_num"])
 
         # Betty / Config
         if not self.config.isHidden():
@@ -4523,8 +6741,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
 
         # Flight / Mining / FPS view swap
         ship_view = not fps_mode
-        self.flightWrap.setVisible(ship_view and not mining)
-        show_fr = ship_view and not mining and M.power("powerplants") is not True
+        self.flightWrap.setVisible(ship_view and not mining and not nav_mode)
+        show_fr = ship_view and not mining and not nav_mode and M.power("powerplants") is not True
         if show_fr:
             self._place_flight_ready_overlay()
         self.flightReadyOverlay.setVisible(show_fr)
@@ -4541,8 +6759,14 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         self.fpsLeft.setVisible(fps_mode)
         self.fpsCenter.setVisible(fps_mode)
         self.fpsRight.setVisible(fps_mode)
-        set_text(self.rightTitle, "CAUTION & SYSTEMS BANK" if mining else (
-            "ON-FOOT & UTILITY CONTROLS" if fps_mode else "SHIP SYSTEMS & FLIGHT TOGGLES"))
+        self.sync_qrf_buttons()
+        if getattr(self, "navPanel", None) is not None:
+            was = self.navPanel.isVisible()
+            self.navPanel.setVisible(nav_mode)
+            if nav_mode and (not was or self.navPanel.vg is not self.vg):
+                self.navPanel.set_vg(self.vg, self._hdg_now())
+        set_text(self.rightTitle, L("CAUTION & SYSTEMS BANK" if mining else (
+            "ON-FOOT & UTILITY CONTROLS" if fps_mode else "SHIP SYSTEMS & FLIGHT TOGGLES")))
         if fps_mode:
             self.render_fps(loc)
 
@@ -4561,6 +6785,124 @@ def single_instance() -> bool:
     k = ctypes.windll.kernel32
     single_instance.h = k.CreateMutexW(None, False, "Local\\ApexDynamicsNativeDash")
     return k.GetLastError() != 183
+
+
+
+# ---------------------------------------------------------------- UX upgrades: pairing QR, auto-view, demo mode, setup guide
+class QrWidget(QWidget):
+    """Draws a QR boolean matrix crisply with QPainter (no QtSvg needed), with a 4-module quiet zone."""
+
+    def __init__(self, side=250, parent=None):
+        super().__init__(parent)
+        self.matrix = None
+        self.setFixedSize(side, side)
+
+    def set_matrix(self, m):
+        self.matrix = m if isinstance(m, list) and m else None
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#ffffff"))
+        m = self.matrix
+        if not m:
+            p.setPen(QColor("#335577"))
+            p.drawText(self.rect(), Qt.AlignCenter, "QR…")
+            return
+        n = len(m)
+        cell = max(1, int(min(self.width(), self.height()) // (n + 8)))
+        off_x = (self.width() - cell * n) // 2
+        off_y = (self.height() - cell * n) // 2
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#000000"))
+        for r, row in enumerate(m):
+            c = 0
+            while c < n:
+                if row[c]:
+                    c2 = c
+                    while c2 < n and row[c2]:
+                        c2 += 1
+                    p.drawRect(off_x + c * cell, off_y + r * cell, (c2 - c) * cell, cell)
+                    c = c2
+                else:
+                    c += 1
+
+
+class SetupGuideDialog(QFrame):
+    """Scrollable in-app SETUP GUIDE (content shared with the Kindle page via setup_guide.py)."""
+
+    def __init__(self, dash):
+        super().__init__(dash)
+        self.d = dash
+        self.setObjectName("cfg")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setAutoFillBackground(True)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 8, 14, 10)
+        top = QHBoxLayout()
+        self.title = lab("SETUP GUIDE", "cfgtitle")
+        top.addWidget(self.title)
+        top.addStretch(1)
+        close = Btn("✕  CLOSE", "off")
+        close.setObjectName("cfgclose")
+        close.clicked.connect(self.hide)
+        top.addWidget(close)
+        root.addLayout(top)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setStyleSheet("QScrollArea{background:#050d18;border:1px solid #153a54;}")
+        self.body = QWidget()
+        self.bv = QVBoxLayout(self.body)
+        self.bv.setContentsMargins(12, 10, 12, 10)
+        self.bv.setSpacing(10)
+        self.bv.addStretch(1)
+        self.scroll.setWidget(self.body)
+        try:
+            QScroller.grabGesture(self.scroll.viewport(), QScroller.ScrollerGestureType.LeftMouseButtonGesture)
+        except Exception:
+            pass
+        root.addWidget(self.scroll, 1)
+        self.hide()
+
+    def set_guide(self, data):
+        import html as _html
+        if not isinstance(data, dict) or not isinstance(data.get("cards"), list):
+            return
+        while self.bv.count() > 1:
+            it = self.bv.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        self.title.setText(L(str(data.get("title") or "SETUP GUIDE")))
+        for i, c in enumerate(data["cards"]):
+            card = QFrame()
+            card.setStyleSheet("QFrame{border:1px solid #1f4a6b;background:#071625;}")
+            cv = QVBoxLayout(card)
+            cv.setContentsMargins(14, 8, 14, 10)
+            t = QLabel(f"{i + 1}  ·  " + L(str(c.get("title") or "")))
+            t.setStyleSheet("color:#8fe3ff;font-weight:900;font-size:17px;letter-spacing:2px;border:0;")
+            cv.addWidget(t)
+            steps = "".join(f"<li style='margin:3px 0'>{_html.escape(str(s))}</li>" for s in c.get("steps") or [])
+            body = QLabel(f"<ol style='margin:0'>{steps}</ol>")
+            body.setWordWrap(True)
+            body.setTextFormat(Qt.RichText)
+            body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            body.setStyleSheet("color:#d6ecff;font-size:15px;border:0;")
+            cv.addWidget(body)
+            self.bv.insertWidget(self.bv.count() - 1, card)
+
+    def open(self):
+        p = self.d
+        self.setGeometry(int(p.width() * 0.01), 2, int(p.width() * 0.98), p.height() - 4)
+        if not getattr(self, "_loaded", False):
+            try:
+                import setup_guide
+                self.set_guide(setup_guide.guide())
+                self._loaded = True
+            except Exception:
+                pass
+        self.raise_()
+        self.show()
+        self.d.extras_call("/api/setup-guide", done=lambda res: self.set_guide(res) if isinstance(res, dict) else None)
 
 
 def main(argv=None):
@@ -4626,6 +6968,726 @@ def main(argv=None):
         log(f"start (bridge {client.url})")
         w.show()
     return app.exec()
+
+
+
+# --------------------------------------------------------------------------- VerseGuide NAV (Local API)
+VG_HOME = "https://verseguide.com/"
+
+
+def vg_num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(v, bool) or not math.isfinite(f):
+        return None
+    return f
+
+
+def vg_values(vg) -> dict:
+    return (vg or {}).get("values") or {} if isinstance(vg, dict) else {}
+
+
+def vg_target_bearing(vg):
+    """Target bearing for the compass pip: guide.bearing_deg, else route.heading_deg while a route is active."""
+    if not isinstance(vg, dict):
+        return None
+    b = vg_num(vg.get("target_bearing_deg"))
+    if b is not None:
+        return b % 360.0
+    v = vg_values(vg)
+    b = vg_num(v.get("guide.bearing_deg"))
+    if b is None and v.get("route.active") is True:
+        b = vg_num(v.get("route.heading_deg"))
+    return None if b is None else b % 360.0
+
+
+def vg_steer_cue(vg) -> tuple[str, str]:
+    """(text, color) compact steering cue, e.g. '12° RIGHT · 14.2 km'. Empty when there is nothing to steer by."""
+    v = vg_values(vg)
+    if not isinstance(vg, dict) or not (vg.get("link") or {}).get("connected"):
+        return "", ""
+    if v.get("guide.arrived") is True or v.get("route.arrived") is True:
+        return L("ARRIVED"), "#3dff9a"
+    if v.get("guide.state") != "steer":
+        return "", ""
+    ins = str(v.get("guide.instruction") or "").strip()
+    if not ins:
+        return "", ""
+    dist = v.get("guide.distance_text") or v.get("route.distance_text")
+    txt = L(ins.upper()) + (f"  ·  {dist}" if dist else "")
+    col = str(v.get("guide.color") or "")
+    if not (len(col) == 7 and col.startswith("#")):
+        col = "#3dff9a" if v.get("guide.on_course") is True else "#ffb62e"
+    return txt, col
+
+
+def vg_open_url(vg) -> str:
+    v = vg_values(vg)
+    u = v.get("route.url")
+    if v.get("route.active") is True and isinstance(u, str) and u.startswith(("https://verseguide.com", "https://www.verseguide.com")):
+        return u
+    return VG_HOME
+
+
+def vg_open_browser(url: str):
+    try:
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        if QDesktopServices.openUrl(QUrl(url)):
+            return
+    except Exception:
+        pass
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+
+def _vg_nice_step(span: float) -> float:
+    for s in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 45, 60, 90):
+        if span / s <= 8:
+            return s
+    return 90
+
+
+def _vg_fmt_deg(v: float) -> str:
+    return f"{v:.2f}".rstrip("0").rstrip(".") if abs(v) < 10 else f"{v:.1f}".rstrip("0").rstrip(".")
+
+
+NAV_MAP_OPACITY = 0.55          # terrain image
+NAV_MAP_DIM = 95               # + dark overlay alpha (0..255) so markers/grid stay crisp
+NAV_MAP_MAX_W = 4096           # downscale huge PlanetFab exports (8192/16384 wide) once on load
+
+
+def nav_fetch_bytes(base: str, path: str, timeout: float = 20.0):
+    import urllib.request
+    try:
+        with urllib.request.urlopen(base.rstrip("/") + path, timeout=timeout) as r:
+            return r.read()
+    except Exception:
+        return None
+
+
+def nav_map_tiles(img_w, img_h, lon_lo, lon_hi, lat_lo, lat_hi, px_of_lon, py_of_lat):
+    """Pieces of an equirectangular image (lon -180..180 left->right, lat +90..-90 top->bottom) that
+    cover the viewport [lon_lo, lon_hi] x [lat_lo, lat_hi] (unwrapped longitudes allowed).
+    Returns [(src QRectF args, dst rect args)] as tuples of floats; splits at the antimeridian."""
+    out = []
+    lat_hi_c, lat_lo_c = min(90.0, lat_hi), max(-90.0, lat_lo)
+    if lat_hi_c <= lat_lo_c or lon_hi <= lon_lo:
+        return out
+    y0 = (90.0 - lat_hi_c) / 180.0 * img_h
+    y1 = (90.0 - lat_lo_c) / 180.0 * img_h
+    # walk the viewport in pieces that stay inside one world copy [k*360-180, k*360+180]
+    a = lon_lo
+    guard = 0
+    while a < lon_hi - 1e-12 and guard < 16:
+        guard += 1
+        k = math.floor((a + 180.0) / 360.0)
+        seg_end = min(lon_hi, k * 360.0 + 180.0)
+        if seg_end <= a:
+            seg_end = min(lon_hi, a + 360.0)
+        u0 = (a - k * 360.0 + 180.0) / 360.0
+        u1 = (seg_end - k * 360.0 + 180.0) / 360.0
+        sx0, sx1 = max(0.0, u0) * img_w, min(1.0, u1) * img_w
+        dx0, dx1 = px_of_lon(a), px_of_lon(seg_end)
+        dy0, dy1 = py_of_lat(lat_hi_c), py_of_lat(lat_lo_c)
+        if sx1 > sx0 and dx1 > dx0:
+            out.append(((sx0, y0, sx1 - sx0, y1 - y0), (dx0, dy0, dx1 - dx0, dy1 - dy0)))
+        a = seg_end
+    return out
+
+
+class NavMap(QWidget):
+    """Live 2D planetary lat/lon map: ship + heading vector + uncertainty, destination pin, dashed track."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.vg = None
+        self.hdg_fallback = None
+        self.dash = parent.dash if hasattr(parent, "dash") else None
+        self._map_imgs: dict = {}        # body slug -> QImage (scaled) or None while loading/missing
+        self._map_loading: set = set()
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMinimumHeight(160)
+
+    def set_vg(self, vg, hdg_fallback=None):
+        self.vg, self.hdg_fallback = vg, hdg_fallback
+        self.update()
+
+    # ---- PlanetFab terrain background
+    def _map_image(self, body):
+        if not body or body in self._map_imgs:
+            return self._map_imgs.get(body)
+        if body not in self._map_loading and self.dash is not None:
+            self._map_loading.add(body)
+            base = self.dash.api_base
+
+            def work():
+                data = nav_fetch_bytes(base, "/api/nav/map/" + body)
+                QTimer.singleShot(0, self, lambda: self._map_loaded(body, data))
+            threading.Thread(target=work, daemon=True).start()
+        return None
+
+    def _map_loaded(self, body, data):
+        img = None
+        if data:
+            from PySide6.QtGui import QImage
+            im = QImage.fromData(data)
+            if not im.isNull():
+                if im.width() > NAV_MAP_MAX_W:
+                    im = im.scaledToWidth(NAV_MAP_MAX_W, Qt.SmoothTransformation)
+                img = im
+        self._map_imgs[body] = img
+        self._map_loading.discard(body)
+        self.update()
+
+    def _draw_terrain(self, p, img, lon_lo, lon_hi, lat_lo, lat_hi, px_of_lon, py_of_lat, area):
+        tiles = nav_map_tiles(img.width(), img.height(), lon_lo, lon_hi, lat_lo, lat_hi, px_of_lon, py_of_lat)
+        if not tiles:
+            return
+        p.save()
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        p.setOpacity(NAV_MAP_OPACITY)
+        for (sx, sy, sw, sh), (dx, dy, dw, dh) in tiles:
+            p.drawImage(QRectF(dx, dy, dw, dh), img, QRectF(sx, sy, sw, sh))
+        p.setOpacity(1.0)
+        p.fillRect(area, QColor(4, 10, 18, NAV_MAP_DIM))
+        p.restore()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        W, H = float(self.width()), float(self.height())
+        p.fillRect(self.rect(), QColor("#040a12"))
+        p.setPen(QPen(QColor("#153c59"), 1.0))
+        p.drawRect(QRectF(0.5, 0.5, W - 1, H - 1))
+        v = vg_values(self.vg)
+        link = (self.vg or {}).get("link") or {}
+        slat, slon = vg_num(v.get("spot.lat_deg")), vg_num(v.get("spot.lon_deg"))
+        dlat, dlon = vg_num(v.get("route.to.lat_deg")), vg_num(v.get("route.to.lon_deg"))
+        ship = slat is not None and slon is not None
+        dest = dlat is not None and dlon is not None
+        top, bot = 26.0, 24.0
+        area = QRectF(34, top, max(10.0, W - 44), max(10.0, H - top - bot))
+        if not ship and not dest:
+            p.setFont(QFont(UI_FONT, 13, QFont.Bold))
+            p.setPen(QColor("#7fb4d4"))
+            msg = L("READY · HIT PING LOC") if link.get("connected") else (link.get("hint") or L("READY · HIT PING LOC"))
+            p.drawText(area, Qt.AlignCenter | Qt.TextWordWrap, msg)
+            if link.get("connected"):
+                p.setFont(QFont(UI_FONT, 10))
+                p.setPen(C_MUTED)
+                p.drawText(area.adjusted(0, 56, 0, 0), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
+                           L("Tap PING LOC to copy your position"))
+            p.end()
+            return
+        # bounds (longitude unwrapped around the ship so a track across ±180° stays short)
+        if ship and dest:
+            dl = ((dlon - slon + 540.0) % 360.0) - 180.0
+            dlon_u = slon + dl
+            lon0, lon1 = min(slon, dlon_u), max(slon, dlon_u)
+            lat0, lat1 = min(slat, dlat), max(slat, dlat)
+        elif ship:
+            lon0 = lon1 = slon
+            lat0 = lat1 = slat
+        else:
+            lon0 = lon1 = dlon
+            lat0 = lat1 = dlat
+        clat = (lat0 + lat1) / 2.0
+        kx = max(0.15, math.cos(math.radians(max(-85.0, min(85.0, clat)))))
+        span_x = max((lon1 - lon0) * kx, 0.02) * 1.35
+        span_y = max(lat1 - lat0, 0.02) * 1.35
+        if not (ship and dest):
+            span_x, span_y = max(span_x, 0.5 * kx * 2), max(span_y, 1.0)
+        scale = min(area.width() / span_x, area.height() / span_y)   # px per degree (x already scaled by kx)
+        clon = (lon0 + lon1) / 2.0
+
+        def xy(lat, lon):
+            lon_u = lon
+            if ship:
+                lon_u = slon + (((lon - slon + 540.0) % 360.0) - 180.0)
+            return area.center().x() + (lon_u - clon) * kx * scale, area.center().y() - (lat - clat) * scale
+
+        # grid
+        step = _vg_nice_step(max(area.width() / (scale * kx), area.height() / scale))
+        p.save()
+        p.setClipRect(area)
+        p.setFont(QFont(MONO_FONT, 8))
+        lon_lo = clon - area.width() / 2.0 / (scale * kx)
+        lon_hi = clon + area.width() / 2.0 / (scale * kx)
+        lat_lo = clat - area.height() / 2.0 / scale
+        lat_hi = clat + area.height() / 2.0 / scale
+        vg_all = self.vg if isinstance(self.vg, dict) else {}
+        if vg_all.get("map_available") and vg_all.get("map_body"):
+            img = self._map_image(str(vg_all.get("map_body")))
+            if img is not None:
+                cx, cy = area.center().x(), area.center().y()
+                self._draw_terrain(p, img, lon_lo, lon_hi, lat_lo, lat_hi,
+                                   lambda L: cx + (L - clon) * kx * scale,
+                                   lambda La: cy - (La - clat) * scale, area)
+        g = math.floor(lon_lo / step) * step
+        while g <= lon_hi:
+            x = area.center().x() + (g - clon) * kx * scale
+            p.setPen(QPen(QColor("#0f2c42"), 1.0))
+            p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+            gl = ((g + 540.0) % 360.0) - 180.0
+            p.setPen(QColor("#3f6f90"))
+            p.drawText(QRectF(x - 30, area.bottom() + 2, 60, 14), Qt.AlignCenter, _vg_fmt_deg(gl) + "°")
+            g += step
+        g = math.floor(lat_lo / step) * step
+        while g <= lat_hi:
+            y = area.center().y() - (g - clat) * scale
+            if -90.0 <= g <= 90.0:
+                p.setPen(QPen(QColor("#15324a") if abs(g) < 1e-9 else QColor("#0f2c42"), 1.0))
+                p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
+                p.setPen(QColor("#3f6f90"))
+                p.drawText(QRectF(0, y - 7, 32, 14), Qt.AlignRight | Qt.AlignVCenter, _vg_fmt_deg(g) + "°")
+            g += step
+        # track
+        if ship and dest:
+            sx, sy = xy(slat, slon)
+            dx, dy = xy(dlat, dlon)
+            pen = QPen(QColor("#ffb62e"), 1.6, Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(QPointF(sx, sy), QPointF(dx, dy))
+        # nearby database POIs (subtle teal dots)
+        near = vg_all.get("nearby") if isinstance(vg_all.get("nearby"), list) else []
+        aid = vg_all.get("active_poi_id")
+        for q in near:
+            if not isinstance(q, dict) or q.get("id") == aid:
+                continue
+            qlat, qlon = vg_num(q.get("lat")), vg_num(q.get("lon"))
+            if qlat is None or qlon is None:
+                continue
+            qx, qy = xy(qlat, qlon)
+            p.setBrush(QColor(32, 196, 180, 150))
+            p.setPen(QPen(QColor("#7ff5e6"), 1.2))
+            p.drawEllipse(QPointF(qx, qy), 3.2, 3.2)
+        # saved POIs on this body (small markers; the active target is the amber pin below)
+        pois = (self.vg or {}).get("pois") if isinstance(self.vg, dict) else None
+        if isinstance(pois, list):
+            for q in pois:
+                if not isinstance(q, dict) or q.get("active"):
+                    continue
+                qlat, qlon = vg_num(q.get("lat")), vg_num(q.get("lon"))
+                if qlat is None or qlon is None:
+                    continue
+                qx, qy = xy(qlat, qlon)
+                p.setBrush(QColor("#0d3a55"))
+                p.setPen(QPen(QColor("#7fd4ff"), 1.5))
+                p.drawEllipse(QPointF(qx, qy), 4.0, 4.0)
+                p.setFont(QFont(UI_FONT, 9))
+                p.setPen(QColor("#9fd8f5"))
+                p.drawText(QRectF(qx + 7, qy - 9, 160, 18), Qt.AlignLeft | Qt.AlignVCenter, str(q.get("name") or "")[:22])
+        # destination pin
+        if dest:
+            dx, dy = xy(dlat, dlon)
+            r = 9.0
+            dia = QPolygonF([QPointF(dx, dy - r), QPointF(dx + r, dy), QPointF(dx, dy + r), QPointF(dx - r, dy)])
+            p.setBrush(QColor(255, 182, 46, 90))
+            p.setPen(QPen(QColor("#ffb62e"), 2.0))
+            p.drawPolygon(dia)
+            name = str(v.get("route.to.name") or L("DESTINATION"))
+            p.setFont(QFont(UI_FONT, 10, QFont.Bold))
+            p.setPen(QColor("#ffe3a8"))
+            p.drawText(QRectF(dx + 12, dy - 10, 220, 20), Qt.AlignLeft | Qt.AlignVCenter, name[:28])
+        # ship
+        if ship:
+            sx, sy = xy(slat, slon)
+            unc = vg_num(v.get("spot.uncertainty_m")) or vg_num(v.get("guide.drift_m"))
+            if unc and unc > 0:
+                m_per_deg = 111320.0
+                rr = unc / m_per_deg * scale
+                if rr > 3:
+                    p.setBrush(QColor(40, 224, 255, 22))
+                    p.setPen(QPen(QColor(40, 224, 255, 110), 1.0, Qt.DotLine))
+                    p.drawEllipse(QPointF(sx, sy), rr, rr)
+            hdg = vg_num(v.get("guide.heading_deg"))
+            if hdg is None:
+                hdg = vg_num(self.hdg_fallback)
+            if hdg is not None:
+                a = math.radians(hdg)
+                ex, ey = sx + math.sin(a) * 46, sy - math.cos(a) * 46
+                p.setPen(QPen(QColor("#28e0ff"), 2.0))
+                p.drawLine(QPointF(sx, sy), QPointF(ex, ey))
+                p.setBrush(QColor("#28e0ff"))
+                p.setPen(Qt.NoPen)
+                p.drawPolygon(QPolygonF([QPointF(ex + math.sin(a) * 7, ey - math.cos(a) * 7),
+                                         QPointF(ex + math.sin(a + 2.5) * 6, ey - math.cos(a + 2.5) * 6),
+                                         QPointF(ex + math.sin(a - 2.5) * 6, ey - math.cos(a - 2.5) * 6)]))
+            p.setBrush(QColor("#dff8ff"))
+            p.setPen(QPen(QColor("#28e0ff"), 2.0))
+            p.drawEllipse(QPointF(sx, sy), 5.0, 5.0)
+        p.restore()
+        # header / footer
+        body = v.get("spot.body_name") or v.get("route.body_name") or ""
+        p.setFont(QFont(UI_FONT, 11, QFont.Bold))
+        p.setPen(C_CYAN)
+        p.drawText(QRectF(8, 3, W * 0.5, 20), Qt.AlignLeft | Qt.AlignVCenter, str(body).upper() or L("NAV MAP"))
+        sun = v.get("sun.line")
+        if sun:
+            p.setPen(QColor("#ffe3a8") if v.get("sun.is_day") is not False else QColor("#8fb8ff"))
+            p.setFont(QFont(UI_FONT, 10, QFont.Bold))
+            p.drawText(QRectF(W * 0.4, 3, W * 0.6 - 8, 20), Qt.AlignRight | Qt.AlignVCenter, str(sun))
+        if ship:
+            alt = vg_num(v.get("spot.alt_m"))
+            txt = f"LAT {slat:.4f}°   LON {slon:.4f}°" + (f"   ALT {alt:,.0f} m" if alt is not None else "")
+            scar = ((self.vg or {}).get("spot") or {}).get("scar")
+            if scar:
+                txt += f"   SCAR {scar}"
+            if v.get("spot.source") == "estimate":
+                txt += "   ~EST"
+            p.setFont(QFont(MONO_FONT, 9, QFont.Bold))
+            p.setPen(QColor("#bfe6ff"))
+            p.drawText(QRectF(8, H - 20, W - 16, 18), Qt.AlignLeft | Qt.AlignVCenter, txt)
+        p.end()
+
+
+class NavPanel(QWidget):
+    """NAV view for the Edge: 2D map (left) + steering + standalone POI controls/list (right)."""
+
+    def __init__(self, dash):
+        super().__init__(dash)
+        self.dash = dash
+        self.vg = None
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        self.map = NavMap(self)
+        h.addWidget(self.map, 58)
+
+        side = QVBoxLayout()
+        side.setSpacing(6)
+        self.dest = lab(L("NO DESTINATION"), "h3")
+        self.dest.setStyleSheet("color:#ffe3a8;font-size:15px;font-weight:800;letter-spacing:.08em")
+        side.addWidget(self.dest, 0)
+        self.cue = QLabel("—")
+        self.cue.setAlignment(Qt.AlignCenter)
+        self.cue.setMinimumHeight(60)
+        self.cue.setWordWrap(True)
+        side.addWidget(self.cue, 0)
+        self.stats = QLabel("")
+        self.stats.setTextFormat(Qt.RichText)
+        self.stats.setAlignment(Qt.AlignCenter)
+        self.stats.setStyleSheet("font-family:Consolas;font-size:14px;color:#cfe7ff")
+        side.addWidget(self.stats, 0)
+
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.pingBtn = Btn("PING LOC (/showlocation)", "cyan", cut=8.0)
+        self.pingBtn.setMinimumHeight(50)
+        self.pingBtn.clicked.connect(self.ping)
+        row.addWidget(self.pingBtn, 3)
+        self.chatBtn = Btn(L("CHAT"), cut=6.0)
+        self.chatBtn.setMinimumHeight(50)
+        self.chatBtn.setToolTip("Toggle Star Citizen chat (F12) — /showlocation needs the chat open")
+        self.chatBtn.clicked.connect(self.chat_toggle)
+        row.addWidget(self.chatBtn, 1)
+        self.vgBtn = Btn("VG POI", "warn", cut=6.0)
+        self.vgBtn.setMinimumHeight(50)
+        self.vgBtn.setToolTip("Open VerseGuide POI search in the browser")
+        self.vgBtn.clicked.connect(self.open_vg)
+        row.addWidget(self.vgBtn, 1)
+        side.addLayout(row, 0)
+
+        row2 = QHBoxLayout()
+        row2.setSpacing(6)
+        self.saveBtn = Btn(L("SAVE HERE"), cut=6.0)
+        self.saveBtn.setMinimumHeight(42)
+        self.saveBtn.clicked.connect(self.save_here)
+        row2.addWidget(self.saveBtn, 1)
+        self.pasteBtn = Btn(L("+ PASTE POI"), cut=6.0)
+        self.pasteBtn.setMinimumHeight(42)
+        self.pasteBtn.clicked.connect(self.toggle_paste)
+        row2.addWidget(self.pasteBtn, 1)
+        self.clearBtn = Btn(L("CLEAR"), cut=6.0)
+        self.clearBtn.setMinimumHeight(42)
+        self.clearBtn.clicked.connect(self.clear_target)
+        row2.addWidget(self.clearBtn, 1)
+        side.addLayout(row2, 0)
+
+        # inline "paste a POI" form (touch friendly; no modal dialog)
+        self.pasteBox = QWidget()
+        pf = QVBoxLayout(self.pasteBox)
+        pf.setContentsMargins(0, 0, 0, 0)
+        pf.setSpacing(4)
+        edit_css = ("QLineEdit{background:#050d18;color:#dff8ff;border:1px solid #2a6a94;padding:4px 6px;"
+                    "font-size:14px;selection-background-color:#1f5a80}")
+        self.nameEdit = QLineEdit()
+        self.nameEdit.setPlaceholderText(L("POI name (optional)"))
+        self.nameEdit.setStyleSheet(edit_css)
+        self.nameEdit.setMinimumHeight(34)
+        pf.addWidget(self.nameEdit)
+        cr = QHBoxLayout()
+        cr.setSpacing(4)
+        self.coordEdit = QLineEdit()
+        self.coordEdit.setPlaceholderText(L("lat, lon  /  /showlocation x y z  /  SCAR 12T-NF47 / G"))
+        self.coordEdit.setStyleSheet(edit_css)
+        self.coordEdit.setMinimumHeight(34)
+        self.coordEdit.returnPressed.connect(self.add_pasted)
+        cr.addWidget(self.coordEdit, 1)
+        self.addBtn = Btn(L("ADD"), "cyan", cut=5.0)
+        self.addBtn.setFixedSize(70, 34)
+        self.addBtn.clicked.connect(self.add_pasted)
+        cr.addWidget(self.addBtn, 0)
+        pf.addLayout(cr)
+        self.pasteBox.hide()
+        side.addWidget(self.pasteBox, 0)
+
+        nhead = QHBoxLayout()
+        self.nearTitle = QLabel(L("NEARBY"))
+        self.nearTitle.setStyleSheet("color:#5fd8c8;font-size:11px;font-weight:800;letter-spacing:.1em")
+        nhead.addWidget(self.nearTitle, 1)
+        self.dbBtn = Btn("↻ " + L("POI DB"), cut=4.0)
+        self.dbBtn.setFixedHeight(24)
+        self.dbBtn.setToolTip("Refresh the StarMap POI database (starmap.space)")
+        self.dbBtn.clicked.connect(self.refresh_db)
+        nhead.addWidget(self.dbBtn, 0)
+        side.addLayout(nhead, 0)
+        self.nearList = QWidget()
+        self.nearLay = QVBoxLayout(self.nearList)
+        self.nearLay.setContentsMargins(0, 0, 0, 0)
+        self.nearLay.setSpacing(3)
+        self.nearLay.addStretch(1)
+        nsc = QScrollArea()
+        nsc.setWidgetResizable(True)
+        nsc.setFrameShape(QFrame.NoFrame)
+        nsc.setStyleSheet("QScrollArea{background:#040a12;border:none} QScrollArea>QWidget>QWidget{background:#040a12}")
+        nsc.viewport().setStyleSheet("background:#040a12")
+        self.nearList.setStyleSheet("background:#040a12")
+        nsc.setWidget(self.nearList)
+        nsc.setMinimumHeight(70)
+        QScroller.grabGesture(nsc.viewport(), QScroller.LeftMouseButtonGesture)
+        side.addWidget(nsc, 1)
+        self.nearEmpty = QLabel("")
+        self.nearEmpty.setStyleSheet("color:#5d84a6;font-size:12px")
+        self.nearEmpty.setAlignment(Qt.AlignCenter)
+        self.nearEmpty.setWordWrap(True)
+        side.addWidget(self.nearEmpty, 0)
+
+        head = QHBoxLayout()
+        self.poiTitle = QLabel(L("SAVED POIS"))
+        self.poiTitle.setStyleSheet("color:#7fb4d4;font-size:11px;font-weight:800;letter-spacing:.1em")
+        head.addWidget(self.poiTitle, 1)
+        side.addLayout(head, 0)
+        self.poiList = QWidget()
+        self.poiLay = QVBoxLayout(self.poiList)
+        self.poiLay.setContentsMargins(0, 0, 0, 0)
+        self.poiLay.setSpacing(4)
+        self.poiLay.addStretch(1)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        sc.setStyleSheet("QScrollArea{background:#040a12;border:none} QScrollArea>QWidget>QWidget{background:#040a12}")
+        sc.viewport().setStyleSheet("background:#040a12")
+        self.poiList.setStyleSheet("background:#040a12")
+        sc.setWidget(self.poiList)
+        QScroller.grabGesture(sc.viewport(), QScroller.LeftMouseButtonGesture)
+        side.addWidget(sc, 1)
+        self.empty = QLabel(L("No saved POIs yet"))
+        self.empty.setStyleSheet("color:#5d84a6;font-size:12px")
+        self.empty.setAlignment(Qt.AlignCenter)
+        side.addWidget(self.empty, 0)
+
+        self.link = QLabel("")
+        self.link.setWordWrap(True)
+        self.link.setStyleSheet("font-size:12px;color:#7fb4d4;font-weight:700")
+        side.addWidget(self.link, 0)
+        h.addLayout(side, 42)
+        self._cue_style = ""
+        self._poi_key = None
+        self._near_key = None
+
+    # ---- actions
+    def _after(self, res):
+        if isinstance(res, dict):
+            if isinstance(res.get("vg"), dict):
+                self.dash.apply_vg(res["vg"])
+            txt = res.get("text") or res.get("error") or res.get("message")
+            if txt:
+                self.dash.toast(str(txt))
+
+    def ping(self):
+        self.dash.extras_call("/api/showlocation", {}, self._after)
+
+    def open_vg(self):
+        vg_open_browser(VG_HOME)
+
+    def chat_toggle(self):
+        self.dash.extras_call("/api/chat-toggle", {}, self._after)
+
+    def save_here(self):
+        name = self.nameEdit.text().strip() if self.pasteBox.isVisible() else ""
+        self.dash.extras_call("/api/nav/poi", {"name": name} if name else {}, self._after)
+        if name:
+            self.nameEdit.clear()
+
+    def toggle_paste(self):
+        self.pasteBox.setVisible(self.pasteBox.isHidden())
+        if self.pasteBox.isVisible():
+            self.coordEdit.setFocus()
+
+    def add_pasted(self):
+        coords = self.coordEdit.text().strip()
+        if not coords:
+            self.dash.toast(L("Paste lat, lon, /showlocation or SCAR text first"))
+            return
+        body = {"name": self.nameEdit.text().strip(), "coords": coords}
+        self.coordEdit.clear()
+        self.nameEdit.clear()
+        self.dash.extras_call("/api/nav/poi", body, self._after)
+
+    def clear_target(self):
+        self.dash.extras_call("/api/nav/target", {"id": None}, self._after)
+
+    def target_poi(self, pid):
+        self.dash.extras_call("/api/nav/target", {"id": pid}, self._after)
+
+    def delete_poi(self, pid):
+        self.dash.extras_call(f"/api/nav/poi/{pid}/delete", {}, self._after)
+
+    def save_nearby(self, pid):
+        self.dash.extras_call("/api/nav/poi", {"id": pid}, self._after)
+
+    def refresh_db(self):
+        self.dash.extras_call("/api/nav/poi-db/refresh", {}, self._after)
+
+    def _rebuild_nearby(self, near, db, has_fix):
+        key = json.dumps([[q.get("id"), q.get("name"), q.get("type"), q.get("distance_text"),
+                           q.get("bearing_deg"), bool(q.get("active"))] for q in near]
+                         + [db.get("loaded"), db.get("count"), bool(has_fix)], default=str)
+        if key == self._near_key:
+            return
+        self._near_key = key
+        while self.nearLay.count() > 1:
+            it = self.nearLay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+        for q in near:
+            pid = str(q.get("id"))
+            on = bool(q.get("active"))
+            rw = QWidget()
+            rl = QHBoxLayout(rw)
+            rl.setContentsMargins(0, 0, 0, 0)
+            rl.setSpacing(4)
+            label = str(q.get("name") or "POI")
+            if q.get("type"):
+                label += f"  ·  {q['type']}"
+            if q.get("distance_text"):
+                label += f"   {q['distance_text']}"
+            if q.get("bearing_deg") is not None:
+                label += f" @ {int(round(q['bearing_deg'])) % 360:03d}°"
+            b = Btn(("▶ " if on else "") + label, "warn" if on else "", cut=5.0)
+            b.setMinimumHeight(34)
+            b.setStyleSheet(b.styleSheet() + "text-align:left;padding-left:10px;color:#bff7ee;")
+            b.clicked.connect(lambda _=False, k=pid: self.target_poi(k))
+            rl.addWidget(b, 1)
+            sv = Btn("+", "", cut=5.0)
+            sv.setFixedSize(36, 34)
+            sv.setToolTip(L("Save to POIs"))
+            sv.clicked.connect(lambda _=False, k=pid: self.save_nearby(k))
+            rl.addWidget(sv, 0)
+            self.nearLay.insertWidget(self.nearLay.count() - 1, rw)
+        if near:
+            msg = ""
+        elif not db.get("loaded"):
+            msg = L("POI database not loaded — tap ↻ POI DB")
+        elif not has_fix:
+            msg = L("Nearby POIs appear after PING LOC")
+        else:
+            msg = L("No nearby POIs on this body")
+        self.nearEmpty.setText(msg)
+        self.nearEmpty.setVisible(bool(msg))
+        cnt = db.get("count")
+        self.nearTitle.setText(L("NEARBY") + (f"  ·  {cnt} POIs" if db.get("loaded") and cnt else ""))
+
+    # ---- POI list
+    def _rebuild_pois(self, pois, active):
+        key = json.dumps([[q.get("id"), q.get("name"), q.get("body"), q.get("distance_text"), q.get("id") == active]
+                          for q in pois], default=str)
+        if key == self._poi_key:
+            return
+        self._poi_key = key
+        while self.poiLay.count() > 1:
+            it = self.poiLay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+        for q in pois:
+            pid = str(q.get("id"))
+            on = pid == active
+            rw = QWidget()
+            rl = QHBoxLayout(rw)
+            rl.setContentsMargins(0, 0, 0, 0)
+            rl.setSpacing(4)
+            label = str(q.get("name") or "POI")
+            if q.get("scar"):
+                label += f"   {q['scar']}"
+            if q.get("distance_text"):
+                label += f"   {q['distance_text']}"
+            b = Btn(("▶ " if on else "") + label, "warn" if on else "", cut=5.0)
+            b.setMinimumHeight(38)
+            b.setStyleSheet(b.styleSheet() + "text-align:left;padding-left:10px;")
+            b.clicked.connect(lambda _=False, k=pid: self.target_poi(k))
+            rl.addWidget(b, 1)
+            x = Btn("×", "off", cut=5.0)
+            x.setFixedSize(40, 38)
+            x.clicked.connect(lambda _=False, k=pid: self.delete_poi(k))
+            rl.addWidget(x, 0)
+            self.poiLay.insertWidget(self.poiLay.count() - 1, rw)
+        self.empty.setVisible(not pois)
+
+    # ---- render
+    def set_vg(self, vg, hdg_fallback=None):
+        self.vg = vg if isinstance(vg, dict) else None
+        self.map.set_vg(self.vg, hdg_fallback)
+        v = vg_values(self.vg)
+        link = (self.vg or {}).get("link") or {}
+        dest = v.get("route.to.name")
+        tscar = (((self.vg or {}).get("route") or {}).get("to") or {}).get("scar") if dest else None
+        self.dest.setText((str(dest).upper() if dest else L("NO DESTINATION")) +
+                          (f"  ·  {v.get('route.body_name')}" if dest and v.get("route.body_name") else "") +
+                          (f"  ·  SCAR {tscar}" if tscar else ""))
+        cue, col = vg_steer_cue(self.vg)
+        if not cue:
+            if v.get("guide.note"):
+                cue, col = L(str(v.get("guide.note"))), "#ffb62e"
+            elif dest:
+                cue, col = L("TARGET SET"), "#ffb62e"
+            elif not (self.vg or {}).get("spot"):
+                cue, col = L("READY · HIT PING LOC"), "#7fb4d4"
+            else:
+                cue, col = L("NO TARGET") + " — " + L("TAP A SAVED POI"), "#5d84a6"
+        self.cue.setText(cue)
+        st = (f"QLabel{{background:#050d18;border:2px solid {col};color:{col};font-size:26px;"
+              f"font-weight:900;letter-spacing:.06em;font-family:Bahnschrift}}")
+        if st != self._cue_style:
+            self.cue.setStyleSheet(st)
+            self._cue_style = st
+        g = (self.vg or {}).get("guide") or {}
+        parts = []
+        if isinstance(g, dict) and g.get("bearing_deg") is not None:
+            parts.append(f"<span style='color:#7fb4d4'>{L('BRG')}</span> <b>{int(round(g['bearing_deg'])) % 360:03d}°</b>")
+        dist = v.get("guide.distance_text") or v.get("route.distance_text") or "—"
+        eta = v.get("guide.eta_text") or "—"
+        parts += [f"<span style='color:#7fb4d4'>{L('DIST')}</span> <b>{dist}</b>",
+                  f"<span style='color:#7fb4d4'>{L('ETA')}</span> <b>{eta}</b>"]
+        self.stats.setText("   ".join(parts))
+        pois = (self.vg or {}).get("pois")
+        self._rebuild_pois(pois if isinstance(pois, list) else [], (self.vg or {}).get("active_poi_id"))
+        near = (self.vg or {}).get("nearby")
+        db = (self.vg or {}).get("poi_db")
+        self._rebuild_nearby(near if isinstance(near, list) else [], db if isinstance(db, dict) else {},
+                             bool((self.vg or {}).get("spot")))
+        self.clearBtn.setEnabled(bool((self.vg or {}).get("active_poi_id")))
+        txt = str(link.get("hint") or L("READY · HIT PING LOC"))
+        if txt != self.link.text():
+            self.link.setText(txt)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,625 @@
+"""Read-only Star Citizen Game.log combat / kill-feed watcher for Apex Dash.
+
+Tails <channel>/Game.log (LIVE, PTU, EPTU, ...) strictly read-only - the same file other companion apps read -
+and turns <Actor Death> and <Vehicle Destruction> lines into a small combat feed:
+who killed the pilot (and with what), who the pilot killed, ship soft-deaths / destructions.
+
+Stdlib only. Never writes to the game folder. Handles a missing file, permission errors and the
+truncation / rotation Star Citizen does when it restarts (Game.log is recreated each launch).
+"""
+from __future__ import annotations
+
+import calendar
+import os
+import re
+import threading
+import time
+from collections import deque
+from pathlib import Path
+
+POLL_S = 0.5
+STARTUP_SCAN_BYTES = 128 * 1024
+MAX_EVENTS = 25
+RECENT_WINDOW_S = 600.0
+CHANNELS = ("LIVE", "PTU", "EPTU", "HOTFIX", "TECH-PREVIEW")
+
+_TS_RE = re.compile(r"^<(?P<ts>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z?>")
+_ID = r"(?:\s*\[\d+\])?"
+_ACTOR_RE = re.compile(
+    r"<Actor Death>.*?CActor::Kill:\s*'(?P<victim>[^']*)'" + _ID +
+    r"(?:\s+in zone\s+'(?P<zone>[^']*)')?" +
+    r"\s+killed by\s+'(?P<killer>[^']*)'" + _ID +
+    r"(?:\s+using\s+'(?P<weapon>[^']*)')?" +
+    r"(?:.*?with damage type\s+'(?P<dtype>[^']*)')?", re.I)
+_VEH_RE = re.compile(
+    r"<Vehicle Destruction>.*?Vehicle\s+'(?P<veh>[^']*)'" + _ID +
+    r"(?:\s+in zone\s+'(?P<zone>[^']*)')?" +
+    r"(?P<rest>.*)$", re.I)
+_VEH_DRIVER_RE = re.compile(r"(?:driven by|driver|pilot)\s*(?:\[?\d*\]?\s*)?'(?P<drv>[^']*)'", re.I)
+_VEH_CAUSE_RE = re.compile(r"(?:caused by|destroyed by|killed by)\s+'(?P<who>[^']*)'" + _ID +
+                           r"(?:\s+(?:with|using)\s+'(?P<weapon>[^']*)')?", re.I)
+_VEH_LEVEL_RE = re.compile(r"destroy level(?:\s+from)?\s+(?P<a>\d)\s*(?:->|to)\s*(?P<b>\d)", re.I)
+_VEH_DMG_RE = re.compile(r"damage type\s+'(?P<dtype>[^']*)'", re.I)
+_LOGIN_RES = (
+    re.compile(r"AccountLoginCharacterStatus_Character\b.*?\bname\s+(?P<n>[^\s\]]+)", re.I),
+    re.compile(r"\bPlayerName[=: ]+'?(?P<n>[A-Za-z0-9_\-]{2,40})'?", re.I),
+    re.compile(r"<Login sacerdos|<Legacy login response>.*?Handle\[(?P<n>[^\]]+)\]", re.I),
+)
+
+_NPC_PREFIX_RE = re.compile(
+    r"^(?:PU_|NPC_|AINPC|AIModule_|AI_|Kopion|Vanduul_|Xenothreat|NineTails_|Ninetails|NPC)", re.I)
+_ENTITY_SUFFIX_RE = re.compile(r"_\d{5,}$")
+_NON_PLAYER = {"", "unknown", "null", "none", "invalid", "n/a"}
+
+
+def is_npc_name(name) -> bool:
+    """True for Star Citizen NPC / AI / creature entity names; False for clean player handles."""
+    n = str(name or "").strip()
+    if n.lower() in _NON_PLAYER:
+        return True
+    if _NPC_PREFIX_RE.search(n):
+        return True
+    if _ENTITY_SUFFIX_RE.search(n):
+        return True
+    return False
+
+
+_SIZE_WORDS = {"s1": "S1", "s2": "S2", "s3": "S3", "s4": "S4", "s5": "S5", "s6": "S6"}
+
+
+def clean_weapon_name(raw) -> str:
+    """'KLWE_LaserRepeater_S3_987654' -> 'KLWE LaserRepeater S3'. Collision / unknown stay readable."""
+    w = str(raw or "").strip()
+    if not w:
+        return ""
+    w = re.sub(r"\s*\[Class.*$", "", w).strip()
+    w = _ENTITY_SUFFIX_RE.sub("", w)
+    if w.lower() in ("unknown", "none", "null"):
+        return ""
+    parts = [p for p in w.split("_") if p]
+    out = []
+    for p in parts:
+        out.append(_SIZE_WORDS.get(p.lower(), p))
+    return " ".join(out).strip()
+
+
+def display_name(name) -> str:
+    """Readable handle: players unchanged; NPC entity names lose PU_/NPC_ prefixes and trailing entity ids."""
+    n = str(name or "").strip()
+    if not n or not is_npc_name(n):
+        return n
+    n = _ENTITY_SUFFIX_RE.sub("", n)
+    n = re.sub(r"^(?:PU_Human_|PU_|NPC_|AIModule_|AINPC_)", "", n, flags=re.I)
+    n = re.sub(r"_(?:Male|Female)_?", "_", n)
+    return n.replace("_", " ").strip() or str(name)
+
+
+def clean_vehicle_name(raw) -> str:
+    v = _ENTITY_SUFFIX_RE.sub("", str(raw or "").strip())
+    return v.replace("_", " ").strip()
+
+
+def _ts_unix(line: str, fallback: float) -> float:
+    m = _TS_RE.match(line)
+    if not m:
+        return fallback
+    s = m.group("ts")
+    try:
+        base = calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
+        frac = float("0" + s[19:]) if len(s) > 19 else 0.0
+        return base + frac
+    except Exception:
+        return fallback
+
+
+def _same(a, b) -> bool:
+    return bool(a) and bool(b) and str(a).strip().lower() == str(b).strip().lower()
+
+
+class GameLogWatcher:
+    """Background read-only tail of Game.log with a combat ring buffer."""
+
+    def __init__(self, ptu_dir=None, player_name: str = "", poll_s: float = POLL_S, on_change=None,
+                 clock=time.time):
+        self.candidates = self._candidate_dirs(ptu_dir)
+        self.player_name = str(player_name or "").strip()
+        self._player_from_telemetry = bool(self.player_name)
+        self.poll_s = float(poll_s)
+        self.on_change = on_change
+        self.clock = clock
+        self.lock = threading.RLock()
+        self.events: deque = deque(maxlen=MAX_EVENTS)       # newest first
+        self.stats = {"kills_pvp": 0, "kills_npc": 0, "deaths": 0, "ships_destroyed": 0}
+        self.log_found = False
+        self.path: Path | None = None
+        self._fh = None
+        self._ident = None
+        self._buf = b""
+        self._io = threading.RLock()                             # serializes poll() vs. manual force_refresh()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._seq = 0
+        self._cleared_before = 0.0
+        self.demo_events: list | None = None                # demo mode override
+        self.death_location: dict | None = None             # where the local player last died / lost the ship
+        self.location_fn = None                             # bridge hook: () -> {body, scar, lat, lon, nearest_poi}
+        self._tele_prev: dict = {}                          # telemetry combat detector baselines
+        self._tele_last: dict = {}                          # debounce timestamps per telemetry kind
+
+    # -- discovery ---------------------------------------------------------
+    @staticmethod
+    def _candidate_dirs(ptu_dir) -> list[Path]:
+        out: list[Path] = []
+        if ptu_dir:
+            d = Path(str(ptu_dir))
+            if d.name.lower() == "bin64":
+                d = d.parent
+            out.append(d)
+            base = d.parent
+            for ch in CHANNELS:
+                c = base / ch
+                if c not in out:
+                    out.append(c)
+        return out
+
+    def find_log(self) -> Path | None:
+        best, best_m = None, -1.0
+        for d in self.candidates:
+            p = d / "Game.log"
+            try:
+                m = p.stat().st_mtime
+            except OSError:
+                continue
+            if m > best_m:
+                best, best_m = p, m
+        return best
+
+    # -- lifecycle ---------------------------------------------------------
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="gamelog-watch", daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._close()
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                changed = self.poll()
+                if changed and self.on_change:
+                    try:
+                        self.on_change(self.snapshot())
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            self._stop.wait(self.poll_s)
+
+    def _close(self):
+        try:
+            if self._fh:
+                self._fh.close()
+        except Exception:
+            pass
+        self._fh = None
+
+    # -- reading -----------------------------------------------------------
+    def poll(self) -> bool:
+        """Read whatever is new. Returns True if new combat events were added."""
+        with self._io:
+            return self._poll_locked()
+
+    def _live_size(self, fallback: int) -> int:
+        """Real current size of the open Game.log handle (fresh even when NTFS directory metadata lags)."""
+        fh = self._fh
+        if fh is None:
+            return fallback
+        try:
+            return os.fstat(fh.fileno()).st_size
+        except (OSError, ValueError, AttributeError):
+            pass
+        try:
+            pos = fh.tell()
+            end = fh.seek(0, os.SEEK_END)
+            fh.seek(pos)
+            return end
+        except (OSError, ValueError):
+            return fallback
+
+    def force_refresh(self) -> dict:
+        """Manual SYNC: read Game.log right now and return the current combat snapshot."""
+        try:
+            changed = self.poll()
+        except Exception:
+            changed = False
+        snap = self.snapshot()
+        if changed and self.on_change:
+            try:
+                self.on_change(snap)
+            except Exception:
+                pass
+        return snap
+
+    def _poll_locked(self) -> bool:
+        p = self.path if (self.path and self.path.exists()) else self.find_log()
+        if p is None:
+            with self.lock:
+                self.log_found = False
+            self._close()
+            self.path = None
+            return False
+        try:
+            st = p.stat()
+        except OSError:
+            with self.lock:
+                self.log_found = False
+            return False
+        ident = (str(p), getattr(st, "st_ino", 0), getattr(st, "st_ctime", 0) if os.name == "nt" else 0)
+        lines: list[str] = []
+        try:
+            if self._fh is None or p != self.path or ident != self._ident:
+                # first open (startup scan of last ~128 KB) or the file was replaced
+                self._close()
+                self._fh = open(p, "rb", buffering=0)      # unbuffered: always read straight from the OS handle
+                self.path, self._ident = p, ident
+                start = max(0, self._live_size(st.st_size) - STARTUP_SCAN_BYTES)
+                self._fh.seek(start)
+                data = self._fh.read()
+                if start > 0:
+                    nl = data.find(b"\n")
+                    data = data[nl + 1:] if nl >= 0 else b""
+                self._buf = b""
+                lines = self._split(data)
+            else:
+                pos = self._fh.tell()
+                # Windows NTFS: p.stat().st_size can be stale while StarCitizen.exe holds Game.log open,
+                # so ask the open handle for the real live size instead.
+                if self._live_size(st.st_size) < pos:
+                    # truncated / rewritten in place (SC restart)
+                    self._fh.seek(0)
+                    self._buf = b""
+                data = self._fh.read()
+                lines = self._split(data)
+        except (OSError, PermissionError):
+            with self.lock:
+                self.log_found = False
+            self._close()
+            return False
+        with self.lock:
+            self.log_found = True
+        added = False
+        for ln in lines:
+            if self.feed_line(ln):
+                added = True
+        return added
+
+    def _split(self, data: bytes) -> list[str]:
+        buf = self._buf + data
+        parts = buf.split(b"\n")
+        self._buf = parts.pop() if parts else b""
+        return [x.decode("utf-8", "replace").rstrip("\r") for x in parts]
+
+    # -- parsing -----------------------------------------------------------
+    def set_player_name(self, name) -> None:
+        n = str(name or "").strip()
+        if n and n != self.player_name:
+            with self.lock:
+                self.player_name = n
+                self._player_from_telemetry = True
+                self._reclassify()
+
+    def feed_line(self, line: str) -> bool:
+        if "AccountLoginCharacterStatus" in line or "PlayerName" in line or "Legacy login response" in line:
+            for rx in _LOGIN_RES:
+                m = rx.search(line)
+                if m and m.groupdict().get("n"):
+                    if not self._player_from_telemetry:
+                        with self.lock:
+                            if m.group("n") != self.player_name:
+                                self.player_name = m.group("n")
+                                self._reclassify()
+                    break
+        if "<Actor Death>" in line:
+            ev = self.parse_actor_death(line)
+        elif "<Vehicle Destruction>" in line:
+            ev = self.parse_vehicle_destruction(line)
+        else:
+            return False
+        if not ev:
+            return False
+        with self.lock:
+            if ev["ts_unix"] <= self._cleared_before:
+                return False
+            self._seq += 1
+            ev["id"] = self._seq
+            self.events.appendleft(ev)
+            self._count(ev, +1)
+            self._note_death(ev)
+        return True
+
+    # -- death location snapshot -----------------------------------------
+    def _note_death(self, ev: dict) -> None:
+        """Snapshot the local player's location at the instant of a death / ship loss (caller holds lock)."""
+        if ev.get("kind") not in ("death", "ship_loss"):
+            return
+        loc = {}
+        if callable(self.location_fn):
+            try:
+                loc = dict(self.location_fn() or {})
+            except Exception:
+                loc = {}
+        loc["zone"] = ev.get("zone") or ""
+        loc["kind"] = ev.get("kind")
+        loc["ts_unix"] = float(ev.get("ts_unix") or self.clock())
+        self.death_location = loc
+
+    # -- live telemetry combat events -------------------------------------
+    TELE_BADGE = {"missile_lock": "LOCK", "shield_hit": "HIT", "hull_hit": "HIT", "injury": "HIT"}
+
+    def record_telemetry_event(self, kind: str, summary: str, ts_unix: float | None = None, **extra) -> dict:
+        """Add a live-telemetry combat event (missile lock, shield/hull hit, on-foot injury) to the feed."""
+        ev = {"type": "telemetry", "kind": str(kind), "summary": str(summary or ""),
+              "badge": self.TELE_BADGE.get(kind, "HIT"),
+              "ts_unix": float(ts_unix if ts_unix is not None else self.clock()),
+              "zone": "", "is_npc": False}
+        if "drop_pct" in extra:
+            ev["drop_pct"] = extra["drop_pct"]
+        with self.lock:
+            self._seq += 1
+            ev["id"] = self._seq
+            self.events.appendleft(ev)
+        if self.on_change:
+            try:
+                self.on_change(self.snapshot())
+            except Exception:
+                pass
+        return ev
+
+    @staticmethod
+    def _frac(cur, mx=None):
+        try:
+            c = float(cur)
+        except (TypeError, ValueError):
+            return None
+        try:
+            m = float(mx) if mx is not None else None
+        except (TypeError, ValueError):
+            m = None
+        if m and m > 0 and (m > 1.5 or c > 1.5):
+            return max(0.0, min(1.0, c / m))
+        return max(0.0, min(1.0, c / 100.0 if c > 1.5 else c))
+
+    def observe_telemetry(self, state: dict, now: float | None = None, debounce_s: float = 4.0) -> list:
+        """Detect combat events from live 5.0 telemetry (flat state dict). Returns new events."""
+        now = self.clock() if now is None else now
+        st = state or {}
+        loco = str(st.get("actor.state.locomotion") or "").upper()
+        on_foot = ("ON_FOOT" in loco or "EVA" in loco)
+        ship = not on_foot and bool(st.get("vehicle.state.name") or st.get("vehicle.state.class_name")
+                                    or st.get("vehicle.state.health.current") is not None
+                                    or st.get("vehicle.state.shields.level") is not None)
+        misl = str(st.get("vehicle.state.annunciators.misl") or "").upper()
+        lock = bool(misl) and "NOMINAL" not in misl and "UNSPECIFIED" not in misl
+        vals = {
+            "shield": self._frac(st.get("vehicle.state.shields.level")) if ship else None,
+            "hull": self._frac(st.get("vehicle.state.health.current", st.get("vehicle.state.health")),
+                               st.get("vehicle.state.health.max")) if ship else None,
+            "health": self._frac(st.get("actor.vitals.health.current", st.get("actor.vitals.health")),
+                                 st.get("actor.vitals.health.max")) if on_foot else None,
+        }
+        new = []
+        prev = self._tele_prev
+
+        def debounced(kind):
+            last = self._tele_last.get(kind)
+            if last is not None and now - last < debounce_s:
+                return True
+            self._tele_last[kind] = now
+            return False
+
+        if ship and lock and prev.get("lock") is False:
+            new.append(self.record_telemetry_event("missile_lock", "MISSILE LOCK", ts_unix=now))
+        prev["lock"] = lock if ship else False
+        for key, kind, thr, label in (("shield", "shield_hit", 0.05, "SHIELD HIT"),
+                                      ("hull", "hull_hit", 0.03, "HULL HIT"),
+                                      ("health", "injury", 0.05, "INJURY / HIT")):
+            v = vals[key]
+            base = prev.get(key)
+            if v is None:
+                prev[key] = None
+                continue
+            if base is None or v >= base:
+                prev[key] = v
+                continue
+            drop = base - v
+            if drop >= thr - 1e-9:
+                prev[key] = v
+                if not debounced(kind):
+                    new.append(self.record_telemetry_event(
+                        kind, "%s −%d%% (%d%%)" % (label, round(drop * 100), round(v * 100)), ts_unix=now,
+                        drop_pct=round(drop * 100, 1)))
+            # smaller drops keep accumulating against the baseline until the threshold is crossed
+        return new
+
+    def parse_actor_death(self, line: str) -> dict | None:
+        m = _ACTOR_RE.search(line)
+        if not m:
+            return None
+        victim, killer = m.group("victim").strip(), m.group("killer").strip()
+        ev = {"type": "actor", "victim": victim, "killer": killer,
+              "weapon_raw": (m.group("weapon") or "").strip(),
+              "weapon": clean_weapon_name(m.group("weapon")),
+              "damage_type": (m.group("dtype") or "").strip(),
+              "zone": (m.group("zone") or "").strip(),
+              "ts_unix": _ts_unix(line, self.clock()), "level": None}
+        self._classify(ev)
+        return ev
+
+    def parse_vehicle_destruction(self, line: str) -> dict | None:
+        m = _VEH_RE.search(line)
+        if not m:
+            return None
+        rest = m.group("rest") or ""
+        lv = _VEH_LEVEL_RE.search(rest) or _VEH_LEVEL_RE.search(line)
+        level = int(lv.group("b")) if lv else None
+        if level == 0:
+            return None                         # back to intact, not a combat event
+        cm = _VEH_CAUSE_RE.search(rest)
+        dm = _VEH_DRIVER_RE.search(rest)
+        dt = _VEH_DMG_RE.search(line)
+        veh = m.group("veh").strip()
+        ev = {"type": "vehicle", "vehicle": clean_vehicle_name(veh), "vehicle_raw": veh,
+              "victim": (dm.group("drv").strip() if dm else ""),
+              "killer": (cm.group("who").strip() if cm else ""),
+              "weapon_raw": (cm.group("weapon").strip() if cm and cm.group("weapon") else ""),
+              "damage_type": (dt.group("dtype").strip() if dt else ""),
+              "zone": (m.group("zone") or "").strip(),
+              "level": level if level is not None else 2,
+              "ts_unix": _ts_unix(line, self.clock())}
+        ev["weapon"] = clean_weapon_name(ev["weapon_raw"])
+        self._classify(ev)
+        return ev
+
+    def _classify(self, ev: dict) -> None:
+        if ev.get("type") == "telemetry":
+            return
+        me = self.player_name
+        killer, victim = ev.get("killer", ""), ev.get("victim", "")
+        if ev["type"] == "actor":
+            if _same(victim, me) and not _same(killer, me):
+                kind, other = "death", killer
+            elif _same(killer, me):
+                kind, other = ("death" if _same(victim, me) else "kill"), victim
+            else:
+                kind, other = "nearby", victim
+            ev["is_npc"] = is_npc_name(other) if kind != "death" else is_npc_name(killer)
+            ev["other"] = other
+        else:
+            if victim and _same(victim, me):
+                kind = "ship_loss"
+            elif _same(killer, me) and not (victim and _same(victim, me)):
+                kind = "ship_kill"
+            elif not victim and _same(killer, me):
+                kind = "ship_kill"
+            else:
+                kind = "nearby"
+            # for vehicles the "other" party is the attacker for a loss, otherwise the ship / its driver
+            if kind == "ship_loss":
+                other = killer
+                ev["is_npc"] = is_npc_name(killer)
+            else:
+                other = victim or ev.get("vehicle", "")
+                ev["is_npc"] = is_npc_name(victim) if victim else False
+            ev["other"] = other
+        if kind == "death" and _same(killer, me):
+            ev["suicide"] = True
+        ev["kind"] = kind
+        ev["killer_is_npc"] = is_npc_name(killer)
+
+    def _reclassify(self) -> None:
+        self.stats = {k: 0 for k in self.stats}
+        for ev in self.events:
+            self._classify(ev)
+        for ev in reversed(self.events):
+            self._count(ev, +1)
+
+    def _count(self, ev: dict, d: int) -> None:
+        k = ev.get("kind")
+        if k == "kill":
+            self.stats["kills_npc" if ev.get("is_npc") else "kills_pvp"] += d
+        elif k == "death":
+            self.stats["deaths"] += d
+        elif k == "ship_kill":
+            self.stats["ships_destroyed"] += d
+
+    # -- output ------------------------------------------------------------
+    def clear(self) -> None:
+        with self.lock:
+            self._cleared_before = self.clock()
+            self.events.clear()
+            self.stats = {k: 0 for k in self.stats}
+            if self.demo_events is not None:
+                self.demo_events = []
+            self.death_location = None
+
+    def snapshot(self, demo: bool = False) -> dict:
+        with self.lock:
+            evs = [dict(e) for e in self.events]
+            stats = dict(self.stats)
+            found = self.log_found
+            me = self.player_name
+        if demo and self.demo_events is not None:
+            evs = refresh_demo_events(self.demo_events)
+            stats = {"kills_pvp": 0, "kills_npc": 0, "deaths": 0, "ships_destroyed": 0}
+            for e in evs:
+                k = e.get("kind")
+                if k == "kill":
+                    stats["kills_npc" if e.get("is_npc") else "kills_pvp"] += 1
+                elif k == "death":
+                    stats["deaths"] += 1
+                elif k == "ship_kill":
+                    stats["ships_destroyed"] += 1
+            found = True
+        for e in evs:
+            for k in ("victim", "killer", "other"):
+                if k in e:
+                    e[k + "_display"] = display_name(e.get(k))
+        last = None
+        for e in evs:
+            if e.get("kind") in ("death", "ship_loss"):
+                last = {"killer": e.get("killer", ""), "is_npc": bool(e.get("killer_is_npc")),
+                        "weapon": e.get("weapon", ""), "damage_type": e.get("damage_type", ""),
+                        "zone": e.get("zone", ""), "ts_unix": e.get("ts_unix"), "kind": e.get("kind"),
+                        "vehicle": e.get("vehicle", ""), "level": e.get("level"),
+                        "killer_display": display_name(e.get("killer", ""))}
+                break
+        with self.lock:
+            dl = dict(self.death_location) if self.death_location else None
+        if demo and self.demo_events is not None:
+            dl = None
+        return {"events": evs, "stats": stats, "last_attacker": last, "death_location": dl, "log_found": bool(found),
+                "player": me, "demo": bool(demo and self.demo_events is not None)}
+
+
+def demo_events(now: float | None = None) -> list[dict]:
+    """Sample combat feed for --demo (newest first): PvP kill, NPC kill, ship soft-death by you,
+    recent PvP attacker on you, plus a nearby PvP death."""
+    rows = [
+        (35, "actor", "kill", "RustyCutlass", "SoCalExile", "BEHR_P4AR_Ballistic_556123456", "Bullet", False),
+        (95, "actor", "kill", "PU_Human_NineTails_Heavy_2847193056", "SoCalExile", "KLWE_LaserRepeater_S3_987654", "Energy", True),
+        (160, "vehicle", "ship_kill", "Drake_Cutlass_Black_4471203985", "SoCalExile", "BEHR_LaserCannon_S4_771234", "", False),
+        (240, "actor", "death", "SoCalExile", "GrieferHandle", "KLWE_LaserRepeater_S3_112233", "Bullet", False),
+        (400, "actor", "nearby", "TraderJoe", "PiratePete", "volt_smg_energy_01_556677", "Energy", False),
+    ]
+    out = []
+    for i, (ago, typ, kind, victim, killer, weapon, dtype, npc) in enumerate(rows):
+        e = {"id": 1000 - i, "type": typ, "kind": kind, "victim": victim, "killer": killer,
+             "weapon_raw": weapon, "weapon": clean_weapon_name(weapon), "damage_type": dtype,
+             "zone": "Pyro_Stanton_Jump", "ago_s": ago, "ts_unix": None, "level": 1 if typ == "vehicle" else None}
+        if typ == "vehicle":
+            e["vehicle"] = clean_vehicle_name(victim)
+            e["vehicle_raw"] = victim
+            e["victim"] = "CutlassPilot"
+            e["other"] = "CutlassPilot"
+        else:
+            e["other"] = killer if kind == "death" else victim
+        e["is_npc"] = npc
+        e["killer_is_npc"] = is_npc_name(killer)
+        out.append(e)
+    return out
+
+
+def refresh_demo_events(evs: list, now: float | None = None) -> list:
+    """Demo events keep fixed ages so they always look recent."""
+    now = time.time() if now is None else now
+    out = []
+    for e in evs:
+        d = dict(e)
+        if d.get("ago_s") is not None:
+            d["ts_unix"] = now - float(d["ago_s"])
+        out.append(d)
+    return out

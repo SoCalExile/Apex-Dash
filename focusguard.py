@@ -178,6 +178,7 @@ class FocusGuard:
         self.last_handback_ms: float | None = None
         self.hardened = 0
         self.handback = True        # False while the native (never-activating) dash is in use: no focus bounces
+        self.editing = False        # True while a Dash text field is being typed into (dash may hold focus)
 
     # ---- classification
     def is_game(self, h: int) -> bool:
@@ -217,7 +218,7 @@ class FocusGuard:
         if self.is_game(top):
             self.last_game = top
             return "game"
-        if self.is_dash(top) and self.last_game and self.handback:
+        if self.is_dash(top) and self.last_game and self.handback and not self.editing:
             t0 = self.clock()
             ok = self.win.activate(self.last_game)
             self.last_handback_ms = round((self.clock() - t0) * 1000, 1)
@@ -264,6 +265,7 @@ class FocusWatcher(threading.Thread):
         super().__init__(name="focusguard", daemon=True)
         self.guard, self.harden_every = guard, harden_every
         self.stop_flag = False
+        self.paused = False         # True while a Dash text field is being edited
         self.recheck_until = 0.0
         self.started = threading.Event()
         self.error: str | None = None
@@ -313,13 +315,15 @@ class FocusWatcher(threading.Thread):
         try:
             while not self.stop_flag:
                 now = time.monotonic()
-                if now >= next_harden:
+                if self.paused:
+                    next_harden = now + self.harden_every
+                elif now >= next_harden:
                     next_harden = now + self.harden_every
                     try:
                         g.harden()
                     except Exception as e:
                         log.debug("harden: %s", e)
-                if now < self.recheck_until:        # Chrome sometimes grabs focus twice
+                if now < self.recheck_until and not self.paused:   # Chrome sometimes grabs focus twice
                     cur = g.win.root(g.win.foreground())
                     if g.is_dash(cur) and g.handback:
                         g.on_foreground(cur)

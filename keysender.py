@@ -220,7 +220,7 @@ class KeySender:
         extra = f"; problems: {'; '.join(self.problems)}" if self.problems else ""
         return f"{mode}{foc}; {len(self.binds)} binds{extra}"
 
-    async def press(self, name: str, times: int = 1) -> tuple[bool, str]:
+    async def press(self, name: str, times: int = 1, tap_ms: float | None = None) -> tuple[bool, str]:
         """Press a named bind; times>1 repeats it (mining power slider steps)."""
         times = max(1, min(60, int(times or 1)))
         if times > 1:
@@ -236,7 +236,8 @@ class KeySender:
         b = self.binds.get(name)
         if not b:
             return False, f"no key bound for '{name}' in keybinds.json"
-        dur = (self.hold_ms if b["hold"] else self.tap_ms) / 1000.0
+        tap = self.tap_ms if tap_ms is None else float(tap_ms)
+        dur = (self.hold_ms if b["hold"] else tap) / 1000.0
         desc = f"{'hold' if b['hold'] else 'tap'} {b['label']}" + (f" x{b['taps']}" if b["taps"] > 1 else "")
         if self.dry_run:
             log.info("[dry-run] would %s for %s", desc, name)
@@ -321,14 +322,28 @@ async def send_chat_command(keys: "KeySender | None", cmd, sleep=None) -> tuple[
             ok, fg = await focused()
             if not ok:
                 return False, f"not sent: focus moved to {fg or 'another window'} just before the emote"
-            win.key("enter", False); win.key("enter", True)
-            await sleep(0.06)
-            win.type_unicode(text)
-            await sleep(0.04)
+            _CHAR_SC = {"/": "slash", " ": "space", "-": "minus", ".": "period", "_": "minus"}
+            win.key("enter", False)
+            await sleep(0.05)
+            win.key("enter", True)
+            await sleep(0.22)
+            for ch in text:
+                sc = _CHAR_SC.get(ch, ch if ch in _SC else None)
+                if sc is not None:
+                    win.key(sc, False)
+                    await sleep(0.025)
+                    win.key(sc, True)
+                    await sleep(0.015)
+                else:
+                    win.type_unicode(ch)
+                    await sleep(0.02)
+            await sleep(0.14)
             ok, fg = await focused()
             if not ok:   # focus lost mid-way: close nothing elsewhere, just stop
                 return False, f"not sent: focus moved to {fg or 'another window'} during the emote"
-            win.key("enter", False); win.key("enter", True)
+            win.key("enter", False)
+            await sleep(0.05)
+            win.key("enter", True)
         except Exception as e:
             return False, f"emote failed: {e}"
     return True, f"emote {text}"

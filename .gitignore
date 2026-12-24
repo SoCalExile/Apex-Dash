@@ -24,6 +24,7 @@ schema/*.proto
 ore_config.json
 speedwall.json
 betty.json
+wingman.json
 keybinds.json
 launcher.json
 power_presets.json
@@ -56,3 +57,29 @@ _try/
 dbg_*
 *.bak
 *.bak.*
+
+# Apex Dash saved NAV POIs (personal)
+nav_pois.json
+nav_pois.json.tmp
+
+# VerseGuide Local API pairing (client id + token)
+verseguide.json
+
+# PlanetFab terrain maps (user-exported from their own game files) & POI database cache
+maps/*.png
+maps/*.jpg
+maps/*.jpeg
+maps/*.webp
+maps/**/*.png
+maps/**/*.jpg
+maps/**/*.jpeg
+maps/**/*.webp
+poi_cache.json
+poi_cache.json.tmp
+poi_db/
+
+# Discord QRF / MAYDAY webhook (private)
+qrf.json
+qrf.json.tmp
+
+dash_extras.json

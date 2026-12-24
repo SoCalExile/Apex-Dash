@@ -1,0 +1,28 @@
+# Changelog
+
+## 2026-12-24 — Star Citizen 5.0 Suite, Standalone NAV, Combat Log, QRF & Add-Ons
+
+### Navigation & Mapping
+- **Standalone Dash NAV (`/showlocation`):** Strictly read-only Windows clipboard watcher that works alongside VerseGuide Desktop without overwriting or clearing your clipboard, with spherical lat/lon dead-reckoning between pings, great-circle steering cues, amber compass pips, and custom POI CRUD (`nav_pois.json`).
+- **PING LOC & CHAT (`F12`) Fixes:** Switched chat commands (`keysender.py`) from `KEYEVENTF_UNICODE` to hardware scancodes (`KEYEVENTF_SCANCODE`) with reliable frame-safe holds/waits, and added a 1-tap **CHAT (`F12`)** toggle beside **PING LOC**.
+- **SCAR Grid Codes:** Live Star Citizen Area Reference (`to_scar` / `from_scar`) readouts and SCAR-to-POI pasting on Edge and Kindle.
+- **PlanetFab Terrain Maps & Nearby POIs:** Support for dropping PlanetFab `--projection equirectangular` PNGs into `maps/` behind the 2D NAV map, plus live StarMap POI lookup (`Longitude360` aligned) showing nearby POIs with 1-tap target/save.
+
+### Combat Log & Discord QRF / MAYDAY
+- **Read-Only `Game.log` Combat Watcher (`gamelog.py`):** Tails `Game.log` (LIVE/PTU/EPTU) unbuffered with open-handle live EOF sizing (`os.fstat`) to avoid Windows NTFS lag, parsing `<Actor Death>` and `<Vehicle Destruction>` (soft-death and destroyed), PvP vs. NPC tags, cleaned weapon names, and session stats (`PVP · NPC · D · SHIPS`), plus live 5.0 telemetry combat events (`MISSILE LOCK`, `SHIELD HIT`, `HULL HIT`, `INJURY`).
+- **Flight & FPS Combat Log Panels:** Dedicated **COMBAT LOG** cards on Edge and Kindle with manual **SYNC** (`POST /api/combat/refresh`) and enlarged **CLR** buttons.
+- **Discord QRF / MAYDAY Panic Button (`qrf.py`):** Red-and-white diagonal-striped **1.5 s hold-to-send** button (with live progress fill; releasing early cancels) placed above the Combat Log on Flight and FPS and hidden until configured. Sends pilot name, ship/on-foot status, hull/shields or vitals, location/SCAR/nearest POI, **Last Attacker**, **Recent Combat** (last 10 events from the last 10 minutes), and a **frozen Death Location** snapshot captured at the moment of death.
+- **Cloudflare Worker Org Relay (`qrf-worker/`):** Zero-dependency Cloudflare Worker with 1-click **Connect Discord** OAuth2 and live Discord server + role verification on every alert for instant automatic revocation when a member leaves the org (alongside Direct Webhook mode for testing/solo).
+
+### Telemetry, Cockpit UX & Responsive Polish
+- **Full SC 5.0 Telemetry Coverage:** Added `ARMISTICE`, `NVG` (ship & turret light-amp), `VERSE HH:MM UTC` clock, `WINGS` transformation state, `BUFFET / STALL` stick-shaker bar, gunfire indicator, IFCS flags (`WIND · PROX · G-BST · SB-BST · PRED · ADV`), and CPU/GPU/Server/Net performance readouts.
+- **Upgraded FPS Vitals & Environment:** Unified segmented suit-HUD **Vitals** card and slanted segmented tick-bar **Environment** gauges with bold `▼` pointers + vertical needles, 50% larger Edge FPS compass, and compact atmosphere strip.
+- **Flight & Systems Layout Cleanup:** Moved Weapons/FC controls into the Systems bank, stripped redundant group headers for cleaner touch targets, and placed the larger Env/IFCS strip above `LAMP / GEAR / DOORS`.
+- **Kindle & Portrait-Phone Polish:** Replaced `FULL` with a compact 4-corner fullscreen icon with non-clipping top-bar wrap, tightened Kindle Silk wake-lock fallback, and added `@media (max-width: 760px)` responsive portrait-phone stacking with zero horizontal overflow.
+- **4 Lightweight UX Upgrades + Built-In Setup Guide:** Context-aware **Auto-View** switching (15 s manual-override pause), zero-dependency **LAN Pairing QR Code**, live **Demo / Simulator Mode** (auto-yields to real telemetry), **OBS Transparent Overlay** (`?obs=1&view=...&panel=...`), and a scrollable in-app **Setup Guide**.
+
+### Add-Ons, Launcher & Audio / Locales
+- **Unified 1-Click Add-Ons Panel:** **Wingman AI Plugin** (`wingman_bridge.py` + drop-in Skill API v3 `wingman-skill/apex_dash/` + Auto-Mute Betty + 1-click **Install Skill**), **Discord QRF**, **Star Comms** (`starcomms://` launch button + auto-launch toggle), and **PlanetFab Maps** (1-click **Open Maps Folder**).
+- **Generic Companion App Auto-Launcher (`launcher.pyw`):** Optional `companion_apps` list in `launcher.json` to start external tools (`.bat`, `.exe`, `.lnk`) alongside Dash.
+- **Constant `[` AFK Macro:** Taps `[` every 3 s while Star Citizen is focused so shared mission invites are caught immediately, with configurable `W/S` step interval down to `1 s`.
+- **Curated 12 Betty Voices & 6 UI Locales:** Added **Cheetah**, **Zira**, **Erika**, **Maria**, **Anna**, **Sheila (AU)**, **Dry AI**, **Dispatch**, and **WSO** (neural packs resampled to 16 kHz mono); trimmed 6 redundant Piper packs with automatic fallback to **Kristin** (`sounds/` reduced 27 MB → 19.4 MB). Added **English, German, French, Spanish, Greek**, and **Australian (Mate)** (`locales/*.json`, 278 identical keys each).
