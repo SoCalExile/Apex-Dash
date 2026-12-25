@@ -922,7 +922,8 @@ function buildEmotes(){ var h=""; EMOTES.forEach(function(g){ h+='<div class="eg
   Array.prototype.forEach.call(document.querySelectorAll("[data-emote]"),function(b){ b.onclick=function(){ send({type:"emote",cmd:b.getAttribute("data-emote")}); closeEmotes(); }; }); }
 function openEmotes(){ buildEmotes(); $("emoteModal").classList.add("open"); }
 function closeEmotes(){ $("emoteModal").classList.remove("open"); }
-function wireEmotes(){ if($("emoteClose")) $("emoteClose").onclick=closeEmotes; if($("emoteModal")) $("emoteModal").onclick=function(e){ if(e.target===this) closeEmotes(); }; }
+function wireEmotes(){ if($("emoteClose")) if($("emoteChat")) $("emoteChat").onclick=function(){ post("/api/chat-toggle",{}).then(function(j){ toast(j.ok?"CHAT (F12) toggled":(j.error||"chat toggle failed")); }); };
+$("emoteClose").onclick=closeEmotes; if($("emoteModal")) $("emoteModal").onclick=function(e){ if(e.target===this) closeEmotes(); }; }
 if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", wireEmotes); else wireEmotes();
 ["fpsGrid","fpsGrid2"].forEach(function(id){ var g=$(id); if(!g) return; var b=document.createElement("button"); b.textContent=tr("sys.emotes","EMOTES"); b.setAttribute("data-i18n","sys.emotes"); b.className="emoteOpen"; b.style.gridColumn="1 / -1"; b.onclick=openEmotes; g.appendChild(b); });
 $("calib").onclick=function(){ send({type:"apex",cmd:"calibrate"}); };
@@ -2038,6 +2039,6 @@ Array.prototype.forEach.call(document.querySelectorAll(".clog .sync"),function(b
     <div class="dh"><span id="guideTitle" data-i18n="setup.title">SETUP GUIDE</span><span class="spacer"></span><button style="width:80px;height:40px" id="guideClose" data-i18n="act.close">CLOSE</button></div>
     <div id="guideBody"></div>
   </div></div>
-<div id="emoteModal"><div id="emoteBox"><div class="eh"><span data-i18n="sys.emotes">EMOTES</span><button id="emoteClose" data-i18n="act.close">CLOSE</button></div><div id="emoteGroups"></div></div></div>
+<div id="emoteModal"><div id="emoteBox"><div class="eh"><span data-i18n="sys.emotes">EMOTES</span><span style="display:flex;gap:8px;align-items:center"><button id="emoteChat" style="min-width:128px;padding:0 12px" data-i18n="nav.chat_toggle" title="Toggle in-game chat (F12)">CHAT (F12)</button><button id="emoteClose" data-i18n="act.close">CLOSE</button></span></div><div id="emoteGroups"></div></div></div>
 </body>
 </html>
