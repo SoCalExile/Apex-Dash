@@ -27,6 +27,8 @@ DEFAULTS = {
     "voice": {"enabled": False, "mode": "ptt", "wake_word": "apex", "model_dir": ""},
     "actions": {"enabled": True},
     "language": "auto",          # UI language: auto | en | de | fr | es | el | any locales/<code>.json
+    # CONFIG -> AUTOMATION & DEMO auto-actions (all OFF by default; never run in Demo mode)
+    "auto_actions": {"decoy_missile": False, "noise_missile": False, "lock_doors": False},
 }
 
 # Fallback key binds used only when keybinds.json has no entry for the name (never written to disk).
@@ -36,6 +38,9 @@ FALLBACK_BINDS = {
     "subtarget_next": {"keys": "r", "action": "v_target_cycle_subitem_fwd"},
     "subtarget_prev": {"keys": "lalt+8", "action": "v_target_cycle_subitem_back"},
     "decoy_burst_up": {"keys": "ralt+h", "action": "v_weapon_countermeasure_decoy_burst_increase"},
+    "decoy_launch": {"keys": "h", "action": "v_weapon_countermeasure_decoy_launch"},
+    "noise_launch": {"keys": "j", "action": "v_weapon_countermeasure_noise_launch"},
+    "lock_doors": {"keys": "rctrl+rbracket", "action": "v_lock_all_doors"},
 }
 
 # Non-combat 5.0 TriggerGameAction allowlist (combat: fire, missiles, countermeasures stay on keybinds).
@@ -57,6 +62,12 @@ def action_allowed(name: str) -> bool:
     if not n or any(d in n for d in ACTION_DENY_HINTS):
         return False
     return n.startswith(ACTION_ALLOW_PREFIXES)
+
+
+def _as_bool(v) -> bool:
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "on", "yes")
+    return bool(v) if isinstance(v, (bool, int, float)) else False
 
 
 def _deep_merge(base: dict, over: dict) -> dict:
@@ -113,6 +124,8 @@ class Settings:
         lang = d.get("language")
         lang = str(lang).strip().lower()[:16] if isinstance(lang, (str, int)) and not isinstance(lang, bool) else "auto"
         d["language"] = lang if lang and all(c.isalnum() or c in "-_" for c in lang) else "auto"
+        aa = d.get("auto_actions") if isinstance(d.get("auto_actions"), dict) else {}
+        d["auto_actions"] = {k: _as_bool(aa.get(k, False)) for k in ("decoy_missile", "noise_missile", "lock_doors")}
 
     def save(self):
         try:
@@ -391,6 +404,160 @@ class DecoyAuto:
             except Exception as e:
                 log.debug("decoy check: %s", e)
             await asyncio.sleep(0.5)
+
+
+# --------------------------------------------------------------------------
+# Auto-actions (CONFIG -> AUTOMATION & DEMO): auto-decoy / auto-noise on incoming missiles, auto-lock doors
+# --------------------------------------------------------------------------
+# Incoming-missile warning = vehicle.state.annunciators.misl (MINOR = missile lock, MAJOR = incoming missile).
+# The 5.0 telemetry stream carries NO seeker type; the seeker (IR / EM / CS) comes from the HUD detector in
+# missile_detector.py and is published on hub.apex as "missile_seeker" ("missile_warning" mirrors MISL).
+MISL_KEY = "vehicle.state.annunciators.misl"
+
+
+def misl_warning(state: dict) -> bool:
+    s = str((state or {}).get(MISL_KEY) or "").upper()
+    return ("MINOR" in s) or ("MAJOR" in s)
+
+
+class AutoActions:
+    DECOY_COOLDOWN_S = 5.0      # decoy may repeat while an IR / CS missile stays inbound
+    NOISE_COOLDOWN_S = 12.0     # noise may repeat while an EM missile stays inbound
+    SEEKER_GRACE_S = 1.2        # let the HUD seeker detector latch before treating a warning as "generic"
+    DOOR_DELAY_S = 1.5          # wait after sitting down before locking
+    DOOR_COOLDOWN_S = 10.0
+
+    def __init__(self, hub, settings: Settings):
+        self.hub, self.settings = hub, settings
+        self._seen = False
+        self._warn_since: float | None = None
+        self._decoy_active = False
+        self._noise_active = False
+        self._last_decoy = -1e9
+        self._last_noise = -1e9
+        self._last_ship: str | None = None
+        self._last_door = -1e9
+        self._tasks: set = set()
+        self.last = ""
+        self.fired: list[str] = []
+
+    def cfg(self) -> dict:
+        return self.settings.data["auto_actions"]
+
+    def snapshot(self) -> dict:
+        return {**self.cfg(), "last": self.last}
+
+    def seeker(self, state: dict) -> str | None:
+        ap = getattr(self.hub, "apex", None)
+        v = ap.get("missile_seeker") if isinstance(ap, dict) else None
+        v = v or (state or {}).get("missile_seeker")
+        v = str(v or "").upper()
+        return v if v in ("IR", "EM", "CS") else None
+
+    def _spawn(self, coro):
+        try:
+            t = asyncio.ensure_future(coro)
+        except RuntimeError:
+            coro.close()
+            return
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    def observe(self, state: dict, demo_active: bool = False, now: float | None = None) -> list[str]:
+        """Feed one telemetry state. Returns the auto-actions triggered by this observation."""
+        now = time.monotonic() if now is None else float(now)
+        state = state if isinstance(state, dict) else {}
+        fired: list[str] = []
+        cfg = self.cfg()
+        ship = pilot_ship(state)
+        warn = misl_warning(state)
+        seeker = self.seeker(state) if warn else None
+        if warn:
+            if self._warn_since is None:
+                self._warn_since = now
+        else:
+            self._warn_since = None
+        generic = warn and seeker is None and (now - self._warn_since) >= self.SEEKER_GRACE_S
+        decoy_threat = warn and (seeker in ("IR", "CS") or generic)
+        noise_threat = warn and seeker == "EM"
+        first, self._seen = not self._seen, True
+        prev_ship, self._last_ship = self._last_ship, ship
+        prev_decoy, self._decoy_active = self._decoy_active, decoy_threat
+        prev_noise, self._noise_active = self._noise_active, noise_threat
+        if demo_active:
+            return fired
+        if cfg.get("decoy_missile") and decoy_threat and (
+                not prev_decoy or now - self._last_decoy >= self.DECOY_COOLDOWN_S):
+            self._last_decoy = now
+            fired.append("decoy_missile")
+            self._spawn(self._fire_cm("decoy_missile", "decoy_launch", seeker or "generic"))
+        if cfg.get("noise_missile") and noise_threat and (
+                not prev_noise or now - self._last_noise >= self.NOISE_COOLDOWN_S):
+            self._last_noise = now
+            fired.append("noise_missile")
+            self._spawn(self._fire_cm("noise_missile", "noise_launch", "EM"))
+        if cfg.get("lock_doors") and not first and ship and ship != prev_ship \
+                and now - self._last_door >= self.DOOR_COOLDOWN_S:
+            self._last_door = now
+            fired.append("lock_doors")
+            self._spawn(self._lock_doors(ship))
+        return fired
+
+    async def _fire_cm(self, rule: str, bind: str, seeker: str):
+        try:
+            keys = getattr(self.hub, "keys", None)
+            if not self.cfg().get(rule):
+                return
+            if not await game_focused(keys):
+                self.last = f"{rule}: skipped, Star Citizen not focused"
+                return
+            ok, text = await keys.press(bind, 1)
+            self.last = f"{rule} ({seeker}): {text}" if ok else f"{rule} ({seeker}): failed ({text})"
+            if ok:
+                self.fired.append(rule)
+            log.info("auto-action: %s", self.last)
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            self.last = f"{rule}: error {e}"
+
+    async def _lock_doors(self, ship: str):
+        try:
+            await asyncio.sleep(self.DOOR_DELAY_S)
+            if not self.cfg().get("lock_doors"):
+                return
+            if pilot_ship(self.hub.state) != ship:
+                self.last = f"lock_doors: left {ship} before locking"
+                return
+            keys = getattr(self.hub, "keys", None)
+            if not await game_focused(keys):
+                self.last = "lock_doors: skipped, Star Citizen not focused"
+                return
+            ok, text = False, "unavailable"
+            gl = getattr(self.hub, "game_link", None)
+            if gl is not None and gl.has_action("v_lock_all_doors"):
+                ok, text = await gl.trigger_action("v_lock_all_doors")
+            if not ok and keys is not None:
+                ok, text = await keys.press("lock_doors", 1)
+            self.last = f"lock_doors ({ship}): {text}" if ok else f"lock_doors ({ship}): failed ({text})"
+            if ok:
+                self.fired.append("lock_doors")
+            log.info("auto-action: %s", self.last)
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            self.last = f"lock_doors: error {e}"
+
+    async def loop(self):
+        """Poll telemetry (covers seat entry even when no other loop calls observe)."""
+        while True:
+            try:
+                d = getattr(self.hub, "demo", None)
+                demo = bool(d is not None and d.status().get("active"))
+                self.observe(dict(getattr(self.hub, "state", {}) or {}), demo_active=demo)
+            except Exception as e:
+                log.debug("auto-actions: %s", e)
+            await asyncio.sleep(0.25)
 
 
 # --------------------------------------------------------------------------
@@ -746,6 +913,7 @@ class Extras:
         self.decoy = DecoyAuto(hub, self.settings)
         self.voice = VoiceEngine(hub, self.settings, self)
         self.textfocus = TextFocus(hub)
+        self.auto_actions = AutoActions(hub, self.settings)
 
     def extra_dir(self):
         return getattr(self.args, "ptu_dir", None)
@@ -754,12 +922,14 @@ class Extras:
         return {"type": "extras", "afk": self.afk.snapshot(), "decoy": self.decoy.snapshot(),
                 "voice": self.voice.snapshot(), "actions": dict(self.settings.data["actions"]),
                 "telemetry_cfg": telemetry_cfg_status(self.extra_dir()),
-                "language": self.settings.data.get("language", "auto")}
+                "language": self.settings.data.get("language", "auto"),
+                "auto_actions": self.auto_actions.snapshot()}
 
     async def start(self):
         self.voice.apply()
         asyncio.ensure_future(self.afk.loop())
         asyncio.ensure_future(self.decoy.loop())
+        asyncio.ensure_future(self.auto_actions.loop())
 
     def routes(self, app):
         from aiohttp import web

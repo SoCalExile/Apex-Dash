@@ -82,4 +82,6 @@ poi_db/
 qrf.json
 qrf.json.tmp
 
+# Dash extras settings (personal toggles, created on each PC)
 dash_extras.json
+dash_extras.tmp

@@ -366,12 +366,25 @@ class DemoController:
                 self._saved_fix = getattr(vg, "fix", None)
         self._fix_t = time.monotonic()
         walk = max(0.0, (t % DEMO_CYCLE) - 40.0)
+        lat = -12.4821 + walk * 0.00021 + 0.004 * math.sin(t / 9)
+        lon = 41.2035 + walk * 0.00017 + 0.004 * math.cos(t / 9)
         try:
-            vg.apply_fix({"lat": -12.4821 + walk * 0.00021 + 0.004 * math.sin(t / 9),
-                          "lon": 41.2035 + walk * 0.00017 + 0.004 * math.cos(t / 9),
-                          "body": "Daymar"}, source="demo")
+            vg.apply_fix({"lat": lat, "lon": lon, "body": "Daymar"}, source="demo")
         except Exception:
             pass
+        if not getattr(self, "_trail_seeded", False) and hasattr(vg, "seed_trail"):
+            # 8-point breadcrumb curve leading into the current demo position on Daymar
+            self._trail_seeded = True
+            pts = []
+            for i in range(7, 0, -1):
+                back = i * 0.36          # ~1.8 km per step (~13 km curve) so it reads on the 25 km view
+                pts.append((lat - back * 0.75 - 0.25 * math.sin(i * 0.8),
+                            lon - back + 0.22 * math.sin(i * 0.55)))
+            pts.append((lat, lon))
+            try:
+                vg.seed_trail(pts, "Daymar")
+            except Exception:
+                pass
 
     def step(self):
         """One controller tick (called ~rate times a second)."""
@@ -393,6 +406,7 @@ class DemoController:
         if not self.feeding:
             self.feeding = True
             self._fix_t = 0.0
+            self._trail_seeded = False
             try:
                 self.hub.clear_state()
             except Exception:

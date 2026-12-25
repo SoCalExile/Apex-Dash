@@ -280,5 +280,18 @@
   "combat.none": "Noch keine Kampf-Ereignisse",
   "combat.waiting": "Warte auf Game.log",
   "qrf.hold": "QRF / MAYDAY GEDRÜCKT HALTEN",
-  "qrf.holding": "HALTEN..."
+  "qrf.holding": "HALTEN...",
+  "nav.auto_off": "AUTO: AUS",
+  "nav.auto_30": "AUTO: 30s",
+  "nav.auto_60": "AUTO: 60s",
+  "nav.n_up": "N-OBEN",
+  "nav.hdg_up": "KURS-OBEN",
+  "nav.clr_trk": "SPUR LÖSCHEN",
+  "nav.planet": "PLANET",
+  "auto.decoy_missile": "AUTO-TÄUSCHKÖRPER (IR-/CS-RAKETE)",
+  "auto.decoy_missile_hint": "Täuschkörper starten, wenn eine anfliegende IR- oder CS-Rakete erkannt wird (nie bei ausgefallenen Schilden)",
+  "auto.noise_missile": "AUTO-STÖRSENDER (EM-RAKETE)",
+  "auto.noise_missile_hint": "Störsender starten, wenn eine anfliegende EM-Rakete erkannt wird (nie bei ausgefallenen Schilden)",
+  "auto.lock_doors": "TÜREN AUTO-VERRIEGELN (SITZ)",
+  "auto.lock_doors_hint": "Alle Schiffstüren kurz nach dem Hinsetzen in den Pilotensitz verriegeln"
 }

@@ -1960,6 +1960,26 @@ class ConfigPanel(QFrame):
         dh.setWordWrap(True)
         drow.addWidget(dh, 5)
         right.addLayout(drow)
+        self.autoActBtns = {}
+        for key, label, hint in (
+            ("decoy_missile", "AUTO-DECOY (IR / CS MISSILE)",
+             "Launch decoys when an incoming IR or CS missile is detected (never on shields down)"),
+            ("noise_missile", "AUTO-NOISE (EM MISSILE)",
+             "Launch noise when an incoming EM missile is detected (never on shields down)"),
+            ("lock_doors", "AUTO-LOCK DOORS (SEAT ENTRY)",
+             "Lock all ship doors shortly after you sit in the pilot seat"),
+        ):
+            arow2 = QHBoxLayout()
+            b = Btn(L(label) + ": " + L("OFF"))
+            b.setObjectName("cfgpreset")
+            b.setMinimumHeight(40)
+            b.clicked.connect(lambda _=False, k=key: self.toggle_auto_action(k))
+            arow2.addWidget(b, 2)
+            hh = lab(L(hint), "cfghint")
+            hh.setWordWrap(True)
+            arow2.addWidget(hh, 5)
+            right.addLayout(arow2)
+            self.autoActBtns[key] = (b, label)
         right.addSpacing(6)
         grow = QHBoxLayout()
         self.guideBtn = Btn(L("SETUP GUIDE"), "cyan")
@@ -1994,6 +2014,10 @@ class ConfigPanel(QFrame):
         on = not bool((getattr(self.d, "demo", None) or {}).get("enabled"))
         self.d.extras_call("/api/demo", {"enabled": on}, done=lambda res: self.d.apply_demo((res or {}).get("demo")))
 
+    def toggle_auto_action(self, key):
+        cur = bool(((getattr(self.d, "extras", None) or {}).get("auto_actions") or {}).get(key))
+        self.d.extras_call("/api/extras/settings", {"auto_actions": {key: not cur}})
+
     def open_guide(self):
         self.d.guide.open()
 
@@ -2016,6 +2040,11 @@ class ConfigPanel(QFrame):
         den = bool(dm_.get("enabled"))
         self.demoBtn.setText(L("DEMO MODE") + ": " + (L("ON") if den else L("OFF")))
         self.demoBtn.set_base("warn" if den else "")
+        aa = (getattr(self.d, "extras", None) or {}).get("auto_actions") or {}
+        for key, (b, label) in (getattr(self, "autoActBtns", None) or {}).items():
+            aon = bool(aa.get(key))
+            b.setText(L(label) + ": " + (L("ON") if aon else L("OFF")))
+            b.set_base("on" if aon else "")
 
     def _ship_page(self):
         w = QWidget()
@@ -2252,6 +2281,7 @@ class ConfigPanel(QFrame):
         self.d.extras_call("/api/telemetry_cfg", {"enable": enable}, done)
 
     def refresh_extras(self):
+        self.refresh_ux()
         if not hasattr(self, "bxAfk"):
             return
         ex = self.d.extras or {}
@@ -6012,7 +6042,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
 
     def _extras_done(self, res, done):
         if isinstance(res, dict) and (res.get("afk") or res.get("decoy") or res.get("voice")):
-            for k in ("afk", "decoy", "voice", "actions", "telemetry_cfg", "language"):
+            for k in ("afk", "decoy", "voice", "actions", "telemetry_cfg", "language", "auto_actions"):
                 if k in res:
                     self.extras[k] = res[k]
             self.apply_extras()
@@ -7101,6 +7131,23 @@ def nav_map_tiles(img_w, img_h, lon_lo, lon_hi, lat_lo, lat_hi, px_of_lon, py_of
     return out
 
 
+
+NAV_ZOOMS = (("5", "5KM", 5.0), ("25", "25KM", 25.0), ("100", "100KM", 100.0), ("planet", "PLANET", None))
+NAV_RINGS = {"5": (2.5, 5.0), "25": (10.0, 25.0), "100": (50.0, 100.0)}
+
+
+def nav_radius_m(vg_all):
+    spot = vg_all.get("spot") if isinstance(vg_all.get("spot"), dict) else {}
+    r = vg_num(spot.get("radius_m"))
+    return r if r and r > 1000 else 300000.0
+
+
+def nav_local_km(lat, lon, clat, clon, radius_m):
+    """Local tangent-plane offsets (east km, north km) from (clat, clon)."""
+    dlon = ((lon - clon + 540.0) % 360.0) - 180.0
+    k = radius_m / 1000.0 * math.pi / 180.0
+    return dlon * math.cos(math.radians(max(-89.0, min(89.0, clat)))) * k, (lat - clat) * k
+
 class NavMap(QWidget):
     """Live 2D planetary lat/lon map: ship + heading vector + uncertainty, destination pin, dashed track."""
 
@@ -7113,6 +7160,10 @@ class NavMap(QWidget):
         self._map_loading: set = set()
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumHeight(160)
+        self.zoom_sel = None       # None = auto (25KM with a fix, PLANET without), else 5/25/100/planet
+        self.hdg_up = False
+        self._hits = []
+        self.setCursor(Qt.PointingHandCursor)
 
     def set_vg(self, vg, hdg_fallback=None):
         self.vg, self.hdg_fallback = vg, hdg_fallback
@@ -7158,6 +7209,268 @@ class NavMap(QWidget):
         p.fillRect(area, QColor(4, 10, 18, NAV_MAP_DIM))
         p.restore()
 
+    # ---- tactical view state (client-side only)
+    def zoom_mode(self):
+        if self.zoom_sel is not None:
+            return self.zoom_sel
+        v = vg_values(self.vg)
+        known = vg_num(v.get("spot.lat_deg")) is not None and vg_num(v.get("spot.lon_deg")) is not None
+        return "25" if known else "planet"
+
+    def set_zoom(self, key):
+        self.zoom_sel = key
+        self.update()
+
+    def toggle_hdg_up(self):
+        self.hdg_up = not self.hdg_up
+        self.update()
+
+    def _pois_for_map(self, vg_all):
+        """[(lat, lon, id, name, kind)] saved + StarMap POIs (map_pois within 120 km, else nearby)."""
+        out, seen = [], set()
+        aid = vg_all.get("active_poi_id")
+        for q in vg_all.get("pois") or []:
+            if isinstance(q, dict) and q.get("id") and q.get("id") != aid:
+                la, lo = vg_num(q.get("lat")), vg_num(q.get("lon"))
+                if la is not None and lo is not None:
+                    out.append((la, lo, str(q["id"]), str(q.get("name") or ""), "saved"))
+                    seen.add(str(q["id"]))
+        near = vg_all.get("map_pois") if isinstance(vg_all.get("map_pois"), list) else vg_all.get("nearby")
+        for q in near or []:
+            if isinstance(q, dict) and q.get("id") and q.get("id") != aid and str(q["id"]) not in seen:
+                la, lo = vg_num(q.get("lat")), vg_num(q.get("lon"))
+                if la is not None and lo is not None:
+                    out.append((la, lo, str(q["id"]), str(q.get("name") or ""), "near"))
+        return out
+
+    def _draw_pois(self, p, items, xy, area):
+        self._hits = []
+        for la, lo, pid, name, kind in items:
+            qx, qy = xy(la, lo)
+            if not area.adjusted(-10, -10, 10, 10).contains(QPointF(qx, qy)):
+                continue
+            if kind == "near":
+                p.setBrush(QColor(32, 196, 180, 150))
+                p.setPen(QPen(QColor("#7ff5e6"), 1.2))
+                p.drawEllipse(QPointF(qx, qy), 3.6, 3.6)
+            else:
+                p.setBrush(QColor("#0d3a55"))
+                p.setPen(QPen(QColor("#7fd4ff"), 1.5))
+                p.drawEllipse(QPointF(qx, qy), 4.5, 4.5)
+                p.setFont(QFont(UI_FONT, 9))
+                p.setPen(QColor("#9fd8f5"))
+                p.drawText(QRectF(qx + 7, qy - 9, 160, 18), Qt.AlignLeft | Qt.AlignVCenter, name[:22])
+            self._hits.append((qx, qy, pid))
+
+    def _draw_trail(self, p, vg_all, xy):
+        tr = vg_all.get("trail") if isinstance(vg_all.get("trail"), list) else []
+        pts = []
+        for q in tr:
+            if isinstance(q, (list, tuple)) and len(q) >= 2:
+                la, lo = vg_num(q[0]), vg_num(q[1])
+                if la is not None and lo is not None:
+                    pts.append(xy(la, lo))
+        n = len(pts)
+        if n < 2:
+            return
+        p.save()
+        p.setBrush(Qt.NoBrush)
+        for i in range(1, n):
+            a = int(35 + 200 * i / (n - 1))
+            p.setPen(QPen(QColor(40, 224, 255, a), 1.4 + 1.4 * i / (n - 1), Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(*pts[i - 1]), QPointF(*pts[i]))
+        p.setPen(Qt.NoPen)
+        for i, (x, y) in enumerate(pts[:-1]):
+            p.setBrush(QColor(40, 224, 255, int(50 + 170 * (i + 1) / n)))
+            p.drawEllipse(QPointF(x, y), 2.2, 2.2)
+        p.restore()
+
+    def _draw_target(self, p, xy, dlat, dlon, name):
+        dx, dy = xy(dlat, dlon)
+        r = 9.0
+        dia = QPolygonF([QPointF(dx, dy - r), QPointF(dx + r, dy), QPointF(dx, dy + r), QPointF(dx - r, dy)])
+        p.setBrush(QColor(255, 182, 46, 90))
+        p.setPen(QPen(QColor("#ffb62e"), 2.0))
+        p.drawPolygon(dia)
+        p.setFont(QFont(UI_FONT, 10, QFont.Bold))
+        p.setPen(QColor("#ffe3a8"))
+        p.drawText(QRectF(dx + 12, dy - 10, 220, 20), Qt.AlignLeft | Qt.AlignVCenter, name[:28])
+
+    def _draw_ship(self, p, sx, sy, hdg, screen_hdg, cone_len=None):
+        if hdg is not None and cone_len:
+            a0 = screen_hdg - 22.0
+            path = QPainterPath()
+            path.moveTo(sx, sy)
+            for i in range(13):
+                a = math.radians(a0 + 44.0 * i / 12.0)
+                path.lineTo(sx + math.sin(a) * cone_len, sy - math.cos(a) * cone_len)
+            path.closeSubpath()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(40, 224, 255, 38))
+            p.drawPath(path)
+        if hdg is not None:
+            a = math.radians(screen_hdg)
+            ln = 46.0 if not cone_len else min(46.0, cone_len * 0.55)
+            ex, ey = sx + math.sin(a) * ln, sy - math.cos(a) * ln
+            p.setPen(QPen(QColor("#28e0ff"), 2.0))
+            p.drawLine(QPointF(sx, sy), QPointF(ex, ey))
+            p.setBrush(QColor("#28e0ff"))
+            p.setPen(Qt.NoPen)
+            p.drawPolygon(QPolygonF([QPointF(ex + math.sin(a) * 7, ey - math.cos(a) * 7),
+                                     QPointF(ex + math.sin(a + 2.5) * 6, ey - math.cos(a + 2.5) * 6),
+                                     QPointF(ex + math.sin(a - 2.5) * 6, ey - math.cos(a - 2.5) * 6)]))
+        p.setBrush(QColor("#dff8ff"))
+        p.setPen(QPen(QColor("#28e0ff"), 2.0))
+        p.drawEllipse(QPointF(sx, sy), 5.0, 5.0)
+
+    def _terrain(self, vg_all):
+        if vg_all.get("map_available") and vg_all.get("map_body"):
+            return self._map_image(str(vg_all.get("map_body")))
+        return None
+
+    def _paint_planet(self, p, area, vg_all, v, ship, dest, slat, slon, dlat, dlon):
+        # full equirectangular -180..180 / +90..-90, aspect 2:1, letterboxed
+        w = min(area.width(), area.height() * 2.0)
+        h = w / 2.0
+        pl = QRectF(area.center().x() - w / 2.0, area.center().y() - h / 2.0, w, h)
+
+        def xy(lat, lon):
+            lon = ((lon + 540.0) % 360.0) - 180.0
+            return pl.left() + (lon + 180.0) / 360.0 * w, pl.top() + (90.0 - lat) / 180.0 * h
+
+        p.save()
+        p.setClipRect(area)
+        img = self._terrain(vg_all)
+        if img is not None:
+            self._draw_terrain(p, img, -180.0, 180.0, -90.0, 90.0, lambda L: xy(0, L)[0], lambda La: xy(La, 0)[1], pl)
+        p.setFont(QFont(MONO_FONT, 8))
+        for g in range(-180, 181, 30):
+            x = xy(0, g)[0] if g < 180 else pl.right()
+            p.setPen(QPen(QColor("#15324a") if g == 0 else QColor("#0f2c42"), 1.0))
+            p.drawLine(QPointF(x, pl.top()), QPointF(x, pl.bottom()))
+        for g in range(-60, 61, 30):
+            y = xy(g, 0)[1]
+            p.setPen(QPen(QColor("#15324a") if g == 0 else QColor("#0f2c42"), 1.0))
+            p.drawLine(QPointF(pl.left(), y), QPointF(pl.right(), y))
+        p.setPen(QPen(QColor("#1d4d70"), 1.0))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(pl)
+        self._draw_trail(p, vg_all, xy)
+        if ship and dest:
+            sx, sy = xy(slat, slon)
+            dx, dy = xy(dlat, dlon)
+            if abs(dx - sx) < w / 2.0:
+                p.setPen(QPen(QColor("#ffb62e"), 1.8))
+                p.drawLine(QPointF(sx, sy), QPointF(dx, dy))
+        self._draw_pois(p, self._pois_for_map(vg_all), xy, pl)
+        if dest:
+            self._draw_target(p, xy, dlat, dlon, str(v.get("route.to.name") or L("DESTINATION")))
+        if ship:
+            sx, sy = xy(slat, slon)
+            hdg = vg_num(v.get("guide.heading_deg"))
+            if hdg is None:
+                hdg = vg_num(self.hdg_fallback)
+            self._draw_ship(p, sx, sy, hdg, hdg or 0.0)
+        p.restore()
+
+    def _paint_tactical(self, p, area, vg_all, v, mode, slat, slon, dest, dlat, dlon):
+        rng = dict((k, r) for k, _l, r in NAV_ZOOMS)[mode]
+        cx, cy = area.center().x(), area.center().y()
+        ppk = (min(area.width(), area.height()) / 2.0 - 6.0) / (rng * 1.06)     # px per km
+        R = nav_radius_m(vg_all)
+        hdg = vg_num(v.get("guide.heading_deg"))
+        if hdg is None:
+            hdg = vg_num(self.hdg_fallback)
+        rot = self.hdg_up and hdg is not None
+        th = math.radians(hdg) if rot else 0.0
+        cs, sn = math.cos(th), math.sin(th)
+
+        def xy(lat, lon):
+            dx, dy = nav_local_km(lat, lon, slat, slon, R)
+            if rot:   # rotate by -heading so the nose points straight up
+                dx, dy = dx * cs - dy * sn, dx * sn + dy * cs
+            return cx + dx * ppk, cy - dy * ppk
+
+        p.save()
+        p.setClipRect(area)
+        img = self._terrain(vg_all)
+        if img is not None:
+            ext = math.hypot(area.width(), area.height()) / 2.0 / ppk * 1.02       # km, covers rotation
+            k = R / 1000.0 * math.pi / 180.0
+            dlat_e = ext / k
+            dlon_e = ext / (k * max(0.05, math.cos(math.radians(max(-89.0, min(89.0, slat))))))
+            p.save()
+            p.translate(cx, cy)
+            if rot:
+                p.rotate(-hdg)
+            lat_hi, lat_lo = min(90.0, slat + dlat_e), max(-90.0, slat - dlat_e)
+            if lat_hi > lat_lo:
+                self._draw_terrain(p, img, slon - dlon_e, slon + dlon_e, lat_lo, lat_hi,
+                                   lambda L: (L - slon) * k * math.cos(math.radians(max(-89.0, min(89.0, slat)))) * ppk,
+                                   lambda La: -(La - slat) * k * ppk, area)
+            p.restore()
+        # range rings
+        for rr in NAV_RINGS[mode]:
+            rp = rr * ppk
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(127, 212, 255, 120), 1.2, Qt.DashLine if rr != rng else Qt.SolidLine))
+            p.drawEllipse(QPointF(cx, cy), rp, rp)
+            lab_a = math.radians(225.0 if not rot else 225.0 - hdg)
+            lx, ly = cx + math.sin(lab_a) * rp, cy - math.cos(lab_a) * rp
+            p.setFont(QFont(MONO_FONT, 8, QFont.Bold))
+            p.setPen(QColor("#7fb4d4"))
+            txt = (f"{rr:g} km")
+            p.drawText(QRectF(lx - 30, ly - 8, 60, 16), Qt.AlignCenter, txt)
+        # north arrow when heading-up
+        if rot:
+            na = math.radians(-hdg)      # direction of north on screen
+            rad = min(area.width(), area.height()) / 2.0 - 16.0
+            nx, ny = cx + math.sin(na) * rad, cy - math.cos(na) * rad
+            p.setPen(QPen(QColor("#28e0ff"), 2.0))
+            bx, by = cx + math.sin(na) * (rad - 18.0), cy - math.cos(na) * (rad - 18.0)
+            p.drawLine(QPointF(bx, by), QPointF(nx, ny))
+            p.setBrush(QColor("#28e0ff"))
+            p.drawPolygon(QPolygonF([QPointF(nx + math.sin(na) * 6, ny - math.cos(na) * 6),
+                                     QPointF(nx + math.sin(na + 2.5) * 5, ny - math.cos(na + 2.5) * 5),
+                                     QPointF(nx + math.sin(na - 2.5) * 5, ny - math.cos(na - 2.5) * 5)]))
+            tx, ty = cx + math.sin(na) * (rad - 30.0), cy - math.cos(na) * (rad - 30.0)
+            p.setFont(QFont(UI_FONT, 11, QFont.Bold))
+            p.drawText(QRectF(tx - 10, ty - 10, 20, 20), Qt.AlignCenter, "N")
+        self._draw_trail(p, vg_all, xy)
+        if dest:
+            sx, sy = cx, cy
+            dx, dy = xy(dlat, dlon)
+            p.setPen(QPen(QColor("#ffb62e"), 2.2))
+            p.drawLine(QPointF(sx, sy), QPointF(dx, dy))
+        self._draw_pois(p, self._pois_for_map(vg_all), xy, area)
+        if dest:
+            self._draw_target(p, xy, dlat, dlon, str(v.get("route.to.name") or L("DESTINATION")))
+        screen_hdg = 0.0 if rot else (hdg or 0.0)
+        self._draw_ship(p, cx, cy, hdg, screen_hdg, cone_len=rng * ppk * 0.62)
+        p.restore()
+        p.setFont(QFont(UI_FONT, 9, QFont.Bold))
+        p.setPen(QColor("#7fb4d4"))
+        p.drawText(QRectF(area.right() - 150, area.top() + 2, 146, 16), Qt.AlignRight | Qt.AlignVCenter,
+                   f"{mode} KM · " + (L("HDG-UP") if rot else L("N-UP")))
+
+    def mousePressEvent(self, e):
+        try:
+            pos = e.position()
+        except AttributeError:
+            pos = e.pos()
+        best, bd = None, 18.0
+        for hx, hy, pid in getattr(self, "_hits", []):
+            d = math.hypot(pos.x() - hx, pos.y() - hy)
+            if d <= bd:
+                best, bd = pid, d
+        if best and self.dash is not None:
+            panel = self.parent()
+            done = panel._after if hasattr(panel, "_after") else None
+            self.dash.extras_call("/api/nav/target", {"id": best}, done)
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
@@ -7165,14 +7478,19 @@ class NavMap(QWidget):
         p.fillRect(self.rect(), QColor("#040a12"))
         p.setPen(QPen(QColor("#153c59"), 1.0))
         p.drawRect(QRectF(0.5, 0.5, W - 1, H - 1))
+        self._hits = []
         v = vg_values(self.vg)
         link = (self.vg or {}).get("link") or {}
+        vg_all = self.vg if isinstance(self.vg, dict) else {}
         slat, slon = vg_num(v.get("spot.lat_deg")), vg_num(v.get("spot.lon_deg"))
         dlat, dlon = vg_num(v.get("route.to.lat_deg")), vg_num(v.get("route.to.lon_deg"))
         ship = slat is not None and slon is not None
         dest = dlat is not None and dlon is not None
         top, bot = 26.0, 24.0
-        area = QRectF(34, top, max(10.0, W - 44), max(10.0, H - top - bot))
+        area = QRectF(8, top, max(10.0, W - 16), max(10.0, H - top - bot))
+        mode = self.zoom_mode()
+        if mode != "planet" and not ship:
+            mode = "planet"
         if not ship and not dest:
             p.setFont(QFont(UI_FONT, 13, QFont.Bold))
             p.setPen(QColor("#7fb4d4"))
@@ -7183,147 +7501,10 @@ class NavMap(QWidget):
                 p.setPen(C_MUTED)
                 p.drawText(area.adjusted(0, 56, 0, 0), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
                            L("Tap PING LOC to copy your position"))
-            p.end()
-            return
-        # bounds (longitude unwrapped around the ship so a track across ±180° stays short)
-        if ship and dest:
-            dl = ((dlon - slon + 540.0) % 360.0) - 180.0
-            dlon_u = slon + dl
-            lon0, lon1 = min(slon, dlon_u), max(slon, dlon_u)
-            lat0, lat1 = min(slat, dlat), max(slat, dlat)
-        elif ship:
-            lon0 = lon1 = slon
-            lat0 = lat1 = slat
+        elif mode == "planet":
+            self._paint_planet(p, area, vg_all, v, ship, dest, slat, slon, dlat, dlon)
         else:
-            lon0 = lon1 = dlon
-            lat0 = lat1 = dlat
-        clat = (lat0 + lat1) / 2.0
-        kx = max(0.15, math.cos(math.radians(max(-85.0, min(85.0, clat)))))
-        span_x = max((lon1 - lon0) * kx, 0.02) * 1.35
-        span_y = max(lat1 - lat0, 0.02) * 1.35
-        if not (ship and dest):
-            span_x, span_y = max(span_x, 0.5 * kx * 2), max(span_y, 1.0)
-        scale = min(area.width() / span_x, area.height() / span_y)   # px per degree (x already scaled by kx)
-        clon = (lon0 + lon1) / 2.0
-
-        def xy(lat, lon):
-            lon_u = lon
-            if ship:
-                lon_u = slon + (((lon - slon + 540.0) % 360.0) - 180.0)
-            return area.center().x() + (lon_u - clon) * kx * scale, area.center().y() - (lat - clat) * scale
-
-        # grid
-        step = _vg_nice_step(max(area.width() / (scale * kx), area.height() / scale))
-        p.save()
-        p.setClipRect(area)
-        p.setFont(QFont(MONO_FONT, 8))
-        lon_lo = clon - area.width() / 2.0 / (scale * kx)
-        lon_hi = clon + area.width() / 2.0 / (scale * kx)
-        lat_lo = clat - area.height() / 2.0 / scale
-        lat_hi = clat + area.height() / 2.0 / scale
-        vg_all = self.vg if isinstance(self.vg, dict) else {}
-        if vg_all.get("map_available") and vg_all.get("map_body"):
-            img = self._map_image(str(vg_all.get("map_body")))
-            if img is not None:
-                cx, cy = area.center().x(), area.center().y()
-                self._draw_terrain(p, img, lon_lo, lon_hi, lat_lo, lat_hi,
-                                   lambda L: cx + (L - clon) * kx * scale,
-                                   lambda La: cy - (La - clat) * scale, area)
-        g = math.floor(lon_lo / step) * step
-        while g <= lon_hi:
-            x = area.center().x() + (g - clon) * kx * scale
-            p.setPen(QPen(QColor("#0f2c42"), 1.0))
-            p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
-            gl = ((g + 540.0) % 360.0) - 180.0
-            p.setPen(QColor("#3f6f90"))
-            p.drawText(QRectF(x - 30, area.bottom() + 2, 60, 14), Qt.AlignCenter, _vg_fmt_deg(gl) + "°")
-            g += step
-        g = math.floor(lat_lo / step) * step
-        while g <= lat_hi:
-            y = area.center().y() - (g - clat) * scale
-            if -90.0 <= g <= 90.0:
-                p.setPen(QPen(QColor("#15324a") if abs(g) < 1e-9 else QColor("#0f2c42"), 1.0))
-                p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
-                p.setPen(QColor("#3f6f90"))
-                p.drawText(QRectF(0, y - 7, 32, 14), Qt.AlignRight | Qt.AlignVCenter, _vg_fmt_deg(g) + "°")
-            g += step
-        # track
-        if ship and dest:
-            sx, sy = xy(slat, slon)
-            dx, dy = xy(dlat, dlon)
-            pen = QPen(QColor("#ffb62e"), 1.6, Qt.DashLine)
-            p.setPen(pen)
-            p.drawLine(QPointF(sx, sy), QPointF(dx, dy))
-        # nearby database POIs (subtle teal dots)
-        near = vg_all.get("nearby") if isinstance(vg_all.get("nearby"), list) else []
-        aid = vg_all.get("active_poi_id")
-        for q in near:
-            if not isinstance(q, dict) or q.get("id") == aid:
-                continue
-            qlat, qlon = vg_num(q.get("lat")), vg_num(q.get("lon"))
-            if qlat is None or qlon is None:
-                continue
-            qx, qy = xy(qlat, qlon)
-            p.setBrush(QColor(32, 196, 180, 150))
-            p.setPen(QPen(QColor("#7ff5e6"), 1.2))
-            p.drawEllipse(QPointF(qx, qy), 3.2, 3.2)
-        # saved POIs on this body (small markers; the active target is the amber pin below)
-        pois = (self.vg or {}).get("pois") if isinstance(self.vg, dict) else None
-        if isinstance(pois, list):
-            for q in pois:
-                if not isinstance(q, dict) or q.get("active"):
-                    continue
-                qlat, qlon = vg_num(q.get("lat")), vg_num(q.get("lon"))
-                if qlat is None or qlon is None:
-                    continue
-                qx, qy = xy(qlat, qlon)
-                p.setBrush(QColor("#0d3a55"))
-                p.setPen(QPen(QColor("#7fd4ff"), 1.5))
-                p.drawEllipse(QPointF(qx, qy), 4.0, 4.0)
-                p.setFont(QFont(UI_FONT, 9))
-                p.setPen(QColor("#9fd8f5"))
-                p.drawText(QRectF(qx + 7, qy - 9, 160, 18), Qt.AlignLeft | Qt.AlignVCenter, str(q.get("name") or "")[:22])
-        # destination pin
-        if dest:
-            dx, dy = xy(dlat, dlon)
-            r = 9.0
-            dia = QPolygonF([QPointF(dx, dy - r), QPointF(dx + r, dy), QPointF(dx, dy + r), QPointF(dx - r, dy)])
-            p.setBrush(QColor(255, 182, 46, 90))
-            p.setPen(QPen(QColor("#ffb62e"), 2.0))
-            p.drawPolygon(dia)
-            name = str(v.get("route.to.name") or L("DESTINATION"))
-            p.setFont(QFont(UI_FONT, 10, QFont.Bold))
-            p.setPen(QColor("#ffe3a8"))
-            p.drawText(QRectF(dx + 12, dy - 10, 220, 20), Qt.AlignLeft | Qt.AlignVCenter, name[:28])
-        # ship
-        if ship:
-            sx, sy = xy(slat, slon)
-            unc = vg_num(v.get("spot.uncertainty_m")) or vg_num(v.get("guide.drift_m"))
-            if unc and unc > 0:
-                m_per_deg = 111320.0
-                rr = unc / m_per_deg * scale
-                if rr > 3:
-                    p.setBrush(QColor(40, 224, 255, 22))
-                    p.setPen(QPen(QColor(40, 224, 255, 110), 1.0, Qt.DotLine))
-                    p.drawEllipse(QPointF(sx, sy), rr, rr)
-            hdg = vg_num(v.get("guide.heading_deg"))
-            if hdg is None:
-                hdg = vg_num(self.hdg_fallback)
-            if hdg is not None:
-                a = math.radians(hdg)
-                ex, ey = sx + math.sin(a) * 46, sy - math.cos(a) * 46
-                p.setPen(QPen(QColor("#28e0ff"), 2.0))
-                p.drawLine(QPointF(sx, sy), QPointF(ex, ey))
-                p.setBrush(QColor("#28e0ff"))
-                p.setPen(Qt.NoPen)
-                p.drawPolygon(QPolygonF([QPointF(ex + math.sin(a) * 7, ey - math.cos(a) * 7),
-                                         QPointF(ex + math.sin(a + 2.5) * 6, ey - math.cos(a + 2.5) * 6),
-                                         QPointF(ex + math.sin(a - 2.5) * 6, ey - math.cos(a - 2.5) * 6)]))
-            p.setBrush(QColor("#dff8ff"))
-            p.setPen(QPen(QColor("#28e0ff"), 2.0))
-            p.drawEllipse(QPointF(sx, sy), 5.0, 5.0)
-        p.restore()
-        # header / footer
+            self._paint_tactical(p, area, vg_all, v, mode, slat, slon, dest, dlat, dlon)
         body = v.get("spot.body_name") or v.get("route.body_name") or ""
         p.setFont(QFont(UI_FONT, 11, QFont.Bold))
         p.setPen(C_CYAN)
@@ -7336,7 +7517,7 @@ class NavMap(QWidget):
         if ship:
             alt = vg_num(v.get("spot.alt_m"))
             txt = f"LAT {slat:.4f}°   LON {slon:.4f}°" + (f"   ALT {alt:,.0f} m" if alt is not None else "")
-            scar = ((self.vg or {}).get("spot") or {}).get("scar")
+            scar = (vg_all.get("spot") or {}).get("scar")
             if scar:
                 txt += f"   SCAR {scar}"
             if v.get("spot.source") == "estimate":
@@ -7358,7 +7539,30 @@ class NavPanel(QWidget):
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(8)
         self.map = NavMap(self)
-        h.addWidget(self.map, 58)
+        mapcol = QVBoxLayout()
+        mapcol.setSpacing(4)
+        tb = QHBoxLayout()
+        tb.setSpacing(4)
+        self.zoomBtns = {}
+        for key, label, _r in NAV_ZOOMS:
+            b = Btn(label if key != "planet" else L("PLANET"), "cyan" if key == "25" else "", cut=5.0)
+            b.setFixedHeight(30)
+            b.clicked.connect(lambda _=False, k=key: self.pick_zoom(k))
+            tb.addWidget(b, 1)
+            self.zoomBtns[key] = b
+        self.orientBtn = Btn(L("N-UP"), cut=5.0)
+        self.orientBtn.setFixedHeight(30)
+        self.orientBtn.setToolTip("North-up / heading-up (tactical zoom)")
+        self.orientBtn.clicked.connect(self.toggle_orient)
+        tb.addWidget(self.orientBtn, 1)
+        self.trkBtn = Btn(L("CLR TRK"), cut=5.0)
+        self.trkBtn.setFixedHeight(30)
+        self.trkBtn.setToolTip("Clear the breadcrumb trail")
+        self.trkBtn.clicked.connect(self.clear_trail)
+        tb.addWidget(self.trkBtn, 1)
+        mapcol.addLayout(tb, 0)
+        mapcol.addWidget(self.map, 1)
+        h.addLayout(mapcol, 58)
 
         side = QVBoxLayout()
         side.setSpacing(6)
@@ -7382,6 +7586,11 @@ class NavPanel(QWidget):
         self.pingBtn.setMinimumHeight(50)
         self.pingBtn.clicked.connect(self.ping)
         row.addWidget(self.pingBtn, 3)
+        self.autoBtn = Btn("AUTO: OFF", cut=6.0)
+        self.autoBtn.setMinimumHeight(50)
+        self.autoBtn.setToolTip("Auto-ping /showlocation every 30 s or 60 s (only while Star Citizen is focused)")
+        self.autoBtn.clicked.connect(self.cycle_autoping)
+        row.addWidget(self.autoBtn, 2)
         self.chatBtn = Btn(L("CHAT"), cut=6.0)
         self.chatBtn.setMinimumHeight(50)
         self.chatBtn.setToolTip("Toggle Star Citizen chat (F12) — /showlocation needs the chat open")
@@ -7513,6 +7722,33 @@ class NavPanel(QWidget):
 
     def ping(self):
         self.dash.extras_call("/api/showlocation", {}, self._after)
+
+    def cycle_autoping(self):
+        cur = int((self.vg or {}).get("autoping_s") or 0)
+        nxt = {0: 30, 30: 60}.get(cur, 0)
+        self.dash.extras_call("/api/nav/autoping", {"interval_s": nxt}, self._after)
+
+    def pick_zoom(self, key):
+        self.map.set_zoom(key)
+        self._sync_toolbar()
+
+    def toggle_orient(self):
+        self.map.toggle_hdg_up()
+        self._sync_toolbar()
+
+    def clear_trail(self):
+        self.dash.extras_call("/api/nav/trail/clear", {}, self._after)
+
+    def _sync_toolbar(self):
+        mode = self.map.zoom_mode()
+        for k, b in self.zoomBtns.items():
+            b.set_st("cyan" if k == mode else "")
+        up = bool(self.map.hdg_up)
+        self.orientBtn.setText(L("HDG-UP") if up else L("N-UP"))
+        self.orientBtn.set_st("cyan" if up else "")
+        ap = int((self.vg or {}).get("autoping_s") or 0)
+        self.autoBtn.setText(L("AUTO: OFF") if ap <= 0 else L(f"AUTO: {ap}s"))
+        self.autoBtn.set_st("warn" if ap > 0 else "")
 
     def open_vg(self):
         vg_open_browser(VG_HOME)
@@ -7646,6 +7882,7 @@ class NavPanel(QWidget):
     def set_vg(self, vg, hdg_fallback=None):
         self.vg = vg if isinstance(vg, dict) else None
         self.map.set_vg(self.vg, hdg_fallback)
+        self._sync_toolbar()
         v = vg_values(self.vg)
         link = (self.vg or {}).get("link") or {}
         dest = v.get("route.to.name")

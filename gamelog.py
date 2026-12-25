@@ -46,6 +46,23 @@ _LOGIN_RES = (
     re.compile(r"<Login sacerdos|<Legacy login response>.*?Handle\[(?P<n>[^\]]+)\]", re.I),
 )
 
+_INJURY_RE = re.compile(
+    r'Added notification "(?P<sev>Minor|Moderate|Major|Severe)\s+Injury Detected\s*-\s*(?P<part>[^-"]+?)'
+    r'\s*-\s*Tier\s*(?P<tier>\d+)\s+Treatment Required',
+    re.I,
+)
+_INCAP_RE = re.compile(
+    r'Added notification "Standby,\s*Local Emergency Services Are En Route',
+    re.I,
+)
+# Monitored-space Stanton Press-Charges / Crime HUD notifications
+_CRIME_RES = (
+    re.compile(r'Added notification "[^"]*?(?P<killer>[A-Za-z0-9_\-]{3,40})\s+has committed (?:a crime|(?P<crime>[^:"\[\]]+))\s+against you(?:\s*[:\-]\s*(?P<crime2>[^"\[\]]+))?', re.I),
+    re.compile(r'Added notification "[^"]*?(?:killed|incapacitated|murdered|attacked)\s+by\s+(?P<killer>[A-Za-z0-9_\-]{3,40})', re.I),
+    re.compile(r'Added notification "[^"]*?press charges\s+(?:against|on)\s+(?P<killer>[A-Za-z0-9_\-]{3,40})', re.I),
+    re.compile(r'Added notification "[^"]*?(?P<crime>Homicide|Murder|Aggravated Assault|Assault|Destruction of Vehicle)[^"]*?\bby\s+(?P<killer>[A-Za-z0-9_\-]{3,40})', re.I),
+)
+
 _NPC_PREFIX_RE = re.compile(
     r"^(?:PU_|NPC_|AINPC|AIModule_|AI_|Kopion|Vanduul_|Xenothreat|NineTails_|Ninetails|NPC)", re.I)
 _ENTITY_SUFFIX_RE = re.compile(r"_\d{5,}$")
@@ -327,6 +344,8 @@ class GameLogWatcher:
             ev = self.parse_actor_death(line)
         elif "<Vehicle Destruction>" in line:
             ev = self.parse_vehicle_destruction(line)
+        elif "<SHUDEvent_OnNotification>" in line:
+            ev = self.parse_hud_notification(line)
         else:
             return False
         if not ev:
@@ -356,6 +375,55 @@ class GameLogWatcher:
         loc["kind"] = ev.get("kind")
         loc["ts_unix"] = float(ev.get("ts_unix") or self.clock())
         self.death_location = loc
+
+    def parse_hud_notification(self, line: str) -> dict | None:
+        """Parse Star Citizen 5.0 SHUDEvent_OnNotification injury and incapacitation lines."""
+        ts = _ts_unix(line, self.clock())
+        m = _INJURY_RE.search(line)
+        if m:
+            sev = m.group("sev").strip().title()
+            part = m.group("part").strip()
+            tier = m.group("tier").strip()
+            summary = f"{part} · Tier {tier} Injury ({sev})"
+            return {
+                "kind": "injury", "ts_unix": ts, "victim": self.player_name or "",
+                "killer": "", "weapon": "", "damage_type": "injury", "zone": "",
+                "is_npc": False, "other": summary, "other_display": summary, "summary": summary,
+            }
+        if _INCAP_RE.search(line):
+            with self.lock:
+                recent_death = any(
+                    e.get("kind") == "death" and abs(ts - float(e.get("ts_unix") or 0)) < 15.0
+                    for e in list(self.events)[:5]
+                )
+                if recent_death:
+                    if not self.death_location or abs(ts - float(self.death_location.get("ts_unix") or 0)) >= 15.0:
+                        self._note_death({"kind": "death", "ts_unix": ts, "zone": ""})
+                    return None
+            summary = "Incapacitated — Emergency Services en route"
+            return {
+                "kind": "death", "ts_unix": ts, "victim": self.player_name or "",
+                "killer": "", "weapon": "", "damage_type": "incapacitated", "zone": "",
+                "is_npc": False, "other": summary, "other_display": summary, "summary": summary,
+            }
+        for rx in _CRIME_RES:
+            cm = rx.search(line)
+            if cm:
+                killer = (cm.group("killer") or "").strip()
+                if not killer or killer.lower() in _NON_PLAYER or killer.lower() == (self.player_name or "").lower():
+                    continue
+                crime = (cm.groupdict().get("crime2") or cm.groupdict().get("crime") or "Crime").strip(" :.-")
+                k_npc = is_npc_name(killer)
+                is_fatal = any(w in (crime + " " + line).lower() for w in ("homicide", "murder", "killed", "incapacitated"))
+                kind = "death" if is_fatal else "injury"
+                summary = f"{crime} by {killer}"
+                return {
+                    "kind": kind, "ts_unix": ts, "victim": self.player_name or "",
+                    "killer": killer, "killer_is_npc": k_npc, "is_npc": k_npc,
+                    "weapon": "", "damage_type": crime, "zone": "",
+                    "other": killer, "other_display": killer, "summary": summary,
+                }
+        return None
 
     # -- live telemetry combat events -------------------------------------
     TELE_BADGE = {"missile_lock": "LOCK", "shield_hit": "HIT", "hull_hit": "HIT", "injury": "HIT"}
@@ -436,7 +504,25 @@ class GameLogWatcher:
                 prev[key] = v
                 continue
             drop = base - v
-            if drop >= thr - 1e-9:
+            if key == "health" and base > 0.0 and v <= 0.0:
+                prev[key] = v
+                last_d = self._tele_last.get("death")
+                if last_d is None or now - last_d >= 15.0:
+                    self._tele_last["death"] = now
+                    ev = self.record_telemetry_event("death", "INCAPACITATED / DOWN (Health 0%)", ts_unix=now)
+                    with self.lock:
+                        self._note_death(ev)
+                    new.append(ev)
+            elif key == "hull" and base > 0.0 and v <= 0.0:
+                prev[key] = v
+                last_sl = self._tele_last.get("ship_loss")
+                if last_sl is None or now - last_sl >= 15.0:
+                    self._tele_last["ship_loss"] = now
+                    ev = self.record_telemetry_event("ship_loss", "SHIP LOST / SOFT-DEATH (Hull 0%)", ts_unix=now)
+                    with self.lock:
+                        self._note_death(ev)
+                    new.append(ev)
+            elif drop >= thr - 1e-9:
                 prev[key] = v
                 if not debounced(kind):
                     new.append(self.record_telemetry_event(

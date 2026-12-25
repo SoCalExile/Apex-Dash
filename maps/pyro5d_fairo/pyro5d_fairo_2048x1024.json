@@ -1,0 +1,917 @@
+{
+  "planet": {
+    "code": "pyro5d",
+    "name": "Fairo",
+    "system": "pyro",
+    "radius_m": 392240.0,
+    "height_scale_m": 4096.0,
+    "sea_level_fraction": 0.34006103515625,
+    "has_ocean": true,
+    "atmosphere_tint": [
+      1.0,
+      0.60000002,
+      0.69999999
+    ]
+  },
+  "image": {
+    "width": 2048,
+    "height": 1024,
+    "projection": "equirectangular",
+    "longitude": "-180..180 (0 centered)"
+  },
+  "settings": {
+    "width": 2048,
+    "longitude_shift": 0.5,
+    "projection": "equirectangular",
+    "disc_center": "north",
+    "disc_lat": 0.0,
+    "disc_lon": 0.0,
+    "disc_range": 90.0,
+    "color_source": "game",
+    "srgb_colors": true,
+    "grade_gamma": 1.15,
+    "grade_saturation": 1.15,
+    "grade_contrast": 1.075,
+    "grade_brightness": 1.0,
+    "atmosphere_tint": false,
+    "hillshade": 3.0,
+    "relief_method": "relief",
+    "relief_large_scale": 2.0,
+    "relief_feature_km": 15.0,
+    "relief_noise": 2.0,
+    "relief_normal_noise": 0.5,
+    "relief_hillshade_strength": 1.0,
+    "relief_normal_strength": 2.0,
+    "relief_light_azimuth": 270.0,
+    "relief_light_elevation": 20.0,
+    "relief_sky_light": 0.1,
+    "relief_pole_correction": false,
+    "blending": false,
+    "ecosystem_climate": 0.5,
+    "ecosystem_placement": "game",
+    "ecosystem_relief_m": 1000.0,
+    "patch_size_m": 4000.0,
+    "blend_radius": 1.5,
+    "average_radius": 3.0,
+    "patch_rotation": true,
+    "supersample": 4,
+    "isotropic_sampling": true,
+    "heightmap_smoothing": false,
+    "heightmap_smoothing_strength": 2.0,
+    "ocean": true,
+    "sea_level_offset_m": 0.0,
+    "ocean_color": [
+      91,
+      43,
+      54
+    ],
+    "shore_depth_m": 5.0,
+    "fine_waterline": true,
+    "ocean_cleanup_px": 1,
+    "ocean_flatten": true,
+    "ice": true,
+    "ice_color": [
+      232,
+      236,
+      240
+    ],
+    "shallow_color": [
+      220,
+      112,
+      102
+    ],
+    "shallow_depth_m": 100.0,
+    "bedrock": false,
+    "bedrock_slope_scale": 1.0,
+    "bedrock_falloff": 0.05,
+    "land_gloss_max": 0.35,
+    "rivers": true,
+    "river_width_px": 1.5,
+    "normal_strength": 3.0,
+    "normal_strength_unit": "slope",
+    "normal_filter": "5x5",
+    "normal_directx": false,
+    "normal_16bit": true,
+    "body_type": "rocky",
+    "gas_color": "gradient",
+    "gas_srgb_colors": true,
+    "gas_grade_gamma": 1.15,
+    "gas_grade_saturation": 1.15,
+    "gas_grade_contrast": 1.075,
+    "gas_grade_brightness": 1.0,
+    "gas_swirl": 0.12,
+    "gas_density_alpha": true,
+    "gas_normal_strength": 0.03,
+    "gas_relief_scale": 6.0,
+    "gas_hillshade": 0.6,
+    "gas_hillshade_style": "translucent",
+    "precise_textures": false,
+    "v5_haze": [
+      0.35,
+      0.35,
+      0.3
+    ],
+    "v5_srgb": true,
+    "v5_grading": true,
+    "v5_clouds": false,
+    "v5_climate_assets": 0.5,
+    "v5_synthetic_detail": 0.4,
+    "v5_synthetic_finer": 2.0,
+    "clouds_mode": "volumetric",
+    "biome_palette": "generated",
+    "biome_smooth_km": 0.5,
+    "biome_smooth_rare": true,
+    "biome_slope_m": 500.0,
+    "biome_sample_m": 200.0,
+    "snow_mode": "monochrome",
+    "contour_interval_m": 0.0,
+    "contour_labels": true,
+    "bare_ice_lighten": 0.5,
+    "cloud_density": 2.0,
+    "cloud_noise_size": 1.0,
+    "cloud_noise_reading": 1.0,
+    "cloud_type_bias": 0.1,
+    "cloud_height_scale": 1.0,
+    "cloud_sky_light": 0.4,
+    "cloud_height_samples": 24,
+    "region": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+    ],
+    "height": 0
+  },
+  "files": {
+    "pyro5d_fairo_2048x1024_color_shaded.png": "color_shaded"
+  },
+  "inputs": {
+    "version": 1,
+    "fingerprint": "69fab8cca0f4",
+    "game": {
+      "branch": "sc-alpha-5.0.0",
+      "version": "5.0.205.51942",
+      "date": "Tue Dec 22 2026"
+    },
+    "planet_data": {
+      "file": "data/objectcontainers/pu/system/pyro/pyro5d.socpak!pyro5d.ale",
+      "crc32": "cbe10a0f",
+      "size": 11202701
+    },
+    "parts": {
+      "terrain": {
+        "fingerprint": "01023083848d",
+        "values": "bd213879bd17",
+        "files": {
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_displ.r16": [
+            "d51a1f58",
+            2097152
+          ],
+          "data/textures/planets/global/pyro/pyro5d/pyro5d.mtl": [
+            "8d6a97c5",
+            1288
+          ]
+        }
+      },
+      "climate": {
+        "fingerprint": "227e131d1f84",
+        "values": "b631fcbf0f65",
+        "files": {
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_clim.dds": [
+            "89598d5b",
+            484
+          ],
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_clim.dds.1": [
+            "27e569b9",
+            1024
+          ],
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_clim.dds.2": [
+            "cdeb6aa0",
+            4096
+          ],
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_clim.dds.3": [
+            "e88a5813",
+            16384
+          ],
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_clim.dds.4": [
+            "8fbcadde",
+            65536
+          ],
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_clim.dds.5": [
+            "f02ac915",
+            262144
+          ]
+        }
+      },
+      "color_tables": {
+        "fingerprint": "792e982f0f53",
+        "values": "a2a3e9564250",
+        "files": {}
+      },
+      "ecosystems": {
+        "fingerprint": "810ab0288a65",
+        "values": "f33ee4ab580f",
+        "files": {
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_sand_rocks_01.eco": [
+            "d3d9e75f",
+            625
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_clim.dds": [
+            "ba930a89",
+            484
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_clim.dds.1": [
+            "99f3bbef",
+            1024
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_clim.dds.2": [
+            "497ce362",
+            4096
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_clim.dds.3": [
+            "3a22cd75",
+            16384
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_clim.dds.4": [
+            "a066d7da",
+            65536
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_clim.dds.5": [
+            "fd5d6648",
+            262144
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_clim.dds.6": [
+            "db4972c0",
+            1048576
+          ],
+          "data/textures/planets/terrain/sand_rocks_01/sand_rocks_01_displ.r16": [
+            "9b319eb4",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_mountain_volcanic_01.eco": [
+            "83a0ca4c",
+            702
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_clim.dds": [
+            "330edb97",
+            484
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_clim.dds.1": [
+            "37e09796",
+            1024
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_clim.dds.2": [
+            "f0870b94",
+            4096
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_clim.dds.3": [
+            "32375f45",
+            16384
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_clim.dds.4": [
+            "0ca776f4",
+            65536
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_clim.dds.5": [
+            "5b7492cc",
+            262144
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_clim.dds.6": [
+            "16d73e41",
+            1048576
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_01/mountain_volcanic_01_displ.r16": [
+            "11035f32",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_flatland_tundra_01.eco": [
+            "ac0a99c7",
+            680
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_clim.dds": [
+            "073ad527",
+            484
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_clim.dds.1": [
+            "108e76f6",
+            1024
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_clim.dds.2": [
+            "59f7793c",
+            4096
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_clim.dds.3": [
+            "1f720773",
+            16384
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_clim.dds.4": [
+            "8d57b575",
+            65536
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_clim.dds.5": [
+            "cf00330d",
+            262144
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_clim.dds.6": [
+            "2f36d468",
+            1048576
+          ],
+          "data/textures/planets/terrain/flatland_tundra_01/flatland_tundra_01_displ.r16": [
+            "7cbf0de0",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_flatland_swirly_01.eco": [
+            "86cbdb88",
+            680
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_clim.dds": [
+            "8cf0a27d",
+            484
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_clim.dds.1": [
+            "fef30d4b",
+            1024
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_clim.dds.2": [
+            "766ee93a",
+            4096
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_clim.dds.3": [
+            "e8f9336c",
+            16384
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_clim.dds.4": [
+            "db271333",
+            65536
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_clim.dds.5": [
+            "b789ef58",
+            262144
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_clim.dds.6": [
+            "32cb0a50",
+            1048576
+          ],
+          "data/textures/planets/terrain/flatland_swirly_01/flatland_swirly_01_displ.r16": [
+            "0871bb3a",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_mountain_volcanic_02.eco": [
+            "b0c2859d",
+            702
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_clim.dds": [
+            "b5dfdd48",
+            484
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_clim.dds.1": [
+            "66072d2b",
+            1024
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_clim.dds.2": [
+            "796aeffa",
+            4096
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_clim.dds.3": [
+            "eb76c33c",
+            16384
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_clim.dds.4": [
+            "a2a37b0d",
+            65536
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_clim.dds.5": [
+            "9f534a93",
+            262144
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_clim.dds.6": [
+            "51a9de17",
+            1048576
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_02/mountain_volcanic_02_displ.r16": [
+            "2066546b",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_hill_scraped_02.eco": [
+            "85443b04",
+            647
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_clim.dds": [
+            "57e98808",
+            484
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_clim.dds.1": [
+            "87068338",
+            1024
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_clim.dds.2": [
+            "16f8e4bb",
+            4096
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_clim.dds.3": [
+            "ab9340d5",
+            16384
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_clim.dds.4": [
+            "20c12300",
+            65536
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_clim.dds.5": [
+            "bf61a013",
+            262144
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_clim.dds.6": [
+            "6b4f5c22",
+            1048576
+          ],
+          "data/textures/planets/terrain/hill_scraped_02/hill_scraped_02_displ.r16": [
+            "6a0061c7",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_sand_dunes_06.eco": [
+            "9a14c6fb",
+            625
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_clim.dds": [
+            "68b1faec",
+            484
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_clim.dds.1": [
+            "19996afa",
+            1024
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_clim.dds.2": [
+            "5827274e",
+            4096
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_clim.dds.3": [
+            "6c7110e7",
+            16384
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_clim.dds.4": [
+            "f5151080",
+            65536
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_clim.dds.5": [
+            "f5704bb2",
+            262144
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_clim.dds.6": [
+            "46868fa0",
+            1048576
+          ],
+          "data/textures/planets/terrain/sand_dunes_06/sand_dunes_06_displ.r16": [
+            "19ae062a",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_sand_dunes_05.eco": [
+            "a58d338e",
+            625
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_clim.dds": [
+            "f7ff985e",
+            484
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_clim.dds.1": [
+            "9e063b2d",
+            1024
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_clim.dds.2": [
+            "f932a076",
+            4096
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_clim.dds.3": [
+            "7fc07715",
+            16384
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_clim.dds.4": [
+            "7213dd4a",
+            65536
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_clim.dds.5": [
+            "e518770a",
+            262144
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_clim.dds.6": [
+            "14f498d0",
+            1048576
+          ],
+          "data/textures/planets/terrain/sand_dunes_05/sand_dunes_05_displ.r16": [
+            "e2fbf77b",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_sand_dunes_03.eco": [
+            "7efcb434",
+            625
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_clim.dds": [
+            "d765ee75",
+            484
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_clim.dds.1": [
+            "85254122",
+            1024
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_clim.dds.2": [
+            "2081715d",
+            4096
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_clim.dds.3": [
+            "e9822526",
+            16384
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_clim.dds.4": [
+            "8352aded",
+            65536
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_clim.dds.5": [
+            "8a9043bb",
+            262144
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_clim.dds.6": [
+            "28361d81",
+            1048576
+          ],
+          "data/textures/planets/terrain/sand_dunes_03/sand_dunes_03_displ.r16": [
+            "c9ecb9de",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_hill_scraped_01.eco": [
+            "9a365481",
+            647
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_clim.dds": [
+            "a06819ee",
+            484
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_clim.dds.1": [
+            "dd103114",
+            1024
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_clim.dds.2": [
+            "922861f7",
+            4096
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_clim.dds.3": [
+            "5e26e1c5",
+            16384
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_clim.dds.4": [
+            "77d800fb",
+            65536
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_clim.dds.5": [
+            "62131821",
+            262144
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_clim.dds.6": [
+            "cb369161",
+            1048576
+          ],
+          "data/textures/planets/terrain/hill_scraped_01/hill_scraped_01_displ.r16": [
+            "3c94df69",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_hills_swirly_eroded_03.eco": [
+            "f6ae180d",
+            724
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_clim.dds": [
+            "5374eb2e",
+            484
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_clim.dds.1": [
+            "aaa5a829",
+            1024
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_clim.dds.2": [
+            "e640b8ca",
+            4096
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_clim.dds.3": [
+            "1ee2efa6",
+            16384
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_clim.dds.4": [
+            "bfc00f17",
+            65536
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_clim.dds.5": [
+            "1f853010",
+            262144
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_clim.dds.6": [
+            "33053136",
+            1048576
+          ],
+          "data/textures/planets/terrain/hills_swirly_eroded_03/hills_swirly_eroded_03_displ.r16": [
+            "5df165b2",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_mountain_eroded_05.eco": [
+            "afec2734",
+            680
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_clim.dds": [
+            "fdffd48a",
+            484
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_clim.dds.1": [
+            "c0896689",
+            1024
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_clim.dds.2": [
+            "05e98d1f",
+            4096
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_clim.dds.3": [
+            "8f2d5d97",
+            16384
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_clim.dds.4": [
+            "fcb8651e",
+            65536
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_clim.dds.5": [
+            "d2826a85",
+            262144
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_clim.dds.6": [
+            "61ed1563",
+            1048576
+          ],
+          "data/textures/planets/terrain/mountain_eroded_05/mountain_eroded_05_displ.r16": [
+            "70e11c9d",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_mountain_volcanic_03.eco": [
+            "80b9ae5d",
+            702
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_clim.dds": [
+            "659b5222",
+            484
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_clim.dds.1": [
+            "941f7fc2",
+            1024
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_clim.dds.2": [
+            "9cbe7a69",
+            4096
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_clim.dds.3": [
+            "4e949968",
+            16384
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_clim.dds.4": [
+            "dd389aaa",
+            65536
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_clim.dds.5": [
+            "e86c5230",
+            262144
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_clim.dds.6": [
+            "ec051323",
+            1048576
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_03/mountain_volcanic_03_displ.r16": [
+            "d36c1268",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_mountain_swirly_eroded_04.eco": [
+            "0ebbdb73",
+            757
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_clim.dds": [
+            "d9bd6f7e",
+            484
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_clim.dds.1": [
+            "4438a0c9",
+            1024
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_clim.dds.2": [
+            "6b32d75e",
+            4096
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_clim.dds.3": [
+            "0d494c36",
+            16384
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_clim.dds.4": [
+            "3b201d02",
+            65536
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_clim.dds.5": [
+            "3ae9b45b",
+            262144
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_clim.dds.6": [
+            "1de816b9",
+            1048576
+          ],
+          "data/textures/planets/terrain/mountain_swirly_eroded_04/mountain_swirly_eroded_04_displ.r16": [
+            "14c1c7ac",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_mountain_volcanic_05.eco": [
+            "f870855a",
+            702
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_clim.dds": [
+            "71f40cb0",
+            484
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_clim.dds.1": [
+            "60fd343e",
+            1024
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_clim.dds.2": [
+            "4e9f75ee",
+            4096
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_clim.dds.3": [
+            "68ec3969",
+            16384
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_clim.dds.4": [
+            "6c1e8170",
+            65536
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_clim.dds.5": [
+            "1dd6d400",
+            262144
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_clim.dds.6": [
+            "f21e4f97",
+            1048576
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_05/mountain_volcanic_05_displ.r16": [
+            "5bc62c62",
+            8388608
+          ],
+          "data/libs/ecosystems/pu/system/planet_techv4/techv4_mountain_volcanic_04.eco": [
+            "434cc380",
+            702
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_clim.dds": [
+            "556a9aca",
+            484
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_clim.dds.1": [
+            "06b549c1",
+            1024
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_clim.dds.2": [
+            "b4852b7c",
+            4096
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_clim.dds.3": [
+            "6fc5af19",
+            16384
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_clim.dds.4": [
+            "b16f53e0",
+            65536
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_clim.dds.5": [
+            "9f4787b2",
+            262144
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_clim.dds.6": [
+            "8658bdec",
+            1048576
+          ],
+          "data/textures/planets/terrain/mountain_volcanic_04/mountain_volcanic_04_displ.r16": [
+            "f23fe477",
+            8388608
+          ]
+        }
+      },
+      "ocean": {
+        "fingerprint": "07de5c8a8ca6",
+        "values": "c76a11c629f8",
+        "files": {
+          "data/textures/planets/global/pyro/pyro5d/pyro5d_ocean.mtl": [
+            "52457a08",
+            1656
+          ]
+        }
+      },
+      "rivers": {
+        "fingerprint": "bbcc40aec023",
+        "values": "b4d710e9cd90",
+        "files": {}
+      },
+      "clouds": {
+        "fingerprint": "cfce27ade567",
+        "values": "8aab18d9e319",
+        "files": {}
+      },
+      "atmosphere": {
+        "fingerprint": "08423867586f",
+        "values": "57cdfbdb22b7",
+        "files": {}
+      }
+    },
+    "note": "fingerprint: of all parts; per part, 'values' is a checksum of what PlanetFab takes from the planet data file and 'files' the game files read, each [CRC32, size] as the archive records them (null: not shipped). 'planetfab check' compares them with another game build."
+  },
+  "atmosphere": {
+    "note": "the planet's atmoParams from the game data, for reference",
+    "General": {
+      "AtmoHeight": 30.0,
+      "AvgGroundReflectance": 0.1,
+      "AvgGroundReflectanceTint": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "Rayleigh": {
+      "HeightScale": 0.60000002,
+      "Beta": [
+        0.0008,
+        0.0045,
+        0.006
+      ]
+    },
+    "Mie": {
+      "HeightScale": 2.29999995,
+      "Beta": [
+        0.0025,
+        0.0008,
+        0.0013
+      ],
+      "G": 0.57999998,
+      "RampStart": 0.0,
+      "RampDistance": 0.0
+    },
+    "Absorption": {
+      "LayerHeight": 0.2,
+      "LayerThickness": 0.0,
+      "Beta": [
+        0.002,
+        1e-05,
+        1e-05
+      ]
+    },
+    "SunIntensityByAltitude": {
+      "Enabled": false,
+      "Intensity": 20.0,
+      "Surface Intensity": 50.0,
+      "HighAltitude": 20.0,
+      "LowAltitude": 3.0
+    },
+    "SunDisc": {
+      "IntensityScale": 0.02,
+      "G": 0.94999999,
+      "HeightScale": 1.79999995
+    },
+    "Shading": {
+      "SkyIrradianceBoost": 0.1,
+      "NightSkyIrradianceBoost": 18.0,
+      "SunAngularRadius": 0.05,
+      "InscatterTint": [
+        1.0,
+        0.60000002,
+        0.69999999
+      ]
+    },
+    "NightSky": {
+      "Brightness": 0.0162,
+      "Tint": [
+        0.40000001,
+        0.69999999,
+        0.80000001
+      ]
+    },
+    "Radiometry": {
+      "UseSolarIrradiance": true,
+      "UseRadianceToLuminanceConversion": false,
+      "SunRadianceToLuminanceLambdaPower": 1.0,
+      "SkyRadianceToLuminanceLambdaPower": 1.0
+    },
+    "UnifiedRaymarching": {
+      "Enabled": true,
+      "TerminationThreshold": 0.0,
+      "UseNewMultiscatterLut": false,
+      "GuideDomainMaxOdRatioOverride": 0.0
+    }
+  },
+  "hillshade": {
+    "method": "relief",
+    "strength": 1.0,
+    "large_feature_scale": 2.0,
+    "large_feature_sigma_km": 15.0,
+    "synthetic_detail_share": 2.0,
+    "synthetic_detail_share_normal_map": 0.5,
+    "heights": "fine detail x strength, large features x strength x large_feature_scale, PlanetTech v5 synthetic detail x strength x synthetic_detail_share",
+    "light_azimuth_deg": 270.0,
+    "light_elevation_deg": 20.0,
+    "sky_light": 0.1,
+    "pole_correction": false,
+    "light": "relief model: Lambert light, cast shadows, sky light, ambient occlusion"
+  }
+}

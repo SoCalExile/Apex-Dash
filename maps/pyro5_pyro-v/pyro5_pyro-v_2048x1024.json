@@ -1,0 +1,328 @@
+{
+  "planet": {
+    "code": "pyro5",
+    "name": "Pyro V",
+    "system": "pyro",
+    "radius_m": 7812300.0,
+    "height_scale_m": 0.0,
+    "sea_level_fraction": 0.0,
+    "has_ocean": false,
+    "atmosphere_tint": [
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "image": {
+    "width": 2048,
+    "height": 1024,
+    "projection": "equirectangular",
+    "longitude": "-180..180 (0 centered)"
+  },
+  "settings": {
+    "width": 2048,
+    "longitude_shift": 0.5,
+    "projection": "equirectangular",
+    "disc_center": "north",
+    "disc_lat": 0.0,
+    "disc_lon": 0.0,
+    "disc_range": 90.0,
+    "color_source": "game",
+    "srgb_colors": true,
+    "grade_gamma": 1.15,
+    "grade_saturation": 1.15,
+    "grade_contrast": 1.075,
+    "grade_brightness": 1.0,
+    "atmosphere_tint": false,
+    "hillshade": 3.0,
+    "relief_method": "relief",
+    "relief_large_scale": 2.0,
+    "relief_feature_km": 15.0,
+    "relief_noise": 2.0,
+    "relief_normal_noise": 0.5,
+    "relief_hillshade_strength": 1.0,
+    "relief_normal_strength": 2.0,
+    "relief_light_azimuth": 270.0,
+    "relief_light_elevation": 20.0,
+    "relief_sky_light": 0.1,
+    "relief_pole_correction": false,
+    "blending": true,
+    "ecosystem_climate": 0.5,
+    "ecosystem_placement": "game",
+    "ecosystem_relief_m": 1000.0,
+    "patch_size_m": 4000.0,
+    "blend_radius": 1.5,
+    "average_radius": 3.0,
+    "patch_rotation": true,
+    "supersample": 4,
+    "isotropic_sampling": true,
+    "heightmap_smoothing": false,
+    "heightmap_smoothing_strength": 2.0,
+    "ocean": true,
+    "sea_level_offset_m": 0.0,
+    "ocean_color": [
+      12,
+      32,
+      56
+    ],
+    "shore_depth_m": 5.0,
+    "fine_waterline": true,
+    "ocean_cleanup_px": 1,
+    "ocean_flatten": true,
+    "ice": true,
+    "ice_color": [
+      232,
+      236,
+      240
+    ],
+    "shallow_color": [
+      85,
+      99,
+      116
+    ],
+    "shallow_depth_m": 100.0,
+    "bedrock": false,
+    "bedrock_slope_scale": 1.0,
+    "bedrock_falloff": 0.05,
+    "land_gloss_max": 0.35,
+    "rivers": true,
+    "river_width_px": 1.5,
+    "normal_strength": 3.0,
+    "normal_strength_unit": "slope",
+    "normal_filter": "5x5",
+    "normal_directx": false,
+    "normal_16bit": true,
+    "body_type": "gas_giant",
+    "gas_color": "gradient",
+    "gas_srgb_colors": true,
+    "gas_grade_gamma": 1.15,
+    "gas_grade_saturation": 1.15,
+    "gas_grade_contrast": 1.075,
+    "gas_grade_brightness": 1.0,
+    "gas_swirl": 0.12,
+    "gas_density_alpha": true,
+    "gas_normal_strength": 0.03,
+    "gas_relief_scale": 6.0,
+    "gas_hillshade": 0.6,
+    "gas_hillshade_style": "translucent",
+    "precise_textures": false,
+    "v5_haze": [
+      0.35,
+      0.35,
+      0.3
+    ],
+    "v5_srgb": true,
+    "v5_grading": true,
+    "v5_clouds": false,
+    "v5_climate_assets": 0.5,
+    "v5_synthetic_detail": 0.4,
+    "v5_synthetic_finer": 2.0,
+    "clouds_mode": "volumetric",
+    "biome_palette": "generated",
+    "biome_smooth_km": 0.5,
+    "biome_smooth_rare": true,
+    "biome_slope_m": 500.0,
+    "biome_sample_m": 200.0,
+    "snow_mode": "monochrome",
+    "contour_interval_m": 0.0,
+    "contour_labels": true,
+    "bare_ice_lighten": 0.5,
+    "cloud_density": 2.0,
+    "cloud_noise_size": 1.0,
+    "cloud_noise_reading": 1.0,
+    "cloud_type_bias": 0.1,
+    "cloud_height_scale": 1.0,
+    "cloud_sky_light": 0.4,
+    "cloud_height_samples": 24,
+    "region": [
+      0.0,
+      0.0,
+      1.0,
+      1.0
+    ],
+    "height": 0
+  },
+  "files": {
+    "pyro5_pyro-v_2048x1024_color_shaded.png": "color_shaded"
+  },
+  "inputs": {
+    "version": 1,
+    "fingerprint": "3f886df2e205",
+    "game": {
+      "branch": "sc-alpha-5.0.0",
+      "version": "5.0.205.51942",
+      "date": "Tue Dec 22 2026"
+    },
+    "planet_data": {
+      "file": "data/objectcontainers/pu/system/pyro/pyro5.socpak!pyro5.ale",
+      "crc32": "0750ee5e",
+      "size": 20935305
+    },
+    "parts": {
+      "gas_giant": {
+        "fingerprint": "6f2a73d780c4",
+        "values": "da012df33883",
+        "files": {
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds": [
+            "615c5900",
+            484
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds.1": [
+            "640c9928",
+            1024
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds.2": [
+            "777cbd6e",
+            4096
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds.3": [
+            "5b6cb0e0",
+            16384
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds.4": [
+            "bccd6da3",
+            65536
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds.5": [
+            "f3a0468d",
+            262144
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds.6": [
+            "411d9179",
+            1048576
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_global.dds.7": [
+            "737cbb79",
+            4194304
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_cloud_tint_gradient.dds": [
+            "4f7738f3",
+            1172
+          ],
+          "data/textures/planets/global/pyro/pyro5/pyro5_spherical_displ.dds": null
+        }
+      },
+      "atmosphere": {
+        "fingerprint": "a22e908d2a0c",
+        "values": "a6ba0422e3b9",
+        "files": {}
+      }
+    },
+    "note": "fingerprint: of all parts; per part, 'values' is a checksum of what PlanetFab takes from the planet data file and 'files' the game files read, each [CRC32, size] as the archive records them (null: not shipped). 'planetfab check' compares them with another game build."
+  },
+  "atmosphere": {
+    "note": "the planet's atmoParams from the game data, for reference",
+    "General": {
+      "AtmoHeight": 800.0,
+      "AvgGroundReflectance": 8.0,
+      "AvgGroundReflectanceTint": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "Rayleigh": {
+      "HeightScale": 45.0,
+      "Beta": [
+        0.004,
+        0.005,
+        0.003
+      ]
+    },
+    "Mie": {
+      "HeightScale": 50.0,
+      "Beta": [
+        0.0015,
+        0.002,
+        0.001
+      ],
+      "G": 0.69999999,
+      "RampStart": 0.0,
+      "RampDistance": 0.0
+    },
+    "Absorption": {
+      "LayerHeight": 20.0,
+      "LayerThickness": 30.0,
+      "Beta": [
+        0.001,
+        0.0005,
+        0.002
+      ]
+    },
+    "SunIntensityByAltitude": {
+      "Enabled": false,
+      "Intensity": 20.0,
+      "Surface Intensity": 50.0,
+      "HighAltitude": 20.0,
+      "LowAltitude": 3.0
+    },
+    "SunDisc": {
+      "IntensityScale": 0.30000001,
+      "G": 0.97000003,
+      "HeightScale": 100.0
+    },
+    "Shading": {
+      "SkyIrradianceBoost": 0.5,
+      "NightSkyIrradianceBoost": 1.0,
+      "SunAngularRadius": 0.05,
+      "InscatterTint": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "NightSky": {
+      "Brightness": 0.004,
+      "Tint": [
+        0.64999998,
+        0.85000002,
+        1.0
+      ]
+    },
+    "Radiometry": {
+      "UseSolarIrradiance": true,
+      "UseRadianceToLuminanceConversion": false,
+      "SunRadianceToLuminanceLambdaPower": 0.0,
+      "SkyRadianceToLuminanceLambdaPower": 3.0
+    },
+    "UnifiedRaymarching": {
+      "Enabled": true,
+      "TerminationThreshold": 0.0,
+      "UseNewMultiscatterLut": false,
+      "GuideDomainMaxOdRatioOverride": 0.0
+    }
+  },
+  "gas_giant": {
+    "colors": "gradient",
+    "colors_note": "tint gradient: brightness x tint gradient[position], position from the cloud bands, brightness from the swirls",
+    "srgb_colors": true,
+    "color_grading": {
+      "gamma": 1.15,
+      "saturation": 1.15,
+      "contrast": 1.075,
+      "brightness": 1.0
+    },
+    "swirl_detail": 0.12,
+    "density_in_alpha": true,
+    "normal_strength": 0.03,
+    "relief_scale_px_at_1024": 6.0,
+    "hill_shading": 0.6,
+    "hill_shading_style": "translucent",
+    "heights": "relative cloud-top heights (the height texture where shipped, mixed with cloud density), not real ones; 0..1000 in the height layers",
+    "note": "an approximation of the game's volumetric clouds, see PlanetFab's docs/how-it-works.md"
+  },
+  "hillshade": {
+    "method": "relief",
+    "strength": 1.0,
+    "large_feature_scale": 2.0,
+    "large_feature_sigma_km": 15.0,
+    "synthetic_detail_share": 2.0,
+    "synthetic_detail_share_normal_map": 0.5,
+    "heights": "fine detail x strength, large features x strength x large_feature_scale, PlanetTech v5 synthetic detail x strength x synthetic_detail_share",
+    "light_azimuth_deg": 270.0,
+    "light_elevation_deg": 20.0,
+    "sky_light": 0.1,
+    "pole_correction": false,
+    "light": "relief model: Lambert light, cast shadows, sky light, ambient occlusion"
+  }
+}

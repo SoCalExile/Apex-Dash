@@ -280,5 +280,18 @@
   "combat.none": "No combat events yet",
   "combat.waiting": "Waiting for Game.log",
   "qrf.hold": "HOLD FOR QRF / MAYDAY",
-  "qrf.holding": "HOLDING..."
+  "qrf.holding": "HOLDING...",
+  "nav.auto_off": "AUTO: OFF",
+  "nav.auto_30": "AUTO: 30s",
+  "nav.auto_60": "AUTO: 60s",
+  "nav.n_up": "N-UP",
+  "nav.hdg_up": "HDG-UP",
+  "nav.clr_trk": "WIPE TRK",
+  "nav.planet": "PLANET",
+  "auto.decoy_missile": "AUTO-DECOY (IR / CS MISSILE)",
+  "auto.decoy_missile_hint": "Launch decoys when an incoming IR or CS missile is detected (never on shields down)",
+  "auto.noise_missile": "AUTO-NOISE (EM MISSILE)",
+  "auto.noise_missile_hint": "Launch noise when an incoming EM missile is detected (never on shields down)",
+  "auto.lock_doors": "AUTO-LOCK DOORS (SEAT ENTRY)",
+  "auto.lock_doors_hint": "Lock all ship doors shortly after you sit in the pilot seat"
 }

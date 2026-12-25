@@ -280,5 +280,18 @@
   "combat.none": "Κανένα συμβάν μάχης ακόμη",
   "combat.waiting": "Αναμονή για Game.log",
   "qrf.hold": "ΚΡΑΤΗΣΤΕ ΓΙΑ QRF / MAYDAY",
-  "qrf.holding": "ΚΡΑΤΗΜΑ..."
+  "qrf.holding": "ΚΡΑΤΗΜΑ...",
+  "nav.auto_off": "AUTO: OFF",
+  "nav.auto_30": "AUTO: 30s",
+  "nav.auto_60": "AUTO: 60s",
+  "nav.n_up": "Β-ΠΑΝΩ",
+  "nav.hdg_up": "ΠΟΡΕΙΑ-ΠΑΝΩ",
+  "nav.clr_trk": "ΚΑΘ. ΙΧΝΟΥΣ",
+  "nav.planet": "ΠΛΑΝΗΤΗΣ",
+  "auto.decoy_missile": "ΑΥΤ. ΑΝΤΙΜΕΤΡΑ IR / CS (ΠΥΡΑΥΛΟΣ)",
+  "auto.decoy_missile_hint": "Εκτόξευση αντιμέτρων όταν εντοπίζεται εισερχόμενος πύραυλος IR ή CS (ποτέ λόγω πτώσης ασπίδων)",
+  "auto.noise_missile": "ΑΥΤ. ΘΟΡΥΒΟΣ (ΠΥΡΑΥΛΟΣ EM)",
+  "auto.noise_missile_hint": "Εκτόξευση θορύβου όταν εντοπίζεται εισερχόμενος πύραυλος EM (ποτέ λόγω πτώσης ασπίδων)",
+  "auto.lock_doors": "ΑΥΤ. ΚΛΕΙΔΩΜΑ ΘΥΡΩΝ (ΘΕΣΗ ΠΙΛΟΤΟΥ)",
+  "auto.lock_doors_hint": "Κλειδώνει όλες τις θύρες του σκάφους λίγο αφού καθίσετε στη θέση του πιλότου"
 }

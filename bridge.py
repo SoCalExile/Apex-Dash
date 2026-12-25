@@ -1584,9 +1584,17 @@ def make_app(hub: Hub) -> web.Application:
             return err
         return web.json_response({"ok": True, "settings": vg.public_settings(), "vg": vg.snapshot()})
 
+    def _ping_lock():
+        lk = getattr(hub, "_nav_ping_lock", None)
+        if lk is None:
+            lk = hub._nav_ping_lock = asyncio.Lock()
+        return lk
+
     async def showlocation_post(request):
         import verseguide as vgm
-        ok, text = await vgm.send_showlocation(getattr(hub, "keys", None))
+        async with _ping_lock():          # never overlaps an auto-ping
+            hub._nav_ping_t = time.monotonic()
+            ok, text = await vgm.send_showlocation(getattr(hub, "keys", None))
         return web.json_response({"ok": ok, "cmd": "/showlocation", "text": text, **({} if ok else {"error": text})})
 
     def _nav_reply(vg, ok, text, status_bad=400, **extra):
@@ -1664,6 +1672,24 @@ def make_app(hub: Hub) -> web.Application:
         ok, text = vg.delete_poi(request.match_info.get("id", ""))
         return _nav_reply(vg, ok, text, status_bad=404)
 
+    async def nav_autoping_post(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        body = await _body(request)
+        ok, text = vg.set_autoping(body.get("interval_s") if "interval_s" in body else None)
+        if ok:
+            hub.broadcast({"type": "verseguide", "vg": vg.snapshot()})
+        return _nav_reply(vg, ok, text)
+
+    async def nav_trail_clear_post(request):
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        ok, text = vg.clear_trail()
+        hub.broadcast({"type": "verseguide", "vg": vg.snapshot()})
+        return _nav_reply(vg, ok, text)
+
     async def nav_clipboard_post(request):
         vg, err = _vg_or_503()
         if err:
@@ -1683,6 +1709,8 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_delete("/api/nav/poi/{id}", nav_poi_delete)
     app.router.add_post("/api/nav/poi/{id}/delete", nav_poi_delete)   # same, for clients that only POST
     app.router.add_post("/api/nav/clipboard", nav_clipboard_post)
+    app.router.add_post("/api/nav/autoping", nav_autoping_post)
+    app.router.add_post("/api/nav/trail/clear", nav_trail_clear_post)
     app.router.add_post("/api/nav/poi-db/refresh", nav_poi_db_refresh)
     app.router.add_get("/api/nav/maps", nav_maps_get)
     app.router.add_get("/api/nav/map/{body}", nav_map_get)
@@ -2097,13 +2125,55 @@ async def verseguide_push_loop(hub: "Hub", hz: float = 10.0):
             if vg._dirty:
                 vg._dirty = False
                 snap = vg.snapshot()
-                key = json.dumps([snap["link"], snap["values"], snap.get("pois"), snap.get("active_poi_id")],
+                key = json.dumps([snap["link"], snap["values"], snap.get("pois"), snap.get("active_poi_id"),
+                                  snap.get("trail"), snap.get("autoping_s")],
                                  sort_keys=True, default=str)
                 if key != last:
                     last = key
                     hub.broadcast({"type": "verseguide", "vg": snap})
         except Exception as e:
             log.debug("verseguide push: %s", e)
+
+
+async def nav_autoping_loop(hub: "Hub"):
+    """Optional AUTO-PING: every autoping_s seconds type /showlocation, only while StarCitizen.exe is
+    focused (never steals focus back), never in Demo mode, never overlapping a manual ping."""
+    import verseguide as vgm
+    waited = 0.0
+    while True:
+        await asyncio.sleep(1.0)
+        try:
+            vg = getattr(hub, "vg", None)
+            iv = int(getattr(vg, "autoping_s", 0) or 0) if vg is not None else 0
+            if iv <= 0:
+                waited = 0.0
+                continue
+            waited += 1.0
+            if waited < iv:
+                continue
+            waited = 0.0
+            d = getattr(hub, "demo", None)
+            if d is not None and getattr(d, "enabled", False):
+                continue
+            keys = getattr(hub, "keys", None)
+            win = getattr(keys, "_win", None)
+            if win is None or not hasattr(win, "foreground_exe"):
+                continue
+            fg = await asyncio.to_thread(win.foreground_exe)
+            if (fg or "").lower() != str(getattr(keys, "process", "StarCitizen.exe")).lower():
+                continue                                   # skip silently
+            lk = getattr(hub, "_nav_ping_lock", None)
+            if lk is None:
+                lk = hub._nav_ping_lock = asyncio.Lock()
+            if lk.locked() or time.monotonic() - getattr(hub, "_nav_ping_t", 0.0) < 5.0:
+                continue                                   # a manual ping just happened / is running
+            async with lk:
+                hub._nav_ping_t = time.monotonic()
+                await vgm.send_showlocation(keys)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.debug("nav auto-ping: %s", e)
 
 
 async def main_async(args):
@@ -2212,6 +2282,7 @@ async def main_async(args):
         try:
             hub.vg.start()
             tasks.append(asyncio.create_task(verseguide_push_loop(hub)))
+            tasks.append(asyncio.create_task(nav_autoping_loop(hub)))
         except Exception as e:
             log.warning("VerseGuide link not started: %s", e)
     if getattr(hub, "extras", None) is not None:
@@ -2294,7 +2365,12 @@ async def main_async(args):
                     pn = hub.state.get("actor.state.player_name") or hub.state.get("actor.state.playerName")
                     if pn:
                         gl.set_player_name(pn)
-                    gl.observe_telemetry(dict(hub.state))
+                    st = dict(hub.state)
+                    gl.observe_telemetry(st)
+                    ex = getattr(hub, "extras", None)
+                    aa = getattr(ex, "auto_actions", None) if ex is not None else None
+                    if aa is not None:
+                        aa.observe(st, demo_active=_demo_on())
                 except Exception as e:
                     log.debug("telemetry combat scan failed: %s", type(e).__name__)
         hub._telemetry_combat_task = asyncio.create_task(_telemetry_combat_loop())

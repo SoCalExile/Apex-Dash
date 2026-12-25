@@ -264,12 +264,16 @@ class KeySender:
             try:
                 for k in mods:
                     self._win.key(k, False)
+                if mods:                # let SC's per-frame input loop see the modifier held (e.g. lalt+h / ralt+h)
+                    await asyncio.sleep(0.035)
                 for i in range(b["taps"]):
                     if i:
                         await asyncio.sleep(0.08)
                     self._win.key(main, False)
                     await asyncio.sleep(dur)
                     self._win.key(main, True)
+                if mods:
+                    await asyncio.sleep(0.025)
                 for k in reversed(mods):
                     self._win.key(k, True)
             except Exception as e:

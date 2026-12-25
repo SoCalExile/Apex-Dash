@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-24 (Update 2) — Tactical NAV, Auto-Actions, SC 5.0 Combat Parsing & Keybind Fixes
+
+- **Tactical NAV Upgrade:** Added optional **AUTO-PING** (`OFF · 30s · 60s`, SC-focused only), zoomable local tactical radar (**`5KM · 25KM · 100KM · PLANET`**) with range rings, live heading cone, **`N-UP / HDG-UP`** rotation (cropping and rotating PlanetFab terrain PNGs when loaded), 120-point **Breadcrumb Trail** (`CLR TRK`), and **Tap-to-Target** directly on POI dots.
+- **Per-Rule Auto-Actions (CONFIG → AUTOMATION & DEMO, all OFF by default):** Added **Auto-Decoy** (IR/CS incoming missiles only), **Auto-Noise** (EM incoming missiles only — never fires on shields down), and **Auto-Lock Doors** on pilot seat entry (`v_lock_all_doors`).
+- **SC 5.0 Combat Log & QRF Polish:** Triggered **Death Location** freezing directly from live 5.0 telemetry (`Health → 0%` / `Hull → 0%`), added Star Citizen 5.0 `Game.log` **Injury**, **Incapacitation**, and monitored-space **Stanton Crime / Press-Charges** HUD notification parsing, and cleaned up QRF embeds to hide blank/unknown attackers (no false `unknown (PvP)`).
+- **Modifier Keybind Fix (`keysender.py`):** Added 35 ms post-modifier-down and 25 ms pre-modifier-up delays so `BURST -/+` (`lalt+h` / `ralt+h`) and other modifier combos register reliably in Star Citizen.
+
 ## 2026-12-24 — Star Citizen 5.0 Suite, Standalone NAV, Combat Log, QRF & Add-Ons
 
 ### Navigation & Mapping

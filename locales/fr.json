@@ -280,5 +280,18 @@
   "combat.none": "Aucun événement de combat",
   "combat.waiting": "En attente de Game.log",
   "qrf.hold": "MAINTENIR POUR QRF / MAYDAY",
-  "qrf.holding": "MAINTIEN..."
+  "qrf.holding": "MAINTIEN...",
+  "nav.auto_off": "AUTO : OFF",
+  "nav.auto_30": "AUTO : 30s",
+  "nav.auto_60": "AUTO : 60s",
+  "nav.n_up": "N-HAUT",
+  "nav.hdg_up": "CAP-HAUT",
+  "nav.clr_trk": "EFF. TRACE",
+  "nav.planet": "PLANÈTE",
+  "auto.decoy_missile": "LEURRES AUTO (MISSILE IR / CS)",
+  "auto.decoy_missile_hint": "Lance des leurres quand un missile IR ou CS entrant est détecté (jamais sur boucliers à plat)",
+  "auto.noise_missile": "BROUILLAGE AUTO (MISSILE EM)",
+  "auto.noise_missile_hint": "Lance un brouillage quand un missile EM entrant est détecté (jamais sur boucliers à plat)",
+  "auto.lock_doors": "VERROUILLAGE AUTO DES PORTES (SIÈGE)",
+  "auto.lock_doors_hint": "Verrouille toutes les portes du vaisseau peu après l'assise au siège pilote"
 }

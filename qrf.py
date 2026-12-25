@@ -408,17 +408,24 @@ def combat_line(e: dict, now: float) -> str:
     if kind == "kill":
         txt = f"🎯 Killed {_who(e.get('other') or e.get('victim'), npc)}"
     elif kind == "death":
+        killer = str(e.get("killer") or "").strip()
         if e.get("suicide"):
             txt = "💀 Died (self / accident)"
+        elif not killer or killer.lower() in ("unknown", "none", "null"):
+            txt = f"💀 {e.get('summary') or 'Incapacitated / Down'}"
         else:
-            txt = f"💀 Killed by {_who(e.get('killer'), e.get('killer_is_npc'))}"
+            txt = f"💀 Killed by {_who(killer, e.get('killer_is_npc'))}"
     elif kind == "ship_kill":
         ship = e.get("vehicle") or "ship"
         drv = e.get("victim")
         txt = f"🚀 Destroyed {ship}" + (f" ({drv}{', NPC' if npc else ''})" if drv else "")
     elif kind == "ship_loss":
-        what = "Ship soft-deathed by" if e.get("level") == 1 else "Ship destroyed by"
-        txt = f"💥 {what} {_who(e.get('killer'), e.get('killer_is_npc'))}"
+        killer = str(e.get("killer") or "").strip()
+        if not killer or killer.lower() in ("unknown", "none", "null"):
+            txt = f"💥 {e.get('summary') or 'Ship lost / soft-death'}"
+        else:
+            what = "Ship soft-deathed by" if e.get("level") == 1 else "Ship destroyed by"
+            txt = f"💥 {what} {_who(killer, e.get('killer_is_npc'))}"
         if not wpn and e.get("vehicle"):
             tail = f" · {e['vehicle']}" + f" ({_ago(now - float(e.get('ts_unix') or now))})"
     elif e.get("type") == "telemetry" or kind in ("missile_lock", "shield_hit", "hull_hit", "injury"):
@@ -466,7 +473,7 @@ def combat_fields(combat, now: float | None = None) -> list[dict]:
     now = time.time() if now is None else now
     out = []
     la = combat.get("last_attacker")
-    if isinstance(la, dict) and la.get("ts_unix") and now - float(la["ts_unix"]) <= COMBAT_WINDOW_S:
+    if isinstance(la, dict) and la.get("ts_unix") and str(la.get("killer") or "").strip().lower() not in ("", "unknown", "none", "null") and now - float(la["ts_unix"]) <= COMBAT_WINDOW_S:
         bits = [_who(la.get("killer"), la.get("is_npc"))]
         if la.get("weapon"):
             bits.append(str(la["weapon"]))

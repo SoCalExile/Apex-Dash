@@ -544,6 +544,11 @@ POI_DB_SOURCE = "starmap.space"
 NEARBY_RADIUS_M = 25_000.0
 NEARBY_FALLBACK_N = 5
 NEARBY_MAX = 12
+MAP_POIS_RADIUS_M = 120_000.0   # StarMap POIs drawn on the tactical NAV map
+MAP_POIS_MAX = 40
+TRAIL_MAX = 120              # breadcrumb ring buffer
+TRAIL_MIN_M = 150.0          # append a breadcrumb after moving this far
+AUTOPING_CHOICES = (0, 30, 60)
 
 
 def _fetch_json(url: str, timeout: float = 30.0):
@@ -732,6 +737,10 @@ class VerseGuide:
         self._nearby_cache = (None, [])
         self._maps_cache = (None, {})
         self.load_poi_db()
+        # breadcrumb trail + auto-ping (in memory only)
+        self.trail: list = []
+        self._trail_body = None
+        self.autoping_s = 0
 
     # ------------------------------------------------------------ config (kept for compatibility)
     def load(self):
@@ -885,7 +894,7 @@ class VerseGuide:
         t.start()
         return t
 
-    def nearby_pois(self, pos=None, radius_m: float = NEARBY_RADIUS_M) -> list[dict]:
+    def nearby_pois(self, pos=None, radius_m: float = NEARBY_RADIUS_M, limit: int | None = None) -> list[dict]:
         pos = pos or self.position()
         bk = self.current_body_key()
         if not pos or not bk:
@@ -904,8 +913,8 @@ class VerseGuide:
             d = gc_distance_m(pos["lat"], pos["lon"], q["lat"], q["lon"], R)
             ranked.append((d, q))
         ranked.sort(key=lambda t: t[0])
-        within = [t for t in ranked if t[0] <= radius_m][:NEARBY_MAX]
-        pick = within if within else ranked[:NEARBY_FALLBACK_N]
+        within = [t for t in ranked if t[0] <= radius_m][:(limit or NEARBY_MAX)]
+        pick = within if (within or limit) else ranked[:NEARBY_FALLBACK_N]
         out = []
         for d, q in pick:
             out.append({"id": q["id"], "name": q["name"], "type": q.get("type"), "body": q["body"],
@@ -1084,6 +1093,7 @@ class VerseGuide:
         self._est_t = t
         self._fix_body = self.tele_body
         self.pings += 1
+        self._trail_add(c["lat"], c["lon"])
         self._touch()
 
     def ingest_clipboard(self, text) -> bool:
@@ -1164,6 +1174,8 @@ class VerseGuide:
         lat, lon = move_along(self.est["lat"], self.est["lon"], self.hdg, self.spd * dt, self.radius())
         if (lat, lon) != (self.est["lat"], self.est["lon"]):
             self.est = {"lat": lat, "lon": lon}
+            if (self.fix or {}).get("source") != "demo":   # demo fixes jump back every second
+                self._trail_add(lat, lon)
             self._touch()
 
     def position(self, t: float | None = None):
@@ -1175,10 +1187,72 @@ class VerseGuide:
         return {"lat": self.est["lat"], "lon": self.est["lon"], "age_s": max(0.0, t - self.fix["t"]),
                 "estimated": moved}
 
+    # ------------------------------------------------------------ breadcrumb trail / auto-ping
+    def _trail_check_body(self):
+        bk = self.current_body_key() or self.current_body()
+        if self._trail_body is not None and bk is not None and bk != self._trail_body:
+            if self.trail:
+                self.trail = []
+                self._touch()
+        if bk is not None:
+            self._trail_body = bk
+
+    def _trail_add(self, lat, lon):
+        self._trail_check_body()
+        if self.trail:
+            la, lo = self.trail[-1]
+            if gc_distance_m(la, lo, lat, lon, self.radius()) < TRAIL_MIN_M:
+                return
+        self.trail.append([round(float(lat), 5), round(float(lon), 5)])
+        if len(self.trail) > TRAIL_MAX:
+            del self.trail[:len(self.trail) - TRAIL_MAX]
+        self._touch()
+
+    def clear_trail(self):
+        self.trail = []
+        self._touch()
+        return True, "Track cleared"
+
+    def seed_trail(self, pts, body=None):
+        """Demo helper: replace the trail with the given (lat, lon) points."""
+        out = []
+        for q in pts or []:
+            try:
+                out.append([round(float(q[0]), 5), round(float(q[1]), 5)])
+            except (TypeError, ValueError, IndexError):
+                continue
+        self.trail = out[-TRAIL_MAX:]
+        if body is not None:
+            self._trail_body = body_key(body) or body
+        self._touch()
+
+    def set_autoping(self, interval=None) -> tuple[bool, str]:
+        """interval_s 0/30/60, or None to cycle OFF -> 30s -> 60s -> OFF."""
+        bad = (False, "interval_s must be 0, 30 or 60")
+        if interval is None:
+            i = AUTOPING_CHOICES.index(self.autoping_s) if self.autoping_s in AUTOPING_CHOICES else 0
+            val = AUTOPING_CHOICES[(i + 1) % len(AUTOPING_CHOICES)]
+        else:
+            if isinstance(interval, bool):
+                return bad
+            if isinstance(interval, float) and not interval.is_integer():
+                return bad
+            try:
+                val = int(interval)
+            except (TypeError, ValueError):
+                return bad
+            if val not in AUTOPING_CHOICES:
+                return bad
+        if val != self.autoping_s:
+            self.autoping_s = val
+            self._touch()
+        return True, "Auto-ping off" if val == 0 else f"Auto-ping every {val}s"
+
     # ------------------------------------------------------------ snapshot
     def snapshot(self) -> dict:
         now = self.clock()
         pos = self.position(now)
+        self._trail_check_body()
         body = self.current_body()
         v: dict = {}
         spot = None
@@ -1294,10 +1368,13 @@ class VerseGuide:
             "mode": "standalone",
             "rev": self._rev,
             "nearby": self.nearby_pois(pos) if pos else [],
+            "map_pois": self.nearby_pois(pos, MAP_POIS_RADIUS_M, MAP_POIS_MAX) if pos else [],
             "nearby_radius_m": NEARBY_RADIUS_M,
             "poi_db": dict(self.poi_db_info),
             "map_available": map_ok,
             "map_body": map_key,
+            "trail": [list(q) for q in self.trail],
+            "autoping_s": self.autoping_s,
         }
 
     # ------------------------------------------------------------ lifecycle

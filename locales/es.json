@@ -280,5 +280,18 @@
   "combat.none": "Sin eventos de combate aún",
   "combat.waiting": "Esperando Game.log",
   "qrf.hold": "MANTÉN PARA QRF / MAYDAY",
-  "qrf.holding": "MANTENIENDO..."
+  "qrf.holding": "MANTENIENDO...",
+  "nav.auto_off": "AUTO: OFF",
+  "nav.auto_30": "AUTO: 30s",
+  "nav.auto_60": "AUTO: 60s",
+  "nav.n_up": "N-ARRIBA",
+  "nav.hdg_up": "RUMBO-ARRIBA",
+  "nav.clr_trk": "BORRAR RUTA",
+  "nav.planet": "PLANETA",
+  "auto.decoy_missile": "SEÑUELOS AUTO (MISIL IR / CS)",
+  "auto.decoy_missile_hint": "Lanza señuelos cuando se detecta un misil IR o CS entrante (nunca por escudos caídos)",
+  "auto.noise_missile": "RUIDO AUTO (MISIL EM)",
+  "auto.noise_missile_hint": "Lanza ruido cuando se detecta un misil EM entrante (nunca por escudos caídos)",
+  "auto.lock_doors": "BLOQUEO AUTO DE PUERTAS (ASIENTO)",
+  "auto.lock_doors_hint": "Bloquea todas las puertas de la nave poco después de sentarte en el asiento del piloto"
 }
