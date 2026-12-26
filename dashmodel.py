@@ -656,12 +656,37 @@ BETTY_PRESETS = [("all", "ALL ON"), ("combat", "COMBAT"), ("mining_quiet", "MINI
 
 
 BETTY_PACKS = [("standard", "STANDARD")]
-BETTY_VOICES = [("amy", "AMY (US)"), ("kristin", "KRISTIN (US)"), ("cheetah", "CHEETAH (US)"), ("zira", "ZIRA (US)"),
-                ("alba", "ALBA (UK)"),
-                ("erika", "ERIKA (DE)"), ("maria", "MARIA (IT)"), ("anna", "ANNA (PL)"),
-                ("sheila", "SHEILA (AU)"),
-                ("dry_ai", "DRY AI"), ("dispatch", "DISPATCH"), ("wso", "WSO"),
-                ("hornet", "HORNET (F/A-18)")]
+BETTY_VOICES = [("hornet", "HORNET (F/A-18)"), ("aegis", "AEGIS (DEEP AI)"), ("viper", "VIPER (F-16)"), ("rita", "RITA (SU-27)"),
+                ("typhoon", "TYPHOON (RAF)"), ("gpws", "GPWS (HEAVY)"), ("warthog", "WARTHOG (A-10)"),
+                ("dry_ai", "DRY AI"), ("wso", "WSO")]
+BETTY_FX = [("deep", "DEEP"), ("bass", "BASS"), ("robot", "ROBOT"), ("comms", "COMMS"), ("shimmer", "AI SHIMMER"), ("reverb", "REVERB")]   # stackable layers
+_FX_LEGACY = {"holo": ["shimmer", "reverb"]}
+
+
+def betty_fx_layers(fx) -> list:
+    """Betty VOICE FX from the bridge (a layer list, or a legacy string) -> ordered list of active layers."""
+    order = [n for n, _ in [("deep", 0), ("bass", 0), ("robot", 0), ("shimmer", 0), ("comms", 0), ("reverb", 0)]]
+    if isinstance(fx, str):
+        import re
+        items = []
+        for tok in re.split(r"[+,;|\s]+", fx.strip().lower()):
+            items.extend(_FX_LEGACY.get(tok, [tok]))
+    elif isinstance(fx, (list, tuple, set)):
+        items = [str(v).strip().lower() for v in fx]
+        items = [y for v in items for y in _FX_LEGACY.get(v, [v])]
+    else:
+        items = []
+    return [l for l in order if l in items]
+
+
+def _betty_pitch(v) -> int:
+    """Betty TIMBRE semitones from the bridge -> int clamped to -12..+4 (invalid -> 0)."""
+    if isinstance(v, bool) or v is None:
+        return 0
+    try:
+        return max(-12, min(4, int(round(float(v)))))
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def betty_state(apex: dict | None) -> dict:
@@ -670,7 +695,9 @@ def betty_state(apex: dict | None) -> dict:
     b = a.get("betty") or {}
     return {"muted": bool(a.get("muted")), "disabled": set(b.get("disabled") or []),
             "volume": int(b.get("volume", 100)), "preset": b.get("preset") or "all", "known": bool(b),
-            "pack": "standard", "voice": b.get("voice") or "kristin"}
+            "pack": "standard", "voice": b.get("voice") or "hornet",
+            "fx": betty_fx_layers(b.get("fx")),
+            "pitch_st": _betty_pitch(b.get("pitch_st", 0))}
 
 
 # --------------------------------------------------------------------------- auto ping detection: what the card shows

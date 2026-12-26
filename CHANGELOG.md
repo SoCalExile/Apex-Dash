@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-26 (`v0.4-playtest`) — Aircraft VWS Betty Overhaul, Stackable Voice FX, Timbre Slider & Breach Alerts
+
+### Curated 9-Voice Aircraft & AI Betty Roster (Zip Reduced 17.62 MB → 12.31 MB)
+- **5 New Real-World Aircraft VWS Packs + Aegis (Deep AI):** Added **Aegis (Deep AI)** (50 Hz full-body baritone + sci-fi dual-chime), **Viper (F-16)**, **Rita (Su-27)**, **Typhoon (RAF)**, **GPWS (Heavy)** (with `"WHOOP-WHOOP!"` rising klaxon), and **Warthog (A-10)** alongside **Hornet (F/A-18)** *(new default)*, **Dry AI**, and **WSO** — all 32 clips each at 16 kHz mono.
+- **Trimmed Legacy Bloat:** Removed 10 older generic voice packs (`Amy`, `Kristin`, `Cheetah`, `Zira`, `Alba`, `Erika`, `Maria`, `Anna`, `Sheila`, `Dispatch` — saved configs fall back cleanly to **Hornet**) and removed `locales/au.json` (5 clean languages: `en`, `de`, `fr`, `es`, `el`).
+
+### Real-Time Stackable Voice FX & Timbre Slider (0 Zip Bloat)
+- **6 Stackable Voice FX Layers (`CONFIG → BETTY` on Edge & Kindle):** Independently layer **`DEEP`**, **`BASS`** (time-synced `0.5×` full-octave-down WSOLA vocal doubler), **`ROBOT`**, **`COMMS`**, **`AI SHIMMER`**, and **`REVERB`** in any combination, with **`CLEAR`** and instant **`TEST`** preview (cached in system temp).
+- **`TIMBRE` Slider (`-12` to `+4` semitones):** Smoothly dial any voice's pitch and vocal-tract timbre from bright soprano down a full octave to natural Aegis baritone depth without changing speech speed, with a **`0`** reset button.
+
+### Anti-Boarding Breach Alerts
+- **`BREACH` Detection (`gamelog.py`, `qrf.py`, Edge & Kindle):** Fires a red **`BREACH`** alert in the 2× Combat Log and Discord QRF Recent Combat whenever a locked ship door is forced open or your parked ship takes hull damage.
+
 ## 2026-12-26 (`v0.3-playtest`) — Hornet (F/A-18) Betty, Hot Grid, SC 5.0 Ship Kill Feed & Cockpit Polish
 
 ### Betty Audio & Landing Polish

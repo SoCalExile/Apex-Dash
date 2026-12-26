@@ -1466,6 +1466,48 @@ class ConfigPanel(QFrame):
             r3.addWidget(b, 2)
             self.voiceBtns[name] = b
         v.addLayout(r3, 3)
+        r4 = QHBoxLayout()
+        r4.setSpacing(8)
+        r4.addWidget(lab("VOICE FX", "h3f"))
+        self.fxBtns = {}
+        for name, text in dm.BETTY_FX:
+            b = Btn(text)
+            b.setObjectName("cfgvoice")
+            b.clicked.connect(lambda _=False, n=name: self.d.send({"type": "apex", "cmd": "betty_fx", "toggle": n}))
+            r4.addWidget(b, 2)
+            self.fxBtns[name] = b
+        self.fxClear = Btn("CLEAR")
+        self.fxClear.setObjectName("cfgvoice")
+        self.fxClear.clicked.connect(lambda: self.d.send({"type": "apex", "cmd": "betty_fx", "fx": [], "test": False}))
+        r4.addWidget(self.fxClear, 1)
+        self.fxTest = Btn("TEST")
+        self.fxTest.setObjectName("cfgvoice")
+        self.fxTest.clicked.connect(lambda: self.d.send({"type": "apex", "cmd": "test_voice", "id": "calibrated"}))
+        r4.addWidget(self.fxTest, 1)
+        r4.addStretch(4)
+        v.addLayout(r4, 3)
+        r5 = QHBoxLayout()
+        r5.setSpacing(8)
+        r5.addWidget(lab("TIMBRE", "h3f"))
+        self.timbre = QSlider(Qt.Horizontal)
+        self.timbre.setObjectName("mp")
+        self.timbre.setRange(-12, 4)
+        self.timbre.setSingleStep(1)
+        self.timbre.setPageStep(1)
+        self.timbre.setTickInterval(1)
+        self.timbre.setFocusPolicy(Qt.NoFocus)
+        self.timbre.setValue(0)
+        self.timbre.valueChanged.connect(self._timbre_moved)
+        self.timbre.sliderReleased.connect(self._timbre_send)
+        r5.addWidget(self.timbre, 8)
+        self.timbreV = lab("0 st", "cfgvol")
+        r5.addWidget(self.timbreV, 1)
+        self.timbreReset = Btn("0")
+        self.timbreReset.setObjectName("cfgvoice")
+        self.timbreReset.clicked.connect(self._timbre_reset)
+        r5.addWidget(self.timbreReset, 1)
+        r5.addStretch(4)
+        v.addLayout(r5, 3)
         v.addWidget(lab("CALLOUTS  (tap to switch on / off)", "h3f"))
         g = QGridLayout()
         g.setSpacing(6)
@@ -2164,10 +2206,10 @@ class ConfigPanel(QFrame):
         h.addWidget(lab("LANGUAGE", "h3f"), 0)
         self.langBtns = {}
         avail = [m["code"] for m in (i18n.available_locales() if i18n else [{"code": "en"}])]
-        order = ["en", "de", "fr", "es", "el", "au"]
+        order = ["en", "de", "fr", "es", "el"]
         codes = ["auto"] + [c for c in order if c in avail] + [c for c in avail if c not in order]
         for code in codes:
-            b = Btn("AUTO" if code == "auto" else ("AUSTRALIAN (MATE)" if code == "au" else code.upper()))
+            b = Btn("AUTO" if code == "auto" else code.upper())
             b.setMinimumHeight(52)
             b.clicked.connect(lambda _=False, c=code: self.set_language(c))
             self.langBtns[code] = b
@@ -2364,6 +2406,37 @@ class ConfigPanel(QFrame):
             b.set_base("on" if st["pack"] == n else "")
         for n, b in self.voiceBtns.items():
             b.set_base("on" if st["voice"] == n else "")
+        fx = st.get("fx") or []
+        for n, b in self.fxBtns.items():
+            b.set_base("cyan" if n in fx else "")
+        try:
+            pst = max(-12, min(4, int(st.get("pitch_st", 0) or 0)))
+        except (TypeError, ValueError):
+            pst = 0
+        if not self.timbre.isSliderDown() and self.timbre.value() != pst:
+            self.timbre.blockSignals(True)
+            self.timbre.setValue(pst)
+            self.timbre.blockSignals(False)
+        self.timbreV.setText(self._timbre_text(self.timbre.value()))
+
+    @staticmethod
+    def _timbre_text(v):
+        return f"{v:+d} st" if v else "0 st"
+
+    def _timbre_moved(self, v):
+        self.timbreV.setText(self._timbre_text(v))
+        if not self.timbre.isSliderDown():          # step change (keys / groove click): send right away
+            self._timbre_send()
+
+    def _timbre_send(self):
+        self.d.send({"type": "apex", "cmd": "betty_pitch", "semitones": int(self.timbre.value()), "test": True})
+
+    def _timbre_reset(self):
+        self.timbre.blockSignals(True)
+        self.timbre.setValue(0)
+        self.timbre.blockSignals(False)
+        self.timbreV.setText("0 st")
+        self._timbre_send()
 
     def open(self):
         self.reposition(True)
@@ -4739,7 +4812,7 @@ class CombatLogPanel(QFrame):
             "ship_loss": ("SHIP", "#ff8a3b"), "nearby": ("NEAR", "#5d84a6"),
             "missile_lock": ("LOCK", "#ffb62e"), "shield_hit": ("HIT", "#ffb62e"),
             "hull_hit": ("HIT", "#ffb62e"), "injury": ("HIT", "#ffb62e"),
-            "interdicted": ("SNARE", "#ff5a3b")}
+            "interdicted": ("SNARE", "#ff5a3b"), "breach": ("BREACH", "#ff2a3c")}
 
     def __init__(self, on_clear=None, rows: int = 6, compact: bool = False, parent=None, on_sync=None):
         super().__init__(parent)
@@ -4817,7 +4890,7 @@ class CombatLogPanel(QFrame):
             f"<span style='color:#28e0ff'>{L('NPC')} {int(s.get('kills_npc') or 0)}</span> · "
             f"<span style='color:#ff3b4e'>{L('D')} {int(s.get('deaths') or 0)}</span> · "
             f"<span style='color:#ffaa22'>{L('SHIPS')} {int(s.get('ships_destroyed') or 0)}</span>")
-        _MAJOR = {"kill", "death", "ship_kill", "ship_loss", "nearby", "interdicted"}
+        _MAJOR = {"kill", "death", "ship_kill", "ship_loss", "nearby", "interdicted", "breach"}
         evs = [e for e in ((self.snap or {}).get("events") or []) if e.get("kind") in _MAJOR]
         if not evs:
             msg = L("No combat events yet") if (self.snap or {}).get("log_found") else L("Waiting for Game.log")
@@ -7156,7 +7229,7 @@ def main(argv=None):
     ap.add_argument("--sig-json", help="with --snapshot: show this ping-signature payload (test data)")
     ap.add_argument("--config", metavar="PRESET", help="with --snapshot: open the CONFIG panel")
     ap.add_argument("--pack", default="standard", help="with --config: sample line pack")
-    ap.add_argument("--voice", default="kristin", help="with --config: sample voice")
+    ap.add_argument("--voice", default="hornet", help="with --config: sample voice")
     ap.add_argument("--pad", help="with --snapshot: open the manual pad and type these digits")
     a = ap.parse_args(argv)
     if a.snapshot:

@@ -431,6 +431,9 @@ def combat_line(e: dict, now: float) -> str:
             txt = f"💥 {what} {_who(killer, e.get('killer_is_npc'))}"
         if not wpn and e.get("vehicle"):
             tail = f" · {e['vehicle']}" + f" ({_ago(now - float(e.get('ts_unix') or now))})"
+    elif kind == "breach":
+        txt = f"🚨 {e.get('summary') or 'SHIP BREACH / BOARDING'}"
+        tail = f" ({_ago(now - float(e.get('ts_unix') or now))})"
     elif kind == "interdicted":
         return f"⚡ {e.get('summary') or 'QUANTUM INTERDICTED'} ({_ago(now - float(e.get('ts_unix') or now))})"
     elif e.get("type") == "telemetry" or kind in ("missile_lock", "shield_hit", "hull_hit", "injury"):

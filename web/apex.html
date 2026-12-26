@@ -684,6 +684,9 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
     <div class="small" id="syncStatus">Not synced yet this session.</div>
     <div class="h"><span>BETTY</span></div>
     <div class="row"><button id="cfgMute" style="height:50px">BETTY ON</button></div>
+    <div class="row" id="cfgBettyVoice" style="align-items:center;flex-wrap:wrap"><span class="small" style="flex:0 0 auto;font-weight:800;letter-spacing:.1em" data-i18n="betty.voice">VOICE</span></div>
+    <div class="row" id="cfgBettyFx" style="align-items:center;flex-wrap:wrap"><span class="small" style="flex:0 0 auto;font-weight:800;letter-spacing:.1em" data-i18n="betty.voice_fx">VOICE FX</span><button data-fx="deep" style="height:44px" data-i18n="betty.fx_deep">DEEP</button><button data-fx="bass" style="height:44px" data-i18n="betty.fx_bass">BASS</button><button data-fx="robot" style="height:44px" data-i18n="betty.fx_robot">ROBOT</button><button data-fx="comms" style="height:44px" data-i18n="betty.fx_comms">COMMS</button><button data-fx="shimmer" style="height:44px" data-i18n="betty.fx_shimmer">AI SHIMMER</button><button data-fx="reverb" style="height:44px" data-i18n="betty.fx_reverb">REVERB</button><button id="cfgBettyFxClear" style="height:44px;flex:0 0 80px" data-i18n="betty.fx_clear">CLEAR</button><button class="cyan" id="cfgBettyFxTest" style="height:44px;flex:0 0 90px" data-i18n="betty.fx_test">TEST</button></div>
+    <div class="row" id="cfgBettyTimbre" style="align-items:center;flex-wrap:wrap"><span class="small" style="flex:0 0 auto;font-weight:800;letter-spacing:.1em" data-i18n="betty.timbre">TIMBRE</span><input type="range" id="cfgBettyPitch" min="-12" max="4" step="1" value="0" style="flex:1 1 200px;height:44px"><span class="small" id="cfgBettyPitchV" style="flex:0 0 64px;text-align:center;font-weight:800">0 st</span><button id="cfgBettyPitchReset" style="height:44px;flex:0 0 60px">0</button></div>
     <div class="h"><span data-i18n="addons.title">ADD-ONS</span></div>
     <div class="addonsTop"><button class="cyan" id="addonsGuide" style="height:44px;padding:0 18px" data-i18n="setup.button">SETUP GUIDE</button><span class="addonHint" data-i18n="addons.hint">Optional extras. Anything you don't set up stays hidden on the dash.</span></div>
     <div class="addon" id="addonWingman">
@@ -753,7 +756,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 var $=function(id){return document.getElementById(id);};
 
 // ---------------- UI language packs (locales/*.json via GET /api/locales)
-var I18N={pref:"auto", lang:"en", packs:{}, avail:[], order:["en","de","fr","es","el","au"]};
+var I18N={pref:"auto", lang:"en", packs:{}, avail:[], order:["en","de","fr","es","el"]};
 try{ var _ls=localStorage.getItem("apexLang"); if(_ls) I18N.pref=_ls; }catch(e){}
 window.apexTr=function(key, def){ return tr(key, def); };
 function tr(key, def){
@@ -781,7 +784,7 @@ function i18nLangButtons(){
   var codes=I18N.order.filter(function(c){ return I18N.packs[c]||!Object.keys(I18N.packs).length; });
   (I18N.avail||[]).forEach(function(a){ if(a&&a.code&&codes.indexOf(a.code)<0) codes.push(a.code); });
   var list=["auto"].concat(codes), h="";
-  list.forEach(function(c){ var lab=c==="auto"?tr("cfg.auto","AUTO"):(c==="au"?"AUSTRALIAN (MATE)":c.toUpperCase()); h+='<button class="vb" data-lang="'+c+'" style="min-height:46px;font-size:15px">'+lab+'</button>'; });
+  list.forEach(function(c){ var lab=c==="auto"?tr("cfg.auto","AUTO"):c.toUpperCase(); h+='<button class="vb" data-lang="'+c+'" style="min-height:46px;font-size:15px">'+lab+'</button>'; });
   if(box.getAttribute("data-built")!==h){ box.innerHTML=h; box.setAttribute("data-built",h);
     Array.prototype.forEach.call(box.querySelectorAll("[data-lang]"),function(b){ b.onclick=function(){ i18nSet(b.getAttribute("data-lang")); }; }); }
   Array.prototype.forEach.call(box.querySelectorAll("[data-lang]"),function(b){ b.classList.toggle("sel", b.getAttribute("data-lang")===(I18N.pref||"auto")); b.classList.toggle("cyan", b.getAttribute("data-lang")===(I18N.pref||"auto")); });
@@ -942,6 +945,56 @@ $("calib").onclick=function(){ send({type:"apex",cmd:"calibrate"}); };
 $("thr").onchange=function(){ send({type:"apex",cmd:"wall_threshold",value:this.value/100}); };
 $("mute").onclick=function(){ send({type:"apex",cmd:"mute",on:!APEX.muted}); };
 $("cfgMute").onclick=$("mute").onclick;
+// ---------------- CONFIG > BETTY: voice picker + VOICE FX (played on the PC; TEST previews on the PC and here)
+var BETTY_VOICES=[["hornet","HORNET (F/A-18)"],["aegis","AEGIS (DEEP AI)"],["viper","VIPER (F-16)"],["rita","RITA (SU-27)"],["typhoon","TYPHOON (RAF)"],["gpws","GPWS (HEAVY)"],["warthog","WARTHOG (A-10)"],["dry_ai","DRY AI"],["wso","WSO"]];
+var bettyPreview=null;
+function bettyState(){ return (APEX&&APEX.betty)||{}; }
+var BETTY_FX_ORDER=["deep","bass","robot","shimmer","comms","reverb"];
+function bettyFxList(fx){
+  if(fx===undefined) fx=bettyState().fx;
+  var items=[];
+  if(typeof fx==="string") items=fx.toLowerCase().split(/[+,;|\s]+/);
+  else if(fx&&fx.length) items=Array.prototype.slice.call(fx).map(function(v){ return String(v).toLowerCase(); });
+  var out=[]; items.forEach(function(v){ (v==="holo"?["shimmer","reverb"]:[v]).forEach(function(w){ if(out.indexOf(w)<0) out.push(w); }); });
+  return BETTY_FX_ORDER.filter(function(l){ return out.indexOf(l)>=0; });
+}
+function bettyPreviewPlay(fx){
+  try{
+    if(!bettyPreview) bettyPreview=new Audio();
+    var l=bettyFxList(fx);
+    var ps=(arguments.length>1&&arguments[1]!==undefined)?bettyPitchNorm(arguments[1]):bettyPitchNorm(bettyState().pitch_st);
+    bettyPreview.src="/api/betty/sound/calibrated?fx="+encodeURIComponent(l.length?l.join("+"):"off")+"&pitch="+ps+"&t="+Date.now();
+    var p=bettyPreview.play(); if(p&&p.catch) p.catch(function(){});
+  }catch(e){}
+}
+function bettyPitchNorm(v){ v=Math.round(Number(v)); if(!isFinite(v)) v=0; return Math.max(-12,Math.min(4,v)); }
+function bettyPitchText(v){ return (v>0?"+"+v:String(v))+" st"; }
+function bettyPitchShow(v){ if($("cfgBettyPitchV")) $("cfgBettyPitchV").textContent=bettyPitchText(v); }
+function bettyPitchSend(v){ v=bettyPitchNorm(v); if($("cfgBettyPitch")) $("cfgBettyPitch").value=v; bettyPitchShow(v);
+  send({type:"apex",cmd:"betty_pitch",semitones:v,test:false}); bettyPreviewPlay(undefined,v); }
+(function(){
+  var s=$("cfgBettyPitch"); if(!s) return;
+  s.oninput=function(){ bettyPitchShow(bettyPitchNorm(s.value)); };
+  s.onchange=function(){ bettyPitchSend(s.value); };
+  if($("cfgBettyPitchReset")) $("cfgBettyPitchReset").onclick=function(){ bettyPitchSend(0); };
+})();
+(function(){
+  var box=$("cfgBettyVoice"); if(!box) return;
+  BETTY_VOICES.forEach(function(v){ var b=document.createElement("button"); b.setAttribute("data-voice",v[0]); b.style.height="44px"; b.style.fontSize="14px"; b.textContent=v[1];
+    b.onclick=function(){ send({type:"apex",cmd:"betty_voice",name:v[0]}); }; box.appendChild(b); });
+  Array.prototype.forEach.call(document.querySelectorAll("#cfgBettyFx [data-fx]"),function(b){
+    b.onclick=function(){ var l=b.getAttribute("data-fx"), cur=bettyFxList(), next=cur.indexOf(l)>=0?cur.filter(function(x){ return x!==l; }):cur.concat([l]);
+      send({type:"apex",cmd:"betty_fx",toggle:l,test:false}); setTimeout(function(){ bettyPreviewPlay(next); },250); }; });
+  if($("cfgBettyFxClear")) $("cfgBettyFxClear").onclick=function(){ send({type:"apex",cmd:"betty_fx",fx:[],test:false}); };
+  if($("cfgBettyFxTest")) $("cfgBettyFxTest").onclick=function(){ send({type:"apex",cmd:"test_voice",id:"calibrated"}); bettyPreviewPlay(); };
+})();
+function renderBettyCfg(){
+  var b=bettyState(), voice=b.voice||"hornet", fx=bettyFxList(b.fx);
+  Array.prototype.forEach.call(document.querySelectorAll("#cfgBettyVoice [data-voice]"),function(el){ var on=el.getAttribute("data-voice")===voice; el.classList.toggle("on",on); el.classList.toggle("cyan",on); });
+  Array.prototype.forEach.call(document.querySelectorAll("#cfgBettyFx [data-fx]"),function(el){ var on=fx.indexOf(el.getAttribute("data-fx"))>=0; el.classList.toggle("on",on); el.classList.toggle("cyan",on); });
+  var s=$("cfgBettyPitch");
+  if(s && document.activeElement!==s){ var ps=bettyPitchNorm(b.pitch_st||0); if(Number(s.value)!==ps) s.value=ps; bettyPitchShow(ps); }
+}
 // ---------------- Add-Ons panel (Wingman skill install, Discord QRF, Star Comms auto-launch, PlanetFab maps) + QRF panic button
 var QRF={configured:false,enabled:true}, ADDONS={skill:false, scAuto:false}, qrfTap="idle", qrfTapT=null;
 function dot(id, ok, text){ var d=$(id); if(!d) return; d.textContent=(ok?"● ":"○ ")+text; d.className="addonDot"+(ok?" ok":""); }
@@ -1334,6 +1387,7 @@ function render(){
   if($("mm")) setTxt("mm", masterMode());
   if(STATUS && ws && ws.readyState===1){ var stx=String(STATUS.text||STATUS.level||""); if(/^REPLAY/i.test(stx)) stx="REPLAY"; else if(/demo/i.test(stx)) stx="DEMO"; else if(STATUS.level==="live") stx="LIVE"; else stx=stx.toUpperCase().slice(0,18); setTxt("status", stx); $("status").title=STATUS.text||""; $("status").className="badge "+(STATUS.level==="live"?"live":""); }
   var muted=!!APEX.muted; $("mute").textContent=muted?tr("top.muted","MUTED"):tr("top.betty","BETTY"); $("mute").className="tbtn"+(muted?" off":""); $("cfgMute").textContent=muted?"BETTY MUTED":"BETTY ON";
+  try{ renderBettyCfg(); }catch(e){}
   // power
   SYS.forEach(function(s){ var st=powerState(s[0]), b=$("pw_"+s[0]); b.querySelector(".p").textContent = st===false?tr("state.off","OFF"):tr("state.on","ON"); b.className="two"+(st===false?" off":st===true?" on":""); });
   // lamps
@@ -2035,9 +2089,9 @@ if($("guideClose")) $("guideClose").onclick=function(){ $("guideModal").classLis
 var COMBAT=null;
 function combatEsc(t){ return String(t==null?"":t).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
 function renderCombat(){
-  var c=COMBAT||{}, st=c.stats||{}, evs=(c.events||[]).filter(function(e){ return /^(kill|death|ship_kill|ship_loss|nearby|interdicted)$/.test((e&&e.kind)||""); });
+  var c=COMBAT||{}, st=c.stats||{}, evs=(c.events||[]).filter(function(e){ return /^(kill|death|ship_kill|ship_loss|nearby|interdicted|breach)$/.test((e&&e.kind)||""); });
   var stats='<span style="color:#2de88a">'+trc("combat.pvp","PVP")+" "+(st.kills_pvp||0)+'</span> · <span style="color:#28e0ff">'+trc("combat.npc","NPC")+" "+(st.kills_npc||0)+'</span> · <span style="color:#ff3b4e">'+trc("combat.deaths","D")+" "+(st.deaths||0)+'</span> · <span style="color:#ffaa22">'+trc("combat.ships","SHIPS")+" "+(st.ships_destroyed||0)+'</span>';
-  var K={kill:["KILL","#2de88a"],death:["DEATH","#ff3b4e"],ship_kill:["SHIP","#ffaa22"],ship_loss:["SHIP","#ff8a3b"],nearby:["NEAR","#5d84a6"],missile_lock:["LOCK","#ffb62e"],shield_hit:["HIT","#ffb62e"],hull_hit:["HIT","#ffb62e"],injury:["HIT","#ffb62e"],interdicted:["SNARE","#ff5a3b"]};
+  var K={kill:["KILL","#2de88a"],death:["DEATH","#ff3b4e"],ship_kill:["SHIP","#ffaa22"],ship_loss:["SHIP","#ff8a3b"],nearby:["NEAR","#5d84a6"],missile_lock:["LOCK","#ffb62e"],shield_hit:["HIT","#ffb62e"],hull_hit:["HIT","#ffb62e"],injury:["HIT","#ffb62e"],interdicted:["SNARE","#ff5a3b"],breach:["BREACH","#ff2a3c"]};
   ["combatFlight","fpsCombat"].forEach(function(id){
     var box=document.getElementById(id); if(!box) return;
     box.querySelector(".cs").innerHTML=stats;
@@ -2049,7 +2103,8 @@ function renderCombat(){
       var kk=K[e.kind]||K.nearby, txt="", tag=kk[0];
       var tele=e.type==="telemetry"||/^(missile_lock|shield_hit|hull_hit|injury)$/.test(e.kind||"");
       var killer=e.killer_display||e.killer||"", victim=e.victim_display||e.victim||"", ship=e.vehicle||"";
-      if(e.kind==="interdicted"){ txt=trc("combat.interdicted","INTERDICTED"); }
+      if(e.kind==="breach"){ txt=e.summary||"DOOR BREACH"; }
+      else if(e.kind==="interdicted"){ txt=trc("combat.interdicted","INTERDICTED"); }
       else if(tele){ txt=e.summary||String(e.kind||"").replace(/_/g," ").toUpperCase(); }
       else if(e.kind==="ship_kill"){ txt=(killer||me||"?")+" \u2192 "+(ship||"?"); }
       else if(e.kind==="ship_loss"){ txt=(killer||"?")+" \u2192 "+(ship||me||"?"); }

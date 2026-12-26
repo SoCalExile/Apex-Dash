@@ -595,6 +595,18 @@ class GameLogWatcher:
         if ship and lock and prev.get("lock") is False:
             new.append(self.record_telemetry_event("missile_lock", "MISSILE LOCK", ts_unix=now))
         prev["lock"] = lock if ship else False
+        # Parked / locked-door breach detection
+        d_open = "OPENED" in str(st.get("vehicle.state.doors.open_state") or st.get("vehicle.state.doors.openState") or "").upper()
+        d_lock_s = str(st.get("vehicle.state.doors.lock_state") or st.get("vehicle.state.doors.lockState") or "").upper()
+        d_locked = ("LOCKED" in d_lock_s and "UNLOCKED" not in d_lock_s)
+        landed = bool(st.get("vehicle.state.flight.state.is_landed") or st.get("vehicle.state.flight.state.isLanded"))
+        if ship and d_locked and d_open and prev.get("door_open") is False:
+            if not debounced("breach"):
+                new.append(self.record_telemetry_event("breach", "DOOR BREACH · Locked door opened!", ts_unix=now))
+        prev["door_open"] = d_open if ship else None
+        if ship and landed and vals["hull"] is not None and prev.get("hull") is not None and (prev["hull"] - vals["hull"]) >= 0.02:
+            if not debounced("breach"):
+                new.append(self.record_telemetry_event("breach", "BREACH · Hull hit while parked!", ts_unix=now))
         for key, kind, thr, label in (("shield", "shield_hit", 0.05, "SHIELD HIT"),
                                       ("hull", "hull_hit", 0.03, "HULL HIT"),
                                       ("health", "injury", 0.05, "INJURY / HIT")):

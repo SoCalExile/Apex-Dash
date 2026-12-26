@@ -265,40 +265,381 @@ def scale_wav(data: bytes, volume: int) -> bytes:
     return out.getvalue()
 
 
-# Betty voices (Piper). "kristin" is the default Betty voice; "amy" is the original. Layout on disk:
-#   amy standard  sounds/<id>.wav
-#   other voices  sounds/<voice>/standard/<id>.wav
+# Betty voices. Every voice lives in sounds/<voice>/standard/<id>.wav (16000 Hz mono 16-bit).
+# Hornet (F/A-18) is the default; a saved betty.json naming a removed voice falls back to it.
 VOICES = {
-    "amy": "Amy (US)", "kristin": "Kristin (US)", "cheetah": "Cheetah (US)", "zira": "Zira (US)",
-    "alba": "Alba (UK)",
-    "erika": "Erika (DE)", "maria": "Maria (IT)", "anna": "Anna (PL)",
-    "sheila": "Sheila (AU)",
-    "dry_ai": "Dry AI", "dispatch": "Dispatch", "wso": "WSO",
     "hornet": "Hornet (F/A-18)",
+    "aegis": "Aegis (Deep AI)",
+    "viper": "Viper (F-16)",
+    "rita": "Rita (Su-27)",
+    "typhoon": "Typhoon (RAF)",
+    "gpws": "GPWS (Heavy)",
+    "warthog": "Warthog (A-10)",
+    "dry_ai": "Dry AI",
+    "wso": "WSO",
 }
 PACKS = ("standard",)   # Unhinged pack removed; old "unhinged" settings fall back to standard
-LEGACY_ROOT_VOICE = "amy"   # Amy's clips are stored in sounds/ root
-DEFAULT_VOICE = "kristin"   # default Betty voice (amy clips live in sounds/ root, others in sounds/<voice>/)
+DEFAULT_VOICE = "hornet"   # default Betty voice
 
 
 def sound_file(folder: Path, aid: str, pack: str = "standard", voice: str = DEFAULT_VOICE) -> Path:
-    """The wav to play for a callout: the chosen voice + pack, falling back to that voice's standard pack,
-    then the default voice's pack, then the default voice's standard sound."""
+    """The wav to play for a callout: the chosen voice, falling back to the default voice (Hornet)."""
     folder = Path(folder)
     voice = voice if voice in VOICES else DEFAULT_VOICE
-    pack = pack if pack in PACKS else "standard"
-    tries = [(voice, pack)] + ([(voice, "standard")] if pack != "standard" else [])
-    if voice != DEFAULT_VOICE:
-        tries += [(DEFAULT_VOICE, pack)] + ([(DEFAULT_VOICE, "standard")] if pack != "standard" else [])
-    for v, p in tries:
-        if v == LEGACY_ROOT_VOICE:
-            f = folder / f"{aid}.wav"
+    f = folder / voice / "standard" / f"{aid}.wav"
+    if f.exists():
+        return f
+    return folder / DEFAULT_VOICE / "standard" / f"{aid}.wav"
+
+
+# --------------------------------------------------------------------------- Betty VOICE FX (real-time DSP, cached)
+# Processed copies are cached in the OS temp folder, so nothing is added to the install or the zip.
+FX_LAYERS = ("deep", "bass", "robot", "shimmer", "comms", "reverb")   # canonical processing order (DEEP shapes timbre first)
+FX_LABELS = {"deep": "DEEP", "bass": "BASS", "robot": "ROBOT", "shimmer": "AI SHIMMER", "comms": "COMMS", "reverb": "REVERB"}
+FX_MODES = ("off",) + FX_LAYERS + ("holo",)                  # legacy single-select names still accepted
+_FX_LEGACY = {"off": [], "none": [], "": [], "holo": ["shimmer", "reverb"], "ai / holo": ["shimmer", "reverb"],
+              "ai_holo": ["shimmer", "reverb"], "ai shimmer": ["shimmer"], "ai_shimmer": ["shimmer"]}
+
+
+PITCH_MIN, PITCH_MAX = -12, 4          # TIMBRE slider range in semitones (-12 = one octave down)
+
+
+def normalize_pitch(val) -> int:
+    """TIMBRE setting -> integer semitones clamped to PITCH_MIN..PITCH_MAX; anything invalid -> 0."""
+    if isinstance(val, bool) or val is None:
+        return 0
+    try:
+        if isinstance(val, str):
+            val = val.strip().lower().replace("st", "").strip()
+        v = int(round(float(val)))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return max(PITCH_MIN, min(PITCH_MAX, v))
+
+
+def normalize_fx(val) -> list:
+    """Any FX setting (list/tuple/set of layers, or a legacy string like "off", "holo", "robot+reverb",
+    "comms,reverb") -> ordered subset of FX_LAYERS. Unknown names are ignored."""
+    if val is None:
+        return []
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in _FX_LEGACY:
+            items = list(_FX_LEGACY[s])
         else:
-            f = folder / v / p / f"{aid}.wav"
-        if f.exists():
-            return f
-    # last resort: the original Amy clip in sounds/ root
-    return folder / f"{aid}.wav" if (folder / f"{aid}.wav").exists() else folder / DEFAULT_VOICE / "standard" / f"{aid}.wav"
+            import re
+            items = []
+            for tok in re.split(r"[+,;|\s]+", s):
+                if tok:
+                    items.extend(_FX_LEGACY.get(tok, [tok]))
+    elif isinstance(val, (list, tuple, set, frozenset)):
+        items = []
+        for v in val:
+            if isinstance(v, str):
+                t = v.strip().lower()
+                items.extend(_FX_LEGACY.get(t, [t]) if t != "off" else [])
+    else:
+        return []
+    want = {str(i).strip().lower() for i in items}
+    return [l for l in FX_LAYERS if l in want]
+
+
+def _fx_is_clear(val) -> bool:
+    if val is None:
+        return True
+    if isinstance(val, str):
+        return val.strip().lower() in ("", "off", "none")
+    return isinstance(val, (list, tuple, set, frozenset)) and not normalize_fx(val) and all(
+        isinstance(v, str) and v.strip().lower() in ("", "off", "none") for v in val)
+
+
+def fx_label(layers) -> str:
+    layers = normalize_fx(layers)
+    return " + ".join(FX_LABELS[l] for l in layers) if layers else "OFF"
+_FX_CACHE: dict = {}
+
+
+def fx_cache_dir() -> Path:
+    import tempfile
+    return Path(tempfile.gettempdir()) / "apex_betty_fx"
+
+
+def _fx_read(path: Path):
+    import wave
+    import numpy as np
+    with wave.open(str(path), "rb") as w:
+        sr, ch, sw, n = w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()
+        raw = w.readframes(n)
+    if sw != 2:
+        raise ValueError("only 16-bit PCM")
+    x = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    if ch > 1:
+        x = x.reshape(-1, ch).mean(axis=1)
+    return x, sr
+
+
+def _fx_write(path: Path, x, sr: int):
+    import wave
+    import numpy as np
+    pcm = np.clip(np.round(x * 32767.0), -32768, 32767).astype("<i2")
+    tmp = path.with_suffix(".tmp")
+    with wave.open(str(tmp), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+    os.replace(tmp, path)
+
+
+def _delay(x, n: int):
+    import numpy as np
+    if n <= 0:
+        return x.copy()
+    y = np.zeros_like(x)
+    if n < len(x):
+        y[n:] = x[:-n]
+    return y
+
+
+def _comb(x, n: int, g: float):
+    """Feedback comb filter y[i] = x[i] + g*y[i-n] (metallic resonance)."""
+    import numpy as np
+    y = x.astype(np.float64).copy()
+    if n <= 0 or n >= len(y):
+        return y
+    for start in range(n, len(y), n):          # block recursion: each block depends only on the previous one
+        end = min(len(y), start + n)
+        y[start:end] += g * y[start - n:start - n + (end - start)]
+    return y
+
+
+def _bandpass(x, sr: int, lo: float, hi: float):
+    import numpy as np
+    X = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1.0 / sr)
+    H = 1 / np.sqrt(1 + (lo / np.maximum(f, 1e-6)) ** 8) * 1 / np.sqrt(1 + (f / hi) ** 8)
+    return np.fft.irfft(X * H, n=len(x))
+
+
+def _peak_to(x, peak: float = 0.8):
+    import numpy as np
+    m = float(np.max(np.abs(x))) if len(x) else 0.0
+    return x * (peak / m) if m > 1e-9 else x
+
+
+def _wsola_stretch(x, sr: int, factor: float):
+    """WSOLA time-stretch: output length ~= len(x) * factor, pitch unchanged (waveform-similarity overlap-add)."""
+    import numpy as np
+    n = len(x)
+    N = int(round(sr * 0.030))                  # 30 ms frames
+    Hs = N // 2                                 # synthesis hop (50% overlap)
+    if n < 2 * N or factor <= 0:
+        return np.interp(np.linspace(0, n - 1, max(1, int(round(n * factor)))), np.arange(n), x) if n else x
+    Ha = Hs / factor                            # analysis hop
+    tol = int(round(sr * 0.010))                # +-10 ms similarity search
+    win = np.hanning(N + 1)[:N]
+    out_len = int(round(n * factor)) + N
+    y = np.zeros(out_len)
+    wsum = np.zeros(out_len)
+    xp = np.concatenate([x, np.zeros(N + tol + 2)])
+    pos = 0.0
+    prev = 0
+    k = 0
+    y[:N] += xp[:N] * win
+    wsum[:N] += win
+    while True:
+        k += 1
+        s_out = k * Hs
+        if s_out >= out_len - N:
+            break
+        target = prev + Hs                      # the segment that naturally follows the previous frame
+        centre = int(round(pos + Ha))
+        lo, hi = max(0, centre - tol), min(n - N, centre + tol)
+        if hi <= lo:
+            best = max(0, min(n - N, centre))
+        else:
+            ref = xp[target:target + N] if target + N <= len(xp) else np.zeros(N)
+            cands = np.lib.stride_tricks.sliding_window_view(xp[lo:hi + N], N)
+            num = cands @ ref
+            den = np.sqrt((cands * cands).sum(axis=1)) + 1e-9
+            best = lo + int(np.argmax(num / den))
+        y[s_out:s_out + N] += xp[best:best + N] * win
+        wsum[s_out:s_out + N] += win
+        prev = best
+        pos += Ha
+        if best + N >= n + tol:
+            break
+    end = min(out_len, int(round(n * factor)))
+    y = y[:end] / np.maximum(wsum[:end], 1e-6)
+    return y
+
+
+def _stage_deep(x, sr, ratio: float = 0.78):
+    """Deep, thick male cockpit timbre: pitch + vocal-tract formants down by ~0.78x (-4.3 semitones) at normal
+    speed (resample down, then WSOLA time-restore), warm 130-320 Hz chest boost, gentle sub-octave body (+10% wet)."""
+    import numpy as np
+    n = len(x)
+    if n < 16:
+        return x
+    # 1) resample shorter -> pitch & formants drop by ratio, duration grows by 1/ratio
+    m = max(2, int(round(n / ratio)))          # longer: same samples spread over more time = lower pitch
+    low = np.interp(np.linspace(0, n - 1, m), np.arange(n), x)
+    # 2) WSOLA stretch back to the original length -> normal snappy speed, lowered pitch kept
+    y = _wsola_stretch(low, sr, n / m)
+    if len(y) < n:
+        y = np.concatenate([y, np.zeros(n - len(y))])
+    y = y[:n]
+    # 3) warm chest boost (~130-320 Hz, about +4 dB)
+    Y = np.fft.rfft(y)
+    f = np.fft.rfftfreq(n, 1.0 / sr)
+    bump = np.exp(-0.5 * ((f - 220.0) / 80.0) ** 2)
+    y = np.fft.irfft(Y * (1.0 + 0.6 * bump), n=n)
+    # 4) gentle sub-octave body: octave-down copy (tempo restored), lowpassed, +10% wet
+    m2 = 2 * n                                 # longer: one octave down
+    half = np.interp(np.linspace(0, n - 1, m2), np.arange(n), y)
+    sub = _wsola_stretch(half, sr, n / m2)
+    if len(sub) < n:
+        sub = np.concatenate([sub, np.zeros(n - len(sub))])
+    sub = sub[:n]
+    S = np.fft.rfft(sub)
+    sub = np.fft.irfft(S / np.sqrt(1 + (f / 300.0) ** 8), n=n)
+    sub = sub / (np.max(np.abs(sub)) + 1e-9) * np.max(np.abs(y))
+    return y + 0.10 * sub
+
+
+def _stage_bass(x, sr):
+    """True full-octave-down (0.5x) time-synced vocal doubler layered in the 50-520 Hz sub/chest band."""
+    import numpy as np
+    n = len(x)
+    if n < 64:
+        return x
+    # Compress time to 0.50x with WSOLA, then stretch back via interpolation -> exact 1-octave-down duplicate locked in sync!
+    half = _wsola_stretch(x, sr, 0.50)
+    oct_down = np.interp(np.linspace(0.0, max(1, len(half) - 1), n), np.arange(len(half)), half)
+    # Shape the octave-down layer for deep 50-120 Hz sub rumble + warm 150-520 Hz vocal body
+    sub = _bandpass(oct_down, sr, 45.0, 140.0)
+    body = _bandpass(oct_down, sr, 45.0, 520.0)
+    pk = float(np.max(np.abs(x))) if n else 1.0
+    sub_layer = _peak_to(body + 0.9 * sub, pk * 0.72)
+    y = 0.78 * x + 0.62 * sub_layer
+    return _peak_to(y, pk)
+
+
+def _stage_robot(x, sr):
+    """Metallic short comb-filter delays (9 ms + 16 ms) + subtle 55 Hz ring-mod sheen (15% wet). No reverb."""
+    import numpy as np
+    ms = lambda t: int(round(sr * t / 1000.0))
+    d1 = _comb(x, ms(9), 0.55)
+    d2 = _comb(x, ms(16), 0.45)
+    metal = 0.5 * x + 0.35 * d1 + 0.35 * d2
+    t = np.arange(len(x)) / sr
+    ring = metal * np.sin(2 * np.pi * 55.0 * t)
+    return 0.85 * metal + 0.15 * ring * 1.6
+
+
+def _stage_shimmer(x, sr):
+    """Smooth LFO micro-detuned sci-fi Ship AI chorus double + glassy 1.6-5.5 kHz presence sheen. No reverb."""
+    import numpy as np
+    ms = lambda t: int(round(sr * t / 1000.0))
+    n = len(x)
+    if not n:
+        return x
+    idx = np.arange(n, dtype=np.float64)
+    t = idx / sr
+    d1 = np.clip(idx - (ms(6.5) + ms(1.4) * np.sin(2 * np.pi * 1.3 * t)), 0, n - 1)
+    d2 = np.clip(idx - (ms(11.5) + ms(1.8) * np.cos(2 * np.pi * 0.85 * t)), 0, n - 1)
+    doubled = 0.55 * np.interp(d1, idx, x) + 0.45 * np.interp(d2, idx, x)
+    air = _bandpass(doubled, sr, 1600.0, min(5500.0, sr * 0.45))
+    return 0.68 * x + 0.26 * doubled + 0.18 * air
+
+
+def _stage_comms(x, sr):
+    """Tight 400-2800 Hz helmet-radio bandpass + gentle tanh drive + subtle start/end micro-squelch click."""
+    import numpy as np
+    y = _bandpass(x, sr, 400.0, 2800.0)
+    y = _peak_to(y, 0.9)
+    y = np.tanh(1.8 * y) / np.tanh(1.8)                     # gentle radio saturation
+    y = _bandpass(y, sr, 400.0, 2800.0)
+    rng = np.random.default_rng(7)
+    click_n = max(4, int(sr * 0.006))
+    click = rng.standard_normal(click_n) * np.exp(-np.arange(click_n) / (sr * 0.0015))
+    click = _bandpass(click, sr, 800.0, 3000.0)
+    click = click / (np.max(np.abs(click)) + 1e-9) * 0.35
+    gap = np.zeros(int(sr * 0.012))
+    return np.concatenate([click, gap, y, gap, click[::-1]])
+
+
+def _stage_reverb(x, sr):
+    """Tight futuristic bridge/cockpit chamber reflections (29 / 58 / 97 / 142 ms, bandpassed 600-5200 Hz, 30% wet)."""
+    import numpy as np
+    ms = lambda t: int(round(sr * t / 1000.0))
+    xp = np.concatenate([x, np.zeros(ms(142) + int(sr * 0.12))])
+    hall = (0.34 * _delay(xp, ms(29)) + 0.24 * _delay(xp, ms(58))
+            + 0.16 * _delay(xp, ms(97)) + 0.10 * _delay(xp, ms(142)))
+    hall = _bandpass(hall, sr, 600.0, min(5200.0, sr * 0.45))
+    hall = hall / (np.max(np.abs(hall)) + 1e-9) * (np.max(np.abs(xp)) if len(xp) else 0.0)
+    return 0.78 * xp + 0.30 * hall
+
+
+def _stage_pitch(x, sr, pitch_st):
+    """TIMBRE: time-synced pitch + formant shift by pitch_st semitones (WSOLA time-stretch by the ratio, then
+    resample back to the original length). Lowered voices get gentle proportional 90-280 Hz chest warmth."""
+    import numpy as np
+    n = len(x)
+    pitch_st = normalize_pitch(pitch_st)
+    if n < 16 or pitch_st == 0:
+        return x
+    ratio = 2.0 ** (pitch_st / 12.0)
+    st = _wsola_stretch(x, sr, ratio)
+    if len(st) < 2:
+        return x
+    y = np.interp(np.linspace(0.0, len(st) - 1, n), np.arange(len(st)), st)
+    if pitch_st < 0:
+        y = y + _bandpass(y, sr, 90.0, 280.0) * min(0.45, abs(pitch_st) * 0.06)
+    return y
+
+
+_FX_STAGES = {"deep": _stage_deep, "bass": _stage_bass, "robot": _stage_robot, "shimmer": _stage_shimmer, "comms": _stage_comms, "reverb": _stage_reverb}
+_fx_robot, _fx_comms = _stage_robot, _stage_comms            # older names
+
+
+def apply_voice_fx(wav_path, fx, pitch_st=0) -> Path:
+    """Return a WAV path with the TIMBRE shift (pitch_st semitones) and the VOICE FX layers applied in canonical
+    order (cached temp copy). No layers ("off" / [] / unknown) and pitch_st 0 -> the original file."""
+    src = Path(wav_path)
+    layers = normalize_fx(fx)
+    pitch_st = normalize_pitch(pitch_st)
+    if (not layers and pitch_st == 0) or not src.exists():
+        return src
+    tag = "+".join(layers) if layers else "dry"
+    try:
+        st = src.stat()
+        parts = src.parts
+        voice = parts[-3] if len(parts) >= 3 else "voice"
+        key = (str(src), tag, pitch_st, "v5", st.st_mtime_ns, st.st_size)
+        hit = _FX_CACHE.get(key)
+        if hit is not None and hit.exists():
+            return hit
+        out_dir = fx_cache_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / f"{voice}_{src.stem}_{tag}_p{pitch_st}_v5_{st.st_mtime_ns:x}_{st.st_size:x}.wav"
+        if not out.exists():
+            y, sr = _fx_read(src)
+            if pitch_st != 0:
+                y = _stage_pitch(y, sr, pitch_st)          # TIMBRE first, before deep/bass/robot/...
+            for layer in layers:
+                y = _FX_STAGES[layer](y, sr)
+            peak = float(max(abs(y).max(), 1e-9)) if len(y) else 0.0
+            if peak > 0.89:                                  # keep headroom, never clip
+                y = y * (0.89 / peak)
+            _fx_write(out, y, sr)
+        if len(_FX_CACHE) > 400:
+            _FX_CACHE.clear()
+        _FX_CACHE[key] = out
+        return out
+    except Exception as e:                                   # numpy missing or bad file: play the dry clip
+        log.warning("voice fx %s: %s", tag, e)
+        return src
 
 
 class Player:
@@ -348,11 +689,16 @@ class Player:
             return 100
 
     def sound_path(self, aid: str) -> Path:
+        pack, voice, fx, pitch = "standard", DEFAULT_VOICE, "off", 0
         try:
-            pack, voice = self.pick() if self.pick else ("standard", DEFAULT_VOICE)
+            if self.pick:
+                got = tuple(self.pick())
+                pack, voice = got[0], got[1]
+                fx = got[2] if len(got) > 2 else "off"
+                pitch = got[3] if len(got) > 3 else 0
         except Exception:
-            pack, voice = "standard", DEFAULT_VOICE
-        return sound_file(self.folder, aid, pack, voice)
+            pack, voice, fx, pitch = "standard", DEFAULT_VOICE, "off", 0
+        return apply_voice_fx(sound_file(self.folder, aid, pack, voice), fx, pitch_st=pitch)
 
     def scaled(self, aid: str, vol: int) -> bytes:
         f = self.sound_path(aid)
@@ -375,7 +721,7 @@ def _wingman_speaking() -> bool:
 class Betty:
     def __init__(self, player=None, cfg_path: Path = HERE / "betty.json"):
         # new keys (volume, preset) merge into an existing betty.json with these defaults; nothing else is touched
-        self.cfg = {"muted": False, "disabled": [], "cooldowns": {}, "volume": 100, "preset": "all", "pack": "standard", "voice": DEFAULT_VOICE}
+        self.cfg = {"muted": False, "disabled": [], "cooldowns": {}, "volume": 100, "preset": "all", "pack": "standard", "voice": DEFAULT_VOICE, "fx": [], "pitch_st": 0}
         self.cfg_path = cfg_path
         loaded = {}
         try:
@@ -393,8 +739,11 @@ class Betty:
             self.cfg["pack"] = "standard"
         if self.cfg.get("voice") not in VOICES:
             self.cfg["voice"] = DEFAULT_VOICE
+        self.cfg["fx"] = normalize_fx(self.cfg.get("fx"))      # legacy "off"/"holo"/... strings migrate to a layer list
+        self.cfg["pitch_st"] = normalize_pitch(self.cfg.get("pitch_st", 0))
         self.player = player or Player(volume=lambda: self.cfg["volume"],
-                                       pick=lambda: (self.cfg["pack"], self.cfg["voice"]))
+                                       pick=lambda: (self.cfg["pack"], self.cfg["voice"], self.cfg["fx"],
+                                                     self.cfg.get("pitch_st", 0)))
         self.last: dict[str, float] = {}
         self.prev: dict = {}
         self.active: list[str] = []
@@ -449,9 +798,50 @@ class Betty:
         self.save()
         return True
 
+    def set_fx(self, val) -> bool:
+        """Set the VOICE FX layers: a list of layers, or a legacy string ("off", "robot", "comms", "holo",
+        "robot+reverb", ...). Returns False (unchanged) for an unknown name."""
+        if val is not None and not isinstance(val, (str, list, tuple, set, frozenset)):
+            return False
+        layers = normalize_fx(val)
+        if not layers and not _fx_is_clear(val):
+            return False
+        self.cfg["fx"] = layers
+        self.save()
+        return True
+
+    def toggle_fx(self, layer) -> bool:
+        """Switch one FX layer on/off (legacy "holo" toggles AI SHIMMER + REVERB together)."""
+        name = str(layer or "").strip().lower()
+        group = _FX_LEGACY.get(name, [name])
+        if not group or any(g not in FX_LAYERS for g in group):
+            return False
+        cur = self.fx
+        if all(g in cur for g in group):
+            cur = [c for c in cur if c not in group]
+        else:
+            cur = cur + [g for g in group if g not in cur]
+        self.cfg["fx"] = normalize_fx(cur)
+        self.save()
+        return True
+
+    def set_pitch(self, st) -> int:
+        """TIMBRE: shift the voice by st semitones (clamped to PITCH_MIN..PITCH_MAX). Returns the stored value."""
+        self.cfg["pitch_st"] = normalize_pitch(st)
+        self.save()
+        return self.cfg["pitch_st"]
+
     def snapshot(self) -> dict:
         return {"disabled": list(self.cfg["disabled"]), "volume": self.cfg["volume"], "preset": self.cfg["preset"],
-                "pack": self.cfg["pack"], "voice": self.cfg["voice"]}
+                "pack": self.cfg["pack"], "voice": self.cfg["voice"], "fx": list(self.fx),
+                "pitch_st": normalize_pitch(self.cfg.get("pitch_st", 0))}
+
+    def state(self) -> dict:
+        return self.snapshot()
+
+    @property
+    def fx(self) -> list:
+        return normalize_fx(self.cfg.get("fx"))
 
     def set_muted(self, on):
         self.cfg["muted"] = bool(on)
@@ -740,6 +1130,23 @@ class Apex:
             if ok:
                 self.betty.player.play("pull_up")
             return ok, f"Betty voice {VOICES.get(self.betty.cfg['voice'])}" if ok else f"unknown voice {data.get('name')!r}"
+        if cmd == "betty_fx":
+            if data.get("toggle") is not None:
+                ok = self.betty.toggle_fx(data.get("toggle"))
+                bad = data.get("toggle")
+            else:
+                val = data["fx"] if "fx" in data and data.get("fx") is not None else data.get("name", data.get("fx"))
+                ok = self.betty.set_fx(val)
+                bad = val
+            if ok and data.get("test", True):
+                self.betty.player.play(str(data.get("id") or "calibrated"))
+            return ok, f"Betty voice FX {fx_label(self.betty.fx)}" if ok else f"unknown voice FX {bad!r}"
+        if cmd == "betty_pitch":
+            val = data["semitones"] if "semitones" in data else data.get("pitch_st", data.get("value", 0))
+            st = self.betty.set_pitch(val)
+            if data.get("test"):
+                self.betty.player.play(str(data.get("id") or "calibrated"))
+            return True, f"Betty timbre {st:+d} st" if st else "Betty timbre 0 st"
         if cmd == "calibrate":
             self.wall.arm()
             return True, "speed wall calibration armed: boost to max speed"

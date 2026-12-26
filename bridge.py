@@ -1440,6 +1440,30 @@ def make_app(hub: Hub) -> web.Application:
                     await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "scan", "ok": ok,
                                                   "text": "reading the HUD for scan signatures" if ok else
                                                   "signature reader is off (start the bridge with --ore-ocr)"}))
+                elif data.get("type") == "betty_pitch" and getattr(hub, "apex_ctl", None):
+                    # direct form: {"type": "betty_pitch", "semitones": -4} (optional "test": true plays a preview)
+                    ok, text = await hub.apex_ctl.handle({**data, "type": "apex", "cmd": "betty_pitch"})
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "apex", "ok": ok,
+                                                  "text": text}))
+                    if ok:
+                        try:
+                            msg = hub.apex_ctl.tick()
+                            hub.apex = msg
+                            hub.broadcast(msg)          # updated Betty state (pitch_st) to every dash
+                        except Exception:
+                            pass
+                elif data.get("type") == "betty_fx" and getattr(hub, "apex_ctl", None):
+                    # direct form: {"type": "betty_fx", "fx": [...] | "legacy string"} or {"type": "betty_fx", "toggle": "robot"}
+                    ok, text = await hub.apex_ctl.handle({**data, "type": "apex", "cmd": "betty_fx"})
+                    await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "apex", "ok": ok,
+                                                  "text": text}))
+                    if ok:
+                        try:
+                            msg = hub.apex_ctl.tick()
+                            hub.apex = msg
+                            hub.broadcast(msg)          # updated Betty state (fx layer list) to every dash
+                        except Exception:
+                            pass
                 elif data.get("type") == "apex" and getattr(hub, "apex_ctl", None):
                     ok, text = await hub.apex_ctl.handle(data)
                     await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "apex", "ok": ok,
@@ -2047,7 +2071,27 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_post("/api/launch/config", launch_config)
     app.router.add_get("/api/lan-info", lan_info)
     app.router.add_get("/api/lan-qr", lan_info)
+    async def betty_sound(request):
+        """CONFIG > BETTY preview for browser clients: the current voice's clip with the active VOICE FX applied."""
+        import apex as _apex
+        clip = str(request.match_info.get("clip") or "calibrated")
+        if not clip.replace("_", "").isalnum():
+            return web.Response(status=404)
+        ctl = getattr(hub, "apex_ctl", None)
+        betty = getattr(ctl, "betty", None)
+        voice = betty.cfg.get("voice", _apex.DEFAULT_VOICE) if betty else _apex.DEFAULT_VOICE
+        fx = request.query.get("fx") or (betty.cfg.get("fx", "off") if betty else "off")
+        f = _apex.sound_file(Path(_apex.__file__).resolve().parent / "sounds", clip, "standard", voice)
+        if not f.exists():
+            return web.Response(status=404)
+        pitch = request.query.get("pitch")
+        if pitch is None or str(pitch).strip() == "":
+            pitch = betty.cfg.get("pitch_st", 0) if betty else 0
+        f = _apex.apply_voice_fx(f, fx, pitch_st=_apex.normalize_pitch(pitch))
+        return web.FileResponse(f, headers={"Content-Type": "audio/wav", "Cache-Control": "no-store"})
+
     app.router.add_get("/api/demo", demo_get)
+    app.router.add_get("/api/betty/sound/{clip}", betty_sound)
     app.router.add_post("/api/demo", demo_post)
     if getattr(hub, "extras", None) is not None:
         hub.extras.routes(app)
