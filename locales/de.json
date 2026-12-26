@@ -293,5 +293,21 @@
   "auto.noise_missile": "AUTO-STÖRSENDER (EM-RAKETE)",
   "auto.noise_missile_hint": "Störsender starten, wenn eine anfliegende EM-Rakete erkannt wird (nie bei ausgefallenen Schilden)",
   "auto.lock_doors": "TÜREN AUTO-VERRIEGELN (SITZ)",
-  "auto.lock_doors_hint": "Alle Schiffstüren kurz nach dem Hinsetzen in den Pilotensitz verriegeln"
+  "auto.lock_doors_hint": "Alle Schiffstüren kurz nach dem Hinsetzen in den Pilotensitz verriegeln",
+  "auto.interdict_scm": "AUTO-SCM (INTERDIKTION)",
+  "auto.interdict_scm_hint": "Sofort in den SCM-Modus wechseln, wenn im Quantumflug interdiktiert",
+  "combat.snare": "SNARE",
+  "sys.lock_doors": "TÜREN VERRIEGELN",
+  "top.rep": "RUF",
+  "combat.hot_grid": "HOT GRID",
+  "combat.hot": "HOT",
+  "combat.interdicted": "ABGEFANGEN",
+  "nav.mission": "MISSION",
+  "sess.title": "SITZUNG · RUF & BP",
+  "sess.reset": "ZURÜCKSETZEN",
+  "sess.uec": "SITZUNG aUEC",
+  "sess.contracts": "AUFTRÄGE",
+  "sess.blueprints": "BAUPLÄNE",
+  "sess.rep": "AUFTRÄGE / RUF",
+  "sess.none": "Noch keine"
 }

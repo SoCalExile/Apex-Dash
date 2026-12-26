@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-26 (`v0.3-playtest`) — Hornet (F/A-18) Betty, Hot Grid, SC 5.0 Ship Kill Feed & Cockpit Polish
+
+### Betty Audio & Landing Polish
+- **Hornet (F/A-18) Voice Pack (13th Betty Voice):** 32-clip copyright-free F/A-18-style avionics pack with 300–3400 Hz military cockpit intercom EQ, authentic Hornet double-callouts, and a synthesized 800/1000 Hz `"deedle-deedle"` master-caution tone on critical warnings.
+- **`"Quantum interdiction detected"` (`interdiction.wav`) across all 13 voices:** Fires once per fresh `< 15 s` interdiction notice in `Game.log`, included in `ALL ON`, `COMBAT`, and `ESSENTIALS` presets.
+- **Quiet Gear-Down Landings & Seated Door-Open Alert:** Suppresses `pull_up`, `terrain`, `sink_rate`, and `proximity` alerts while landing gear is `DEPLOYED` / `DEPLOYING`, and makes `door_open` fire once per open event whenever seated (parked or flying, zero repeat spam).
+
+### Combat Log, Hot Grid, Interdiction & QRF
+- **SC 5.0 `<Vehicle Destroyed>` Parser + `playerGEID` Tracking (`gamelog.py`):** Captures real 5.0 ship kills, ship losses (matched to your `playerGEID`), killer handles, and reasons (`Combat` / `Collision` / `SelfDestruct`), feeding straight into the Dash Combat Log and Discord QRF (`Last Attacker`, `Recent Combat`, and frozen `Death Location`).
+- **Hot Grid Alert & Major-Alerts 2× Combat Log:** Flags nearby PvP `Combat` ship kills (last 5 min) with an auto-hiding **`🔥 HOT GRID · N`** top-bar pill and header. Combat Log is pared down to major alerts only (kills, deaths, ship losses, Hot Grid, and `SNARE` interdictions) at **2× font size** (`24–26 px`).
+- **Quantum Interdiction QRF Flag & Auto-SCM Toggle:** Flags **`⚠️ QUANTUM INTERDICTED / DAMPENED`** in Discord QRF alerts and adds an OFF-by-default **Auto-SCM (Interdiction)** toggle (`v_toggle_qdrive_engagement` → `v_master_mode_set_scm`).
+
+### Cockpit Controls, NAV & Session Tracker
+- **SC 5.0 API Utility Buttons & `LOCK DOORS`:** Replaced **LOAD BAY** with **LOCK DOORS** (live amber `LOCKED` LED feedback from `doors.lock_state` + smart `v_unlock_all_doors` / `v_lock_all_doors`), switched **DOORS**, **GEAR**, and **LIGHTS** to official 5.0 `TriggerGameAction` calls with keybind fallback, and fixed **Auto-Lock Doors** to close all doors first (`v_close_all_doors` → 2.5 s → `v_lock_all_doors`).
+- **Cleaner Top Bar & `REP / BP` Session Popup:** Removed redundant operator-mode and `SCM / NAV` top-bar pills, shortened the live status badge to **`LIVE`**, and added a compact **`REP`** modal tracking session aUEC delta, contracts completed, `[BP]` blueprint drops, and rep events.
+- **Mission Objective NAV Pin & Body-Picker Fix:** Auto-plots planetary `ZonePos` mission markers (`★ MISSION`) on NAV, fixed `_body_from_state` to select the deepest planet/moon (`Daymar`, `Nyx I`), fixed lazy `_Win` init in `nav_autoping_loop`, gated auto-Mining to real mining ships only, and prevented `launcher.pyw` from spawning duplicate companion-app processes.
+
 ## 2026-12-24 (Update 2) — Tactical NAV, Auto-Actions, SC 5.0 Combat Parsing & Keybind Fixes
 
 - **Tactical NAV Upgrade:** Added optional **AUTO-PING** (`OFF · 30s · 60s`, SC-focused only), zoomable local tactical radar (**`5KM · 25KM · 100KM · PLANET`**) with range rings, live heading cone, **`N-UP / HDG-UP`** rotation (cropping and rotating PlanetFab terrain PNGs when loaded), 120-point **Breadcrumb Trail** (`CLR TRK`), and **Tap-to-Target** directly on POI dots.

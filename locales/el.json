@@ -293,5 +293,21 @@
   "auto.noise_missile": "ΑΥΤ. ΘΟΡΥΒΟΣ (ΠΥΡΑΥΛΟΣ EM)",
   "auto.noise_missile_hint": "Εκτόξευση θορύβου όταν εντοπίζεται εισερχόμενος πύραυλος EM (ποτέ λόγω πτώσης ασπίδων)",
   "auto.lock_doors": "ΑΥΤ. ΚΛΕΙΔΩΜΑ ΘΥΡΩΝ (ΘΕΣΗ ΠΙΛΟΤΟΥ)",
-  "auto.lock_doors_hint": "Κλειδώνει όλες τις θύρες του σκάφους λίγο αφού καθίσετε στη θέση του πιλότου"
+  "auto.lock_doors_hint": "Κλειδώνει όλες τις θύρες του σκάφους λίγο αφού καθίσετε στη θέση του πιλότου",
+  "auto.interdict_scm": "ΑΥΤ. SCM (ΑΝΑΧΑΙΤΙΣΗ)",
+  "auto.interdict_scm_hint": "Άμεση μετάβαση σε λειτουργία SCM αν αναχαιτιστείτε σε Quantum",
+  "combat.snare": "ΠΑΓΙΔΑ",
+  "sys.lock_doors": "ΚΛΕΙΔΩΜΑ ΘΥΡΩΝ",
+  "top.rep": "ΦΗΜΗ",
+  "combat.hot_grid": "ΘΕΡΜΗ ΖΩΝΗ",
+  "combat.hot": "ΖΩΝΗ",
+  "combat.interdicted": "ΑΝΑΧΑΙΤΙΣΗ",
+  "nav.mission": "ΑΠΟΣΤΟΛΗ",
+  "sess.title": "ΣΥΝΕΔΡΙΑ · ΦΗΜΗ & BP",
+  "sess.reset": "ΜΗΔΕΝΙΣΜΟΣ",
+  "sess.uec": "ΣΥΝΕΔΡΙΑ aUEC",
+  "sess.contracts": "ΣΥΜΒΟΛΑΙΑ",
+  "sess.blueprints": "ΣΧΕΔΙΑ",
+  "sess.rep": "ΣΥΜΒΟΛΑΙΑ / ΦΗΜΗ",
+  "sess.none": "Κανένα ακόμα"
 }

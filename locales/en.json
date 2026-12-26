@@ -293,5 +293,21 @@
   "auto.noise_missile": "AUTO-NOISE (EM MISSILE)",
   "auto.noise_missile_hint": "Launch noise when an incoming EM missile is detected (never on shields down)",
   "auto.lock_doors": "AUTO-LOCK DOORS (SEAT ENTRY)",
-  "auto.lock_doors_hint": "Lock all ship doors shortly after you sit in the pilot seat"
+  "auto.lock_doors_hint": "Lock all ship doors shortly after you sit in the pilot seat",
+  "auto.interdict_scm": "AUTO-SCM (INTERDICTION)",
+  "auto.interdict_scm_hint": "Drop to SCM mode immediately if interdicted in Quantum",
+  "combat.snare": "SNARE",
+  "sys.lock_doors": "LOCK DOORS",
+  "top.rep": "REP",
+  "combat.hot_grid": "HOT GRID",
+  "combat.hot": "HOT",
+  "combat.interdicted": "INTERDICTED",
+  "nav.mission": "MISSION",
+  "sess.title": "SESSION · REP & BP",
+  "sess.reset": "RESET",
+  "sess.uec": "SESSION aUEC",
+  "sess.contracts": "CONTRACTS",
+  "sess.blueprints": "BLUEPRINTS",
+  "sess.rep": "CONTRACTS / REP",
+  "sess.none": "None yet"
 }

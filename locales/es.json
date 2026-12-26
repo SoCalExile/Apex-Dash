@@ -293,5 +293,21 @@
   "auto.noise_missile": "RUIDO AUTO (MISIL EM)",
   "auto.noise_missile_hint": "Lanza ruido cuando se detecta un misil EM entrante (nunca por escudos caídos)",
   "auto.lock_doors": "BLOQUEO AUTO DE PUERTAS (ASIENTO)",
-  "auto.lock_doors_hint": "Bloquea todas las puertas de la nave poco después de sentarte en el asiento del piloto"
+  "auto.lock_doors_hint": "Bloquea todas las puertas de la nave poco después de sentarte en el asiento del piloto",
+  "auto.interdict_scm": "AUTO-SCM (INTERDICCIÓN)",
+  "auto.interdict_scm_hint": "Cambiar a modo SCM de inmediato si te interceptan en Quantum",
+  "combat.snare": "SNARE",
+  "sys.lock_doors": "BLOQUEAR PUERTAS",
+  "top.rep": "REP",
+  "combat.hot_grid": "ZONA CALIENTE",
+  "combat.hot": "ZONA",
+  "combat.interdicted": "INTERCEPTADO",
+  "nav.mission": "MISIÓN",
+  "sess.title": "SESIÓN · REP & BP",
+  "sess.reset": "REINICIAR",
+  "sess.uec": "SESIÓN aUEC",
+  "sess.contracts": "CONTRATOS",
+  "sess.blueprints": "PLANOS",
+  "sess.rep": "CONTRATOS / REP",
+  "sess.none": "Nada aún"
 }

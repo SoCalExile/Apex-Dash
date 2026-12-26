@@ -267,6 +267,31 @@ def launch_starcomms():
         log(f"Star Comms auto-launch skipped: {type(e).__name__}")
 
 
+def _companion_running(target: Path) -> bool:
+    """Return True if a process matching this companion app (or the .py script inside a .bat) is already running."""
+    if os.name != "nt":
+        return False
+    needles = [target.name.lower()]
+    if target.suffix.lower() in (".bat", ".cmd"):
+        try:
+            import re
+            txt = target.read_text(encoding="utf-8", errors="ignore")
+            for m in re.findall(r'([A-Za-z0-9_.-]+\.pyw?)', txt, re.I):
+                if m.lower() not in needles:
+                    needles.append(m.lower())
+        except Exception:
+            pass
+    try:
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command",
+             "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"],
+            creationflags=0x08000000, timeout=4, stderr=subprocess.DEVNULL
+        ).decode("utf-8", "ignore").lower()
+        return any(n in out for n in needles)
+    except Exception:
+        return False
+
+
 def launch_companion_apps():
     """Optional: launcher.json "companion_apps": ["C:\\path\\to\\app.bat", ...] starts extra tools with Dash."""
     apps = CFG.get("companion_apps") or []
@@ -288,6 +313,10 @@ def launch_companion_apps():
             target = Path(raw)
             if not target.exists():
                 log(f"companion_apps: not found: {raw}")
+                continue
+            # Skip if already running so restarting Dash never spawns duplicate companion processes
+            if _companion_running(target):
+                log(f"companion_apps: already running, skipping {target.name}")
                 continue
             work_dir = cwd if (cwd and Path(cwd).exists()) else str(target.parent)
             ext = target.suffix.lower()

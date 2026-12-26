@@ -399,6 +399,9 @@ def _who(name, is_npc) -> str:
     return f"**{n}** ({'NPC' if is_npc else 'PvP'})"
 
 
+INTERDICT_WINDOW_S = 300.0   # show the interdiction flag for 5 minutes
+
+
 def combat_line(e: dict, now: float) -> str:
     """One concise Discord line for a combat event."""
     kind = e.get("kind")
@@ -428,6 +431,8 @@ def combat_line(e: dict, now: float) -> str:
             txt = f"💥 {what} {_who(killer, e.get('killer_is_npc'))}"
         if not wpn and e.get("vehicle"):
             tail = f" · {e['vehicle']}" + f" ({_ago(now - float(e.get('ts_unix') or now))})"
+    elif kind == "interdicted":
+        return f"⚡ {e.get('summary') or 'QUANTUM INTERDICTED'} ({_ago(now - float(e.get('ts_unix') or now))})"
     elif e.get("type") == "telemetry" or kind in ("missile_lock", "shield_hit", "hull_hit", "injury"):
         icon = "🎯" if kind == "missile_lock" else "🟠"
         txt = f"{icon} {e.get('summary') or str(kind or '').replace('_', ' ').upper()}"
@@ -464,6 +469,25 @@ def death_location_field(combat, now: float | None = None) -> dict | None:
         lines.append(f"Nearest POI: {dl['nearest_poi']}")
     lines.append(f"({_ago(max(0.0, age))})")
     return {"name": "Death Location", "value": "\n".join(lines)[:1000], "inline": False}
+
+
+def interdiction_field(combat, now: float | None = None) -> dict | None:
+    """'⚠️ Interdiction Status' field when a quantum interdiction / dampening notice is < 5 minutes old."""
+    if not isinstance(combat, dict):
+        return None
+    it = combat.get("interdicted")
+    if not isinstance(it, dict) or not it.get("ts_unix"):
+        return None
+    now = time.time() if now is None else now
+    try:
+        age = now - float(it["ts_unix"])
+    except (TypeError, ValueError):
+        return None
+    if age > INTERDICT_WINDOW_S or age < -60:
+        return None
+    text = str(it.get("text") or "").strip()
+    val = "**QUANTUM INTERDICTED / DAMPENED**" + (f" · {text}" if text else "") + f" ({_ago(max(0.0, age))})"
+    return {"name": "⚠️ Interdiction Status", "value": val[:1000], "inline": False}
 
 
 def combat_fields(combat, now: float | None = None) -> list[dict]:
@@ -572,6 +596,9 @@ def build_embed(model_snapshot, vg_snapshot=None, *, test: bool = False, note: s
     fields = [{"name": "Pilot", "value": pilot[:200], "inline": True},
               {"name": "Status", "value": status[:1000], "inline": True},
               {"name": "Location", "value": location[:1000], "inline": False}]
+    it_field = interdiction_field(combat)
+    if it_field:
+        fields.append(it_field)
     fields.extend(combat_fields(combat))
     dl_field = death_location_field(combat)
     if dl_field:

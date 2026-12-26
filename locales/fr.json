@@ -293,5 +293,21 @@
   "auto.noise_missile": "BROUILLAGE AUTO (MISSILE EM)",
   "auto.noise_missile_hint": "Lance un brouillage quand un missile EM entrant est détecté (jamais sur boucliers à plat)",
   "auto.lock_doors": "VERROUILLAGE AUTO DES PORTES (SIÈGE)",
-  "auto.lock_doors_hint": "Verrouille toutes les portes du vaisseau peu après l'assise au siège pilote"
+  "auto.lock_doors_hint": "Verrouille toutes les portes du vaisseau peu après l'assise au siège pilote",
+  "auto.interdict_scm": "AUTO-SCM (INTERDICTION)",
+  "auto.interdict_scm_hint": "Passer immédiatement en mode SCM en cas d'interdiction en Quantum",
+  "combat.snare": "PIÈGE",
+  "sys.lock_doors": "VERROUILLER PORTES",
+  "top.rep": "RÉP",
+  "combat.hot_grid": "ZONE CHAUDE",
+  "combat.hot": "ZONE",
+  "combat.interdicted": "INTERCEPTÉ",
+  "nav.mission": "MISSION",
+  "sess.title": "SESSION · RÉP & BP",
+  "sess.reset": "RÉINIT.",
+  "sess.uec": "SESSION aUEC",
+  "sess.contracts": "CONTRATS",
+  "sess.blueprints": "PLANS",
+  "sess.rep": "CONTRATS / RÉP",
+  "sess.none": "Aucun pour l'instant"
 }

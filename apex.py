@@ -214,6 +214,7 @@ ALERTS = {
     "speed_wall": ("Approaching speed wall.", 10),
     "calibrated": ("Calibrated.", 1),
     "mining_mode": ("Mining mode.", 5),
+    "interdiction": ("Quantum interdiction detected.", 8),   # Game.log quantum interdiction / dampening notice
 }
 ANNUN = {"hit": "hit", "prox": "proximity", "radr": "radar", "pwr": "power",
          "wpn": "weapons", "thr": "thrusters", "shld": "shield_fault", "cool": "coolers", "qdrv": "quantum"}
@@ -225,13 +226,13 @@ PRESETS = {
     "combat": {      # combat + flight safety; drops housekeeping chatter (gear, doors, body temp, mining mode, QT fuel, speed wall)
         "pull_up", "terrain", "sink_rate", "bingo_fuel", "missile", "hit", "proximity", "radar", "power", "weapons",
         "thrusters", "shield_fault", "coolers", "quantum", "over_g", "boost_critical", "hull_50", "hull_25",
-        "shields_down", "crimestat", "health_low", "calibrated"},
+        "shields_down", "crimestat", "health_low", "calibrated", "interdiction"},
     "mining_quiet": {  # no combat chatter; keeps terrain / collision / fuel / hull / systems and the mining ones
         "pull_up", "terrain", "sink_rate", "gear_up", "bingo_fuel", "qt_fuel_low", "proximity", "power", "thrusters",
         "coolers", "quantum", "hull_50", "hull_25", "health_low", "mining_mode", "calibrated"},
     "essentials": {  # only what can kill you or strand you
         "pull_up", "terrain", "sink_rate", "missile", "proximity", "power", "shield_fault", "shields_down",
-        "hull_50", "hull_25", "health_low", "bingo_fuel"},
+        "hull_50", "hull_25", "health_low", "bingo_fuel", "interdiction"},
 }
 PRESET_LABELS = {"all": "ALL ON", "combat": "COMBAT", "mining_quiet": "MINING QUIET", "essentials": "ESSENTIALS ONLY"}
 
@@ -273,6 +274,7 @@ VOICES = {
     "erika": "Erika (DE)", "maria": "Maria (IT)", "anna": "Anna (PL)",
     "sheila": "Sheila (AU)",
     "dry_ai": "Dry AI", "dispatch": "Dispatch", "wso": "WSO",
+    "hornet": "Hornet (F/A-18)",
 }
 PACKS = ("standard",)   # Unhinged pack removed; old "unhinged" settings fall back to standard
 LEGACY_ROOT_VOICE = "amy"   # Amy's clips are stored in sounds/ root
@@ -455,6 +457,36 @@ class Betty:
         self.cfg["muted"] = bool(on)
         self.save()
 
+    INTERDICT_FRESH_S = 15.0     # only call out an interdiction notice from the last 15 s
+
+    def check_interdiction(self, combat, demo: bool = False, wall_now=None) -> bool:
+        """Speak 'Quantum interdiction detected' once per fresh Game.log interdiction notice (never in Demo mode)."""
+        import time as _t
+        if demo or not isinstance(combat, dict):
+            return False
+        it = combat.get("interdicted")
+        try:
+            ts = float(it.get("ts_unix")) if isinstance(it, dict) and it.get("ts_unix") else None
+        except (TypeError, ValueError):
+            ts = None
+        if ts is None:
+            return False
+        last = getattr(self, "_last_interdict_ts", None)
+        if last is None:                      # first look: remember whatever is already in the log, don't replay old notices
+            self._last_interdict_ts = ts
+            age = (_t.time() if wall_now is None else wall_now) - ts
+            if not (-5.0 <= age <= self.INTERDICT_FRESH_S):
+                return False
+        elif ts <= last:
+            return False
+        else:
+            age = (_t.time() if wall_now is None else wall_now) - ts
+            self._last_interdict_ts = ts
+            if not (-5.0 <= age <= self.INTERDICT_FRESH_S):
+                return False
+        self._last_interdict_ts = ts
+        return self.say("interdiction")
+
     def say(self, aid, now=None):
         now = time.monotonic() if now is None else now
         if _wingman_speaking():          # optional Wingman AI bridge: hold the callout (no cooldown) while Wingman talks
@@ -478,7 +510,9 @@ class Betty:
         spd = t.num(P + "flight.instruments.speed")
         ralt = t.num(P + "flight.instruments.radarAltitude")
         vsi = t.num(P + "flight.instruments.verticalSpeedIndicator")
-        if in_ship and not landed and ralt is not None and vsi is not None and vsi < -1:
+        gear = t.enum(P + "flight.state.gear") or ""
+        gear_down = ("DEPLOYED" in gear) or ("DEPLOYING" in gear) or gear.endswith("_DOWN")
+        if in_ship and not landed and not gear_down and ralt is not None and vsi is not None and vsi < -1:
             tti = ralt / max(0.1, -vsi)
             if ralt < 250 and tti < 4:
                 act.append("pull_up")
@@ -486,7 +520,6 @@ class Betty:
                 act.append("terrain")
             elif ralt < 800 and vsi < -30:
                 act.append("sink_rate")
-        gear = t.enum(P + "flight.state.gear") or ""
         if (in_ship and not landed and ralt is not None and ralt < 40 and spd is not None and spd < 60
                 and vsi is not None and vsi < -0.5 and ("RETRACT" in gear)):
             act.append("gear_up")
@@ -499,7 +532,8 @@ class Betty:
         for k, aid in ANNUN.items():
             lvl = annun_level(t.get(P + "annunciators." + k))
             if lvl == 2 and self.prev.get(k, 0) < 2:
-                act.append(aid)
+                if not (gear_down and aid == "proximity"):
+                    act.append(aid)
             self.prev[k] = lvl
         g = t.num(P + "flight.instruments.gMeter")
         gmax = t.num(P + "flight.instruments.gMeter.max")
@@ -533,11 +567,15 @@ class Betty:
         if bt is not None and bt != 0 and (bt < 33.0 or bt > 40.0):
             act.append("body_temp")
         door = t.enum(P + "doors.openState") or ""
-        if in_ship and not landed and door.endswith("OPENED") and spd is not None and spd > 5:
+        door_flying = bool(in_ship and door.endswith("OPENED"))
+        if door_flying:
             act.append("door_open")
         if wall and wall.get("warn"):
             act.append("speed_wall")
+        prev_active = set(self.active or ())
         for a in act:
+            if a == "door_open" and "door_open" in prev_active:
+                continue       # warn once when taking off with a door open; don't nag repeatedly
             self.say(a, now)
         self.active = act
         return act
@@ -629,6 +667,15 @@ class Apex:
             self.betty.say("mining_mode", now)
         self._op = op
         alerts = self.betty.evaluate(t, wall, now)
+        try:                                  # backup poll (bridge also calls this the moment Game.log changes)
+            gl = getattr(self.hub, "gamelog", None)
+            if gl is not None:
+                d = getattr(self.hub, "demo", None)
+                demo_on = bool(d is not None and (d.status() or {}).get("active"))
+                if self.betty.check_interdiction(gl.snapshot(demo=demo_on), demo=demo_on):
+                    alerts = list(alerts) + ["interdiction"]
+        except Exception as e:
+            log.debug("interdiction check: %s", type(e).__name__)
         live = (getattr(self.hub, "status", None) or {}).get("level") == "live"
         seeker = {"missile_seeker": None, "missile_seeker_conf": 0.0, "missile_warning": False}
         if self.missile is not None:

@@ -63,7 +63,12 @@ def auto_view_signals(state: dict, manual_mode: str = "") -> dict:
         "quantum": any(k in qt for k in ("SPOOL", "ALIGN", "TRAVEL", "CHARG", "CALIBRAT"))
                    or (isinstance(spool, (int, float)) and spool > 0.02 and "OFF" not in qt) or op.endswith("QUANTUM"),
         "gear_down": "DEPLOYED" in gear and "DEPLOYING" not in gear or gear.endswith("_DOWN"),
-        "mining": op.endswith("MINING"),
+        "mining": (
+            (str(state.get("actor.state.operator_mode") or state.get("actor.state.operatorMode") or "").upper().endswith("MINING"))
+            and (not on_foot)
+            and any(k in str(state.get("vehicle.state.name") or state.get("vehicle.state.class_name") or "").lower()
+                    for k in ("prospector", "mole", "golem", "roc", "arrastra", "orion", "mining"))
+        ),
         "has_actor": bool(loco or seat or role),
     }
 

@@ -40,6 +40,19 @@ _VEH_CAUSE_RE = re.compile(r"(?:caused by|destroyed by|killed by)\s+'(?P<who>[^'
                            r"(?:\s+(?:with|using)\s+'(?P<weapon>[^']*)')?", re.I)
 _VEH_LEVEL_RE = re.compile(r"destroy level(?:\s+from)?\s+(?P<a>\d)\s*(?:->|to)\s*(?P<b>\d)", re.I)
 _VEH_DMG_RE = re.compile(r"damage type\s+'(?P<dtype>[^']*)'", re.I)
+# SC 5.0 LIVE format: <Vehicle Destroyed> Vehicle '...' [id] class 'DRAK_Golem_OX' (owner player [758945162700], driver [0]) destroyed: reason [Combat] level [0] -> [2] ... killer 'LucidvBlue' [204710981037]
+_VEH50_RE = re.compile(
+    r"<Vehicle Destroyed>.*?Vehicle\s+'(?P<veh>[^']+)'.*?class\s+'(?P<vclass>[^']+)'.*?"
+    r"owner\s+player\s+\[(?P<owner>\d+)\].*?driver\s+\[(?P<driver>\d+)\].*?"
+    r"reason\s+\[(?P<reason>[^\]]+)\].*?level\s+\[(?P<a>\d)\]\s*->\s*\[(?P<b>\d)\].*?"
+    r"killer\s+'(?P<killer>[^']*)'\s*(?:\[(?P<kgeid>\d+)\])?",
+    re.I,
+)
+_GEID_RES = (
+    re.compile(r"\bplayerGEID=(?P<g>\d{6,})"),
+    re.compile(r"for\s+'(?P<n>[A-Za-z0-9_\-]{2,40})'\s*\[(?P<g>\d{6,})\]"),
+    re.compile(r"User\[(?P<n>[A-Za-z0-9_\-]{2,40}),\s*(?P<g>\d{6,})\]"),
+)
 _LOGIN_RES = (
     re.compile(r"AccountLoginCharacterStatus_Character\b.*?\bname\s+(?P<n>[^\s\]]+)", re.I),
     re.compile(r"\bPlayerName[=: ]+'?(?P<n>[A-Za-z0-9_\-]{2,40})'?", re.I),
@@ -55,6 +68,18 @@ _INCAP_RE = re.compile(
     r'Added notification "Standby,\s*Local Emergency Services Are En Route',
     re.I,
 )
+_TAG_STRIP_RE = re.compile(r"<[^>]+>")
+# Quantum interdiction / dampening / interruption HUD banners (SHUDEvent_OnNotification)
+_INTERDICT_RE = re.compile(
+    r"quantum\s+(?:interdict\w*|dampen\w*|drive\s+jam\w*|travel\s+interrupt\w*|snare)|interdicted|quantum\s+blocked",
+    re.I,
+)
+_NOTIF_TEXT_RE = re.compile(r'Added notification "(?P<t>[^"]*)"', re.I)
+INTERDICT_DEBOUNCE_S = 5.0
+_CONTRACT_ACC_RE = re.compile(r'Added notification "Contract Accepted:\s*(?P<t>[^"]+)"', re.I)
+_CONTRACT_OBJ_RE = re.compile(r'Added notification "New Objective:\s*(?P<o>[^"]+)"', re.I)
+_CONTRACT_END_RE = re.compile(r'Added notification "Contract (?:Completed|Failed|Abandoned|Withdrawn|Cancelled)\b', re.I)
+
 # Monitored-space Stanton Press-Charges / Crime HUD notifications
 _CRIME_RES = (
     re.compile(r'Added notification "[^"]*?(?P<killer>[A-Za-z0-9_\-]{3,40})\s+has committed (?:a crime|(?P<crime>[^:"\[\]]+))\s+against you(?:\s*[:\-]\s*(?P<crime2>[^"\[\]]+))?', re.I),
@@ -158,10 +183,23 @@ class GameLogWatcher:
         self._seq = 0
         self._cleared_before = 0.0
         self.demo_events: list | None = None                # demo mode override
-        self.death_location: dict | None = None             # where the local player last died / lost the ship
+        self.death_location: dict | None = None
+        self.active_contract: dict | None = None
+        self.player_geid: str = ""             # where the local player last died / lost the ship
         self.location_fn = None                             # bridge hook: () -> {body, scar, lat, lon, nearest_poi}
         self._tele_prev: dict = {}                          # telemetry combat detector baselines
         self._tele_last: dict = {}                          # debounce timestamps per telemetry kind
+        self.interdicted: dict | None = None                # last quantum interdiction / dampening notice
+        self._last_interdict_ev = -1e18
+        self.mission_marker: dict | None = None              # latest SC 5.0 mission objective marker (ZonePos)
+        self._hot: deque = deque(maxlen=200)                 # (ts, killer, ship) PvP combat kills in the grid
+        self.session_start = self.clock()
+        self.uec_start: float | None = None
+        self.uec_now: float | None = None
+        self.contracts_done = 0
+        self.blueprints: deque = deque(maxlen=SESSION_BP_MAX)
+        self.rep_events: deque = deque(maxlen=SESSION_REP_MAX)
+        self._sess_seen: dict = {}
 
     # -- discovery ---------------------------------------------------------
     @staticmethod
@@ -340,14 +378,37 @@ class GameLogWatcher:
                                 self.player_name = m.group("n")
                                 self._reclassify()
                     break
+        if not self.player_geid and ("playerGEID=" in line or "User[" in line or "for '" in line):
+            for grx in _GEID_RES:
+                gm = grx.search(line)
+                if gm and gm.groupdict().get("g"):
+                    gn = (gm.groupdict().get("n") or "").strip()
+                    if not gn or not self.player_name or gn.lower() == self.player_name.lower():
+                        self.player_geid = gm.group("g")
+                        if gn and not self.player_name and not self._player_from_telemetry:
+                            self.player_name = gn
+                        break
+        if "AddToPlayerDataBank" in line or "CreateMarker" in line:
+            mm = parse_mission_marker(line, self.clock())
+            if mm:
+                with self.lock:
+                    self.mission_marker = mm
+                return True
+            return False
         if "<Actor Death>" in line:
             ev = self.parse_actor_death(line)
+        elif "<Vehicle Destroyed>" in line:
+            ev = self.parse_vehicle_destroyed_50(line)
         elif "<Vehicle Destruction>" in line:
             ev = self.parse_vehicle_destruction(line)
         elif "<SHUDEvent_OnNotification>" in line:
+            self._observe_contract_notification(line)
+            self._observe_session_notification(line)
             ev = self.parse_hud_notification(line)
         else:
             return False
+        if ev:
+            self._note_hot(ev)
         if not ev:
             return False
         with self.lock:
@@ -376,9 +437,51 @@ class GameLogWatcher:
         loc["ts_unix"] = float(ev.get("ts_unix") or self.clock())
         self.death_location = loc
 
+    def _observe_contract_notification(self, line: str) -> None:
+        """Fallback contract/objective tracker from SC 5.0 SHUDEvent_OnNotification when telemetry omits details."""
+        if _CONTRACT_END_RE.search(line):
+            with self.lock:
+                self.active_contract = None
+            return
+        m = _CONTRACT_ACC_RE.search(line)
+        if m:
+            title = _TAG_STRIP_RE.sub("", m.group("t")).strip(" :-	")
+            if title:
+                with self.lock:
+                    self.active_contract = {"title": title, "objective": ""}
+            return
+        m = _CONTRACT_OBJ_RE.search(line)
+        if m:
+            obj = _TAG_STRIP_RE.sub("", m.group("o")).strip(" :-	")
+            if obj:
+                with self.lock:
+                    cur = dict(self.active_contract or {"title": "", "objective": ""})
+                    cur["objective"] = obj
+                    self.active_contract = cur
+
+    def get_active_contract(self) -> dict | None:
+        with self.lock:
+            return dict(self.active_contract) if self.active_contract else None
+
     def parse_hud_notification(self, line: str) -> dict | None:
-        """Parse Star Citizen 5.0 SHUDEvent_OnNotification injury and incapacitation lines."""
+        """Parse Star Citizen 5.0 SHUDEvent_OnNotification injury, incapacitation and interdiction lines."""
         ts = _ts_unix(line, self.clock())
+        nm = _NOTIF_TEXT_RE.search(line)
+        if nm and _INTERDICT_RE.search(_TAG_STRIP_RE.sub("", nm.group("t"))):
+            clean_text = _TAG_STRIP_RE.sub("", nm.group("t")).strip(" :")
+            with self.lock:
+                prev = self.interdicted
+                if not prev or ts >= float(prev.get("ts_unix") or 0):
+                    self.interdicted = {"ts_unix": ts, "text": clean_text}
+                if abs(ts - self._last_interdict_ev) < INTERDICT_DEBOUNCE_S:
+                    return None
+                self._last_interdict_ev = ts
+            summary = f"INTERDICTED · {clean_text}"
+            return {
+                "kind": "interdicted", "type": "notification", "ts_unix": ts, "victim": self.player_name or "",
+                "killer": "", "weapon": "", "damage_type": "interdiction", "zone": "",
+                "is_npc": False, "other": summary, "other_display": summary, "summary": summary,
+            }
         m = _INJURY_RE.search(line)
         if m:
             sev = m.group("sev").strip().title()
@@ -531,6 +634,50 @@ class GameLogWatcher:
             # smaller drops keep accumulating against the baseline until the threshold is crossed
         return new
 
+    def parse_vehicle_destroyed_50(self, line: str) -> dict | None:
+        """Parse Star Citizen 5.0 <Vehicle Destroyed> lines with owner/driver GEID and killer handle."""
+        m = _VEH50_RE.search(line)
+        if not m:
+            return None
+        vclass = (m.group("vclass") or m.group("veh") or "").strip()
+        vehicle = clean_weapon_name(vclass)
+        killer = (m.group("killer") or "").strip()
+        if killer.lower() in _NON_PLAYER:
+            killer = ""
+        kgeid = (m.group("kgeid") or "").strip()
+        owner_geid = (m.group("owner") or "").strip()
+        driver_geid = (m.group("driver") or "").strip()
+        reason = (m.group("reason") or "").strip()
+        level = int(m.group("b"))
+        ts = _ts_unix(line, self.clock())
+        me = (self.player_name or "").lower()
+        my_g = self.player_geid
+        is_my_ship = bool(my_g and my_g != "0" and (owner_geid == my_g or driver_geid == my_g))
+        is_my_kill = bool((me and killer.lower() == me) or (my_g and my_g != "0" and kgeid == my_g))
+        k_npc = is_npc_name(killer) if killer else True
+        if is_my_ship and not is_my_kill and killer:
+            kind = "ship_loss"
+            other = killer
+        elif is_my_kill and not is_my_ship and reason.lower() != "selfdestruct":
+            kind = "ship_kill"
+            other = vehicle
+        elif is_my_ship:
+            kind = "ship_loss"
+            other = reason or "SelfDestruct"
+        else:
+            kind = "nearby"
+            other = killer or vehicle
+        ev = {
+            "type": "vehicle", "kind": kind, "vehicle": vehicle, "victim": "",
+            "killer": killer, "killer_is_npc": k_npc, "is_npc": k_npc,
+            "weapon": reason, "weapon_raw": reason, "damage_type": reason,
+            "zone": "", "level": level, "ts_unix": ts,
+            "suicide": bool(is_my_ship and (is_my_kill or reason.lower() == "selfdestruct")),
+            "other": other, "other_display": other if killer else vehicle,
+            "summary": f"{vehicle} ({reason})" + (f" by {killer}" if killer else ""),
+        }
+        return ev
+
     def parse_actor_death(self, line: str) -> dict | None:
         m = _ACTOR_RE.search(line)
         if not m:
@@ -622,6 +769,104 @@ class GameLogWatcher:
         elif k == "ship_kill":
             self.stats["ships_destroyed"] += d
 
+    # -- NB-49: hot grid / mission marker / session ---------------------------
+    def _note_hot(self, ev: dict) -> None:
+        """Remember PvP combat kills / deaths (real player killer, not self-destruct) for the Hot Grid."""
+        if ev.get("type") not in ("actor", "vehicle"):
+            return
+        if ev.get("kind") not in ("kill", "death", "ship_kill", "ship_loss", "nearby"):
+            return
+        killer = str(ev.get("killer") or "").strip()
+        if ev.get("type") == "vehicle":
+            reason = str(ev.get("damage_type") or "").strip().lower().replace(" ", "")
+            if ev.get("weapon_raw") in ("Combat", "Collision", "SelfDestruct") or reason in (
+                    "combat", "collision", "selfdestruct"):
+                if reason != "combat":
+                    return                      # 5.0 reason [..] present and not Combat
+            elif "collision" in reason or "selfdestruct" in reason:
+                return
+        if ev.get("suicide"):
+            return
+        if not killer or killer.lower() in _NON_PLAYER or is_npc_name(killer) or ev.get("killer_is_npc"):
+            return
+        ship = ev.get("vehicle") or ev.get("victim") or ""
+        with self.lock:
+            self._hot.append((float(ev.get("ts_unix") or self.clock()), killer, ship))
+
+    def hot_grid(self, now: float | None = None) -> dict:
+        now = self.clock() if now is None else now
+        with self.lock:
+            hits = sorted(h for h in self._hot if now - h[0] <= HOT_GRID_WINDOW_S)
+        if not hits:
+            return {"active": False, "count": 0, "last_killer": "", "last_ship": "", "last_ts": None}
+        ts, killer, ship = hits[-1]
+        return {"active": True, "count": len(hits), "last_killer": killer, "last_ship": ship, "last_ts": ts}
+
+    def get_mission_marker(self) -> dict | None:
+        with self.lock:
+            return dict(self.mission_marker) if self.mission_marker else None
+
+    def _observe_session_notification(self, line: str) -> None:
+        nm = _NOTIF_TEXT_RE.search(line)
+        if not nm:
+            return
+        text = _TAG_STRIP_RE.sub("", nm.group("t")).strip(" :")
+        if not text:
+            return
+        ts = _ts_unix(line, self.clock())
+        with self.lock:
+            key = text.lower()
+            last = self._sess_seen.get(key)
+            if last is not None and abs(ts - last) < 2.0:
+                return                                   # duplicate banner (added + shown)
+            done = bool(_CONTRACT_DONE_RE.search(text))
+            bp = bool(_BP_RE.search(text))
+            rep = bool(_REP_RE.search(text))
+            if not (done or bp or rep):
+                return
+            self._sess_seen[key] = ts
+            if len(self._sess_seen) > 200:
+                self._sess_seen.clear()
+            if done:
+                self.contracts_done += 1
+            row = {"text": text[:160], "ts_unix": ts}
+            if bp:
+                self.blueprints.appendleft(row)
+            if rep and not bp:
+                self.rep_events.appendleft(row)
+
+    def observe_uec(self, state: dict) -> None:
+        try:
+            v = float((state or {}).get("actor.state.uec_balance"))
+        except (TypeError, ValueError):
+            return
+        if v <= 0:
+            return
+        with self.lock:
+            if self.uec_start is None:
+                self.uec_start = v
+            self.uec_now = v
+
+    def session_snapshot(self) -> dict:
+        with self.lock:
+            start, now = self.uec_start, self.uec_now
+            return {"uec_start": start, "uec_now": now,
+                    "uec_delta": (now - start) if (start is not None and now is not None) else 0,
+                    "contracts_done": self.contracts_done,
+                    "blueprints": [dict(b) for b in self.blueprints],
+                    "rep_events": [dict(r) for r in self.rep_events],
+                    "since": self.session_start}
+
+    def reset_session(self) -> dict:
+        with self.lock:
+            self.uec_start = self.uec_now
+            self.contracts_done = 0
+            self.blueprints.clear()
+            self.rep_events.clear()
+            self._sess_seen.clear()
+            self.session_start = self.clock()
+        return self.session_snapshot()
+
     # -- output ------------------------------------------------------------
     def clear(self) -> None:
         with self.lock:
@@ -631,6 +876,7 @@ class GameLogWatcher:
             if self.demo_events is not None:
                 self.demo_events = []
             self.death_location = None
+            self.interdicted = None
 
     def snapshot(self, demo: bool = False) -> dict:
         with self.lock:
@@ -665,10 +911,46 @@ class GameLogWatcher:
                 break
         with self.lock:
             dl = dict(self.death_location) if self.death_location else None
+            itd = dict(self.interdicted) if self.interdicted else None
         if demo and self.demo_events is not None:
             dl = None
         return {"events": evs, "stats": stats, "last_attacker": last, "death_location": dl, "log_found": bool(found),
-                "player": me, "demo": bool(demo and self.demo_events is not None)}
+                "player": me, "demo": bool(demo and self.demo_events is not None),
+                "interdicted": itd, "hot_grid": self.hot_grid(), "session": self.session_snapshot(),
+                "mission_marker": self.get_mission_marker()}
+
+# ---- NB-49: Hot Grid, mission objective markers, session rep / blueprint feed ----
+HOT_GRID_WINDOW_S = 300.0
+SESSION_BP_MAX = 25
+SESSION_REP_MAX = 30
+_MISSION_TAG_RE = re.compile(r"CObjectiveMarkerComponent::AddToPlayerDataBank|CLocalMissionPhaseMarker::CreateMarker")
+_NUMF = r"(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)"
+_ZONEPOS_RE = re.compile(r"ZonePos\s*:?\s*\[?\s*x\s*[:=]\s*" + _NUMF + r"\s*,?\s*y\s*[:=]\s*" + _NUMF + r"\s*,?\s*z\s*[:=]\s*" + _NUMF, re.I)
+_POSBRACK_RE = re.compile(r"position\s*\[?\s*x\s*[:=]\s*" + _NUMF + r"\s*,?\s*y\s*[:=]\s*" + _NUMF + r"\s*,?\s*z\s*[:=]\s*" + _NUMF, re.I)
+_MCONTRACT_RE = re.compile(r"contract\s*\[\s*([^\]]*)\]", re.I)
+_MOBJECTIVE_RE = re.compile(r"(?:objective|marker)\s*\[\s*([^\]]*)\]", re.I)
+_CONTRACT_DONE_RE = re.compile(r"Contract\s+Completed\b", re.I)
+_BP_RE = re.compile(r"\[BP\]|\bblueprints?\b", re.I)
+_REP_RE = re.compile(r"Contract\s+Completed\b|\breputation\b|\brep\b|\bguild\b|\bstanding\b|\brank\b", re.I)
+
+
+def parse_mission_marker(line: str, now: float | None = None) -> dict | None:
+    """SC 5.0 mission objective marker line -> {x, y, z, label, contract, ts_unix} or None."""
+    if not _MISSION_TAG_RE.search(line):
+        return None
+    m = _ZONEPOS_RE.search(line) or _POSBRACK_RE.search(line)
+    if not m:
+        return None
+    try:
+        x, y, z = (float(m.group(i)) for i in (1, 2, 3))
+    except ValueError:
+        return None
+    cm = _MCONTRACT_RE.search(line)
+    contract = (cm.group(1).strip() if cm else "")
+    om = _MOBJECTIVE_RE.search(line)
+    label = contract or (om.group(1).strip() if om else "")
+    return {"x": x, "y": y, "z": z, "label": label, "contract": contract,
+            "ts_unix": _ts_unix(line, time.time() if now is None else now)}
 
 
 def demo_events(now: float | None = None) -> list[dict]:

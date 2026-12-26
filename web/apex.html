@@ -410,7 +410,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 .clog .ch .clr,.clog .ch .sync{min-width:60px;height:34px;min-height:34px;font-size:13px;font-weight:800;padding:0 14px;flex:0 0 auto;touch-action:manipulation}
 .clog .ch .sync{margin-left:auto;color:#7fe6ff}
 .clog .ch .sync.synced{color:#2de88a;border-color:#2de88a}
-.clog .cb{flex:1;min-height:0;overflow:hidden;padding:0 8px 4px;font:12px Consolas,"DejaVu Sans Mono",monospace;line-height:1.35}
+.clog .cb{flex:1;min-height:0;overflow:hidden;padding:0 8px 4px;font:24px Consolas,"DejaVu Sans Mono",monospace;line-height:1.2}
 .clog .cb div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .clog .cb .mut{color:#5d84a6}
 .umid .clog{flex:1.1 1 0}
@@ -522,13 +522,14 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
   <div class="top">
     <div class="brand">APEX MFD</div>
     <div class="ship" id="ship" data-i18n="top.no_ship">NO SHIP</div>
-    <div class="badge" id="mm">—</div>
     <div class="spacer"></div>
     <div class="views" id="views"></div>
     <div class="pillx auto" id="autoPill" style="display:none" title="Auto-view is on: views switch with flight state">AUTO</div>
     <div class="txp verse" id="txVerse" title="Star Citizen universe time"></div>
     <div class="txp arm" id="txArm" data-i18n="tx.armistice">ARMISTICE</div>
     <div class="txp nvg" id="txNvg" data-i18n="tx.nvg">NVG</div>
+    <div class="badge hot" id="hotPill" style="display:none;color:#1a0b00;background:#ff8a2a;border-color:#ffc08a;font-weight:900"></div>
+    <button class="tbtn" id="repBtn" title="Session aUEC, contracts, reputation and blueprints" data-i18n="top.rep">REP</button>
     <div class="badge" id="status" data-i18n="top.connecting">connecting…</div>
     <button class="pillx" id="demoPill" style="display:none;flex:0 0 auto" title="Demo mode is running simulated telemetry - tap to open CONFIG">DEMO</button>
     <button class="tbtn" id="vgBtn" title="Open VerseGuide POI search">VG</button>
@@ -727,6 +728,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
     <div class="row"><button id="aaDecoy" style="height:46px;flex:0 0 230px">AUTO-DECOY (IR / CS MISSILE): OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.decoy_missile_hint">Launch decoys when an incoming IR or CS missile is detected (never on shields down)</span></div>
     <div class="row"><button id="aaNoise" style="height:46px;flex:0 0 230px">AUTO-NOISE (EM MISSILE): OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.noise_missile_hint">Launch noise when an incoming EM missile is detected (never on shields down)</span></div>
     <div class="row"><button id="aaDoors" style="height:46px;flex:0 0 230px">AUTO-LOCK DOORS (SEAT ENTRY): OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.lock_doors_hint">Lock all ship doors shortly after you sit in the pilot seat</span></div>
+    <div class="row"><button id="aaInterdict" style="height:46px;flex:0 0 230px">AUTO-SCM (INTERDICTION): OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.interdict_scm_hint">Drop to SCM mode immediately if interdicted in Quantum</span></div>
     <div class="h"><span data-i18n="cfg.view">VIEW</span></div>
     <div class="row" id="cfgViews"></div>
     <div class="h"><span data-i18n="cfg.afk">AFK MACRO</span></div>
@@ -894,10 +896,20 @@ function wg(bind,label){ if(KEYS && Object.keys(KEYS).length && !KEYS[bind]){ to
 $("wgPrev").onclick=function(){ wg("weapon_group_prev","PREV"); };
 $("wgNext").onclick=function(){ wg("weapon_group_next","NEXT"); };
 
-var UTIL=[["LAMP","act","v_light_amplification_toggle"],["GEAR","key","landing_gear"],["DOORS","key","doors_toggle"],["LIGHTS","key","headlights"],["ATC LAND","act","v_atc_request"],["LOAD BAY","act","v_atc_loading_area_request"]];
-h=""; var UTILK={LAMP:"sys.lamp",GEAR:"sys.gear",DOORS:"sys.doors",LIGHTS:"sys.lights","ATC LAND":"sys.atc_land","LOAD BAY":"sys.load_bay"};
+var UTIL=[["LAMP","act","v_light_amplification_toggle"],["GEAR","act","v_toggle_landing_system","landing_gear"],["DOORS","act","v_toggle_all_doors","doors_toggle"],["LIGHTS","act","v_lights","headlights"],["ATC LAND","act","v_atc_request"],["LOCK DOORS","act","v_toggle_all_doorlocks","lock_doors"]];
+h=""; var UTILK={LAMP:"sys.lamp",GEAR:"sys.gear",DOORS:"sys.doors",LIGHTS:"sys.lights","ATC LAND":"sys.atc_land","LOCK DOORS":"sys.lock_doors"};
 UTIL.forEach(function(u,i){ h+='<button id="ub'+i+'"><span class="led"></span><span data-i18n="'+UTILK[u[0]]+'">'+tr(UTILK[u[0]],u[0])+'</span></button>'; }); $("sysGrid").innerHTML=h;
-UTIL.forEach(function(u,i){ $("ub"+i).onclick=function(){ if(u[1]==="key") press(u[2]); else act(u[2]); }; });
+UTIL.forEach(function(u,i){ $("ub"+i).onclick=function(){
+  if(u[0]==="DOORS"){
+    var dr=en(V+"doors.openState");
+    var da=dr.indexOf("OPENED")>=0?"v_close_all_doors":(dr.indexOf("CLOSED")>=0?"v_open_all_doors":"v_toggle_all_doors");
+    act(da,"doors_toggle");
+  } else if(u[0]==="LOCK DOORS"){
+    var lk=en(V+"doors.lockState");
+    var a=(lk.indexOf("LOCKED")>=0 && lk.indexOf("UNLOCKED")<0)?"v_unlock_all_doors":(lk.indexOf("UNLOCKED")>=0?"v_lock_all_doors":"v_toggle_all_doorlocks");
+    act(a,"lock_doors");
+  } else if(u[1]==="key") press(u[2]); else act(u[2],u[3]);
+}; });
 var TOG=[["VTOL","act","v_vtol_toggle"],["COUPLED","act","v_ifcs_vector_decoupling_toggle"],["G-SAFE","act","v_ifcs_toggle_gforce_safety"],["ESP","act","v_ifcs_toggle_esp"],
          ["SPD LIM","act","v_ifcs_speed_limiter_toggle"],["CRUISE","act","v_ifcs_throttle_swap_mode","cruise_mode"],["HAIL","act","v_target_hail"],["CHAT","key","toggle_chat"]];
 h=""; var TOGK={VTOL:"sys.vtol",COUPLED:"sys.coupled","G-SAFE":"sys.gsafe",ESP:"sys.esp","SPD LIM":"sys.spd_lim",CRUISE:"sys.cruise",HAIL:"sys.hail",CHAT:"sys.chat"};
@@ -1125,6 +1137,8 @@ function connect(){
     if((m.type==="hello" || m.type==="qrf") && m.qrf) setQrf(m.qrf);
     if(m.type==="hello" && m.combat) setCombat(m.combat);
     if(m.type==="combat") setCombat(m.combat);
+    if(m.type==="hello" && m.session) setSession(m.session);
+    if(m.type==="session") setSession(m.session);
     if(m.type==="demo") fetch("/api/combat",{cache:"no-store"}).then(function(r){return r.json();}).then(setCombat).catch(function(){});
     if((m.type==="hello" && m.demo) || m.type==="demo") if(typeof setDemo==="function") setDemo(m.demo);
     if(m.type==="hello"){ if(m.emotes&&m.emotes.length) EMOTES=m.emotes; S=m.state||{}; KEYS=m.keybinds||KEYS; if(m.apex) APEX=m.apex; if(m.ore) ORE=m.ore; if(m.status) STATUS=m.status; }
@@ -1317,7 +1331,7 @@ function setTxt(id,t){ var e=$(id); if(e.textContent!==t) e.textContent=t; }
 function render(){
   dirty=false;
   var ship=shipName(); setTxt("ship", ship? normShip(ship) : tr("top.no_ship","NO SHIP"));
-  setTxt("mm", masterMode());
+  if($("mm")) setTxt("mm", masterMode());
   if(STATUS && ws && ws.readyState===1){ var stx=String(STATUS.text||STATUS.level||""); if(/^REPLAY/i.test(stx)) stx="REPLAY"; else if(/demo/i.test(stx)) stx="DEMO"; else if(STATUS.level==="live") stx="LIVE"; else stx=stx.toUpperCase().slice(0,18); setTxt("status", stx); $("status").title=STATUS.text||""; $("status").className="badge "+(STATUS.level==="live"?"live":""); }
   var muted=!!APEX.muted; $("mute").textContent=muted?tr("top.muted","MUTED"):tr("top.betty","BETTY"); $("mute").className="tbtn"+(muted?" off":""); $("cfgMute").textContent=muted?"BETTY MUTED":"BETTY ON";
   // power
@@ -1370,9 +1384,12 @@ function render(){
   var wtx=tr("hdr.speed_wall","SPEED WALL")+" "+(wf!==null?Math.round(wf*100)+"%":"—"); if(wall.max) wtx+="  ·  MAX "+Math.round(wall.max)+" m/s"; setTxt("wallTxt", wtx);
   if(document.activeElement!==$("thr")){ $("thr").value=Math.round(wt*100); } setTxt("thrV", Math.round(wt*100)+"%");
   // right bank LEDs
-  var gear=en(V+"flight.state.gear"), lights=g(V+"lightsEnabled");
+  var gear=en(V+"flight.state.gear"), lights=g(V+"lightsEnabled"), doorSt=en(V+"doors.openState"), lockSt=en(V+"doors.lockState");
+  var doorOpen=doorSt.indexOf("OPENED")>=0, doorLocked=(lockSt.indexOf("LOCKED")>=0 && lockSt.indexOf("UNLOCKED")<0);
   var ub=[avail(V+"flight.settings.flightLightAmplification"), gear.indexOf("DEPLOYED")>=0 && gear.indexOf("RETRACT")<0 ? true : null, null, lights===true?true:null, null, null];
   ub.forEach(function(v,i){ $("ub"+i).classList.toggle("lit", v===true); });
+  if($("ub2")) $("ub2").classList.toggle("warn", doorOpen);
+  if($("ub5")){ $("ub5").classList.toggle("warn", doorLocked); var sp=$("ub5").querySelector("span[data-i18n]"); if(sp) sp.textContent=doorLocked?"LOCKED":tr("sys.lock_doors","LOCK DOORS"); }
   var F=V+"flight.settings.";
   var tb=[avail(V+"flight.state.vtol")===true || avail(F+"vtol")===true, avail(F+"ifcsCoupled"), avail(F+"ifcsGSafe"), avail(F+"ifcsEsp"), avail(F+"ifcsSpeedLimiter"), avail(F+"ifcsCruiseMode"), null, null];
   tb.forEach(function(v,i){ $("tb"+i).classList.toggle("lit", v===true); });
@@ -1651,6 +1668,18 @@ function navPoisForMap(){
     out.push([la,lo,String(q.id),String(q.name||""),"near"]); });
   return out;
 }
+function navDrawMission(x, xy, box){
+  var mp=VG&&VG.mission_poi; if(!mp) return;
+  var la=vgNum(mp.lat), lo=vgNum(mp.lon); if(la===null||lo===null) return;
+  var p=xy(la,lo), qx=p[0], qy=p[1];
+  if(qx<box[0]-12||qx>box[2]+12||qy<box[1]-12||qy>box[3]+12) return;
+  x.beginPath();
+  for(var i=0;i<10;i++){ var a=(-90+i*36)*Math.PI/180, rr=i%2===0?10:4.5, px=qx+Math.cos(a)*rr, py=qy+Math.sin(a)*rr; if(i===0) x.moveTo(px,py); else x.lineTo(px,py); }
+  x.closePath(); x.fillStyle="rgba(255,210,80,.86)"; x.fill(); x.strokeStyle="#28e0ff"; x.lineWidth=2; x.stroke();
+  x.fillStyle="#ffe08a"; x.font="bold 12px 'Segoe UI', Arial, sans-serif"; x.textAlign="left";
+  x.fillText("\u2605 "+tr("nav.mission","MISSION"), qx+12, qy); x.textAlign="center";
+  NAVVIEW.hits.push([qx,qy,"mission_obj",mp]);
+}
 function navDrawPois(x, items, xy, box){
   NAVVIEW.hits=[];
   items.forEach(function(q){ var p=xy(q[0],q[1]), qx=p[0], qy=p[1];
@@ -1704,7 +1733,7 @@ function drawNavMap(){
   var mode=navZoomMode(); if(mode!=="planet"&&!ship) mode="planet";
   var hdg=vgNum(v["guide.heading_deg"]); if(hdg===null) hdg=num(I+"heading");
   var terr=(VG&&VG.map_available&&VG.map_body)?navMapImage(String(VG.map_body)):null;
-  if(!ship&&!dest){
+  if(!ship&&!dest&&!(VG&&VG.mission_poi)){
     x.fillStyle="#7fb4d4"; x.font="bold 16px 'Segoe UI', Arial, sans-serif";
     x.fillText(tr("nav.ready","READY · HIT PING LOC"), w/2, hh/2-10);
     x.fillStyle="#5d84a6"; x.font="13px 'Segoe UI', Arial, sans-serif";
@@ -1722,6 +1751,7 @@ function drawNavMap(){
     navDrawTrail(x, xyP);
     if(ship&&dest){ var s0=xyP(slat,slon), d0=xyP(dlat,dlon); if(Math.abs(d0[0]-s0[0])<pw/2){ x.strokeStyle="#ffb62e"; x.lineWidth=1.8; x.beginPath(); x.moveTo(s0[0],s0[1]); x.lineTo(d0[0],d0[1]); x.stroke(); } }
     navDrawPois(x, navPoisForMap(), xyP, [plx,ply,plx+pw,ply+ph]);
+    navDrawMission(x, xyP, [plx,ply,plx+pw,ply+ph]);
     if(dest) navDrawTarget(x, xyP, dlat, dlon, v["route.to.name"]||tr("nav.destination","DESTINATION"));
     if(ship){ var sp=xyP(slat,slon); navDrawShip(x, sp[0], sp[1], hdg, hdg||0, 0); }
     x.restore();
@@ -1757,6 +1787,7 @@ function drawNavMap(){
     navDrawTrail(x, xyT);
     if(dest){ var dp=xyT(dlat,dlon); x.strokeStyle="#ffb62e"; x.lineWidth=2.2; x.beginPath(); x.moveTo(cx,cy); x.lineTo(dp[0],dp[1]); x.stroke(); }
     navDrawPois(x, navPoisForMap(), xyT, [ax,ay,ax+aw,ay+ah]);
+    navDrawMission(x, xyT, [ax,ay,ax+aw,ay+ah]);
     if(dest) navDrawTarget(x, xyT, dlat, dlon, v["route.to.name"]||tr("nav.destination","DESTINATION"));
     navDrawShip(x, cx, cy, hdg, rot?0:(hdg||0), rng*ppk*0.62);
     x.restore();
@@ -1823,9 +1854,10 @@ function renderNav(){
     else if(t.id==="navTrk"){ post("/api/nav/trail/clear",{}).then(navRes); return; }
     navToolsSync(); drawNavMap(); };
   if($("navMap")) $("navMap").addEventListener("click", function(e){
-    var r=this.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top, best=null, bd=18;
-    (NAVVIEW.hits||[]).forEach(function(h){ var d=Math.hypot(h[0]-mx,h[1]-my); if(d<=bd){ best=h[2]; bd=d; } });
-    if(best) post("/api/nav/target",{id:best}).then(navRes); });
+    var r=this.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top, best=null, bd=18, bh=null;
+    (NAVVIEW.hits||[]).forEach(function(h){ var d=Math.hypot(h[0]-mx,h[1]-my); if(d<=bd){ best=h[2]; bd=d; bh=h; } });
+    if(best==="mission_obj"&&bh&&bh[3]){ var mp=bh[3]; post("/api/nav/target",{lat:mp.lat,lon:mp.lon,name:"\u2605 "+(mp.name||"MISSION OBJ"),body:mp.body}).then(navRes); }
+    else if(best) post("/api/nav/target",{id:best}).then(navRes); });
   $("navPing").onclick=function(){ post("/api/showlocation",{}).then(function(j){ if(j&&!j.ok) toast(j.error||j.text||"not sent"); else if(j&&j.text) toast(j.text); }); };
   $("navVg").onclick=vgOpen; if($("navChat")) $("navChat").onclick=function(){ post("/api/chat-toggle",{}).then(function(j){ if(j&&!j.ok) toast(j.error||j.text||"chat not toggled"); else if(j&&j.text) toast(j.text); }); }; if($("vgBtn")) $("vgBtn").onclick=vgOpen;
   $("navSave").onclick=function(){ var n=$("navName").value.trim(); post("/api/nav/poi",n?{name:n}:{}).then(function(j){ navRes(j); if(j&&j.ok) $("navName").value=""; }); };
@@ -1909,7 +1941,7 @@ function renderDemo(){
   document.body.classList.toggle("demoOn", !!DEMO.active);
 }
 if($("demoBtn")) $("demoBtn").onclick=function(){ post("/api/demo",{enabled:!DEMO.enabled}).then(function(j){ if(j&&j.demo) setDemo(j.demo); }); };
-var AA_BTNS={aaDecoy:["decoy_missile","auto.decoy_missile","AUTO-DECOY (IR / CS MISSILE)"],aaNoise:["noise_missile","auto.noise_missile","AUTO-NOISE (EM MISSILE)"],aaDoors:["lock_doors","auto.lock_doors","AUTO-LOCK DOORS (SEAT ENTRY)"]};
+var AA_BTNS={aaDecoy:["decoy_missile","auto.decoy_missile","AUTO-DECOY (IR / CS MISSILE)"],aaNoise:["noise_missile","auto.noise_missile","AUTO-NOISE (EM MISSILE)"],aaDoors:["lock_doors","auto.lock_doors","AUTO-LOCK DOORS (SEAT ENTRY)"],aaInterdict:["interdict_scm","auto.interdict_scm","AUTO-SCM (INTERDICTION)"]};
 function renderAutoActions(){
   var aa=((typeof EX!=="undefined"&&EX)||{}).auto_actions||{};
   Object.keys(AA_BTNS).forEach(function(id){ var b=$(id); if(!b) return; var on=!!aa[AA_BTNS[id][0]];
@@ -2003,41 +2035,74 @@ if($("guideClose")) $("guideClose").onclick=function(){ $("guideModal").classLis
 var COMBAT=null;
 function combatEsc(t){ return String(t==null?"":t).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
 function renderCombat(){
-  var c=COMBAT||{}, st=c.stats||{}, evs=c.events||[];
+  var c=COMBAT||{}, st=c.stats||{}, evs=(c.events||[]).filter(function(e){ return /^(kill|death|ship_kill|ship_loss|nearby|interdicted)$/.test((e&&e.kind)||""); });
   var stats='<span style="color:#2de88a">'+trc("combat.pvp","PVP")+" "+(st.kills_pvp||0)+'</span> · <span style="color:#28e0ff">'+trc("combat.npc","NPC")+" "+(st.kills_npc||0)+'</span> · <span style="color:#ff3b4e">'+trc("combat.deaths","D")+" "+(st.deaths||0)+'</span> · <span style="color:#ffaa22">'+trc("combat.ships","SHIPS")+" "+(st.ships_destroyed||0)+'</span>';
-  var K={kill:["KILL","#2de88a"],death:["DEATH","#ff3b4e"],ship_kill:["SHIP","#ffaa22"],ship_loss:["SHIP","#ff8a3b"],nearby:["NEAR","#5d84a6"],missile_lock:["LOCK","#ffb62e"],shield_hit:["HIT","#ffb62e"],hull_hit:["HIT","#ffb62e"],injury:["HIT","#ffb62e"]};
+  var K={kill:["KILL","#2de88a"],death:["DEATH","#ff3b4e"],ship_kill:["SHIP","#ffaa22"],ship_loss:["SHIP","#ff8a3b"],nearby:["NEAR","#5d84a6"],missile_lock:["LOCK","#ffb62e"],shield_hit:["HIT","#ffb62e"],hull_hit:["HIT","#ffb62e"],injury:["HIT","#ffb62e"],interdicted:["SNARE","#ff5a3b"]};
   ["combatFlight","fpsCombat"].forEach(function(id){
     var box=document.getElementById(id); if(!box) return;
     box.querySelector(".cs").innerHTML=stats;
     var max=id==="fpsCombat"?4:4, h="";
     if(!evs.length){ h='<div class="mut">'+combatEsc(c.log_found?trc("combat.none","No combat events yet"):trc("combat.waiting","Waiting for Game.log"))+'</div>'; }
+    var hg=c.hot_grid||{}, me=c.player||"";
+    if(hg.active){ h+='<div style="color:#ff8a2a;font-weight:900">\ud83d\udd25 '+combatEsc(trc("combat.hot_grid","HOT GRID"))+' \u00b7 '+(hg.count||0)+' '+combatEsc(trc("combat.pvp","PVP"))+'</div>'; }
     evs.slice(0,max).forEach(function(e){
-      var kk=K[e.kind]||K.nearby, npc=!!e.is_npc, who="", txt="";
+      var kk=K[e.kind]||K.nearby, txt="", tag=kk[0];
       var tele=e.type==="telemetry"||/^(missile_lock|shield_hit|hull_hit|injury)$/.test(e.kind||"");
-      if(tele){ txt=e.summary||String(e.kind||"").replace(/_/g," ").toUpperCase(); }
-      else if(e.kind==="death"||e.kind==="ship_loss"){ npc=!!e.killer_is_npc; who=e.killer_display||e.killer||"?";
-        txt=(e.kind==="ship_loss"&&e.vehicle?e.vehicle+" ":"")+trc("combat.by","by")+" "+who; }
-      else if(e.kind==="ship_kill"){ txt=e.vehicle||e.other||"?"; }
-      else if(e.kind==="nearby"){ txt=(e.vehicle||e.victim_display||e.victim||"?")+(e.killer?" ← "+(e.killer_display||e.killer):""); }
-      else { txt=e.other_display||e.other||e.victim||"?"; }
+      var killer=e.killer_display||e.killer||"", victim=e.victim_display||e.victim||"", ship=e.vehicle||"";
+      if(e.kind==="interdicted"){ txt=trc("combat.interdicted","INTERDICTED"); }
+      else if(tele){ txt=e.summary||String(e.kind||"").replace(/_/g," ").toUpperCase(); }
+      else if(e.kind==="ship_kill"){ txt=(killer||me||"?")+" \u2192 "+(ship||"?"); }
+      else if(e.kind==="ship_loss"){ txt=(killer||"?")+" \u2192 "+(ship||me||"?"); }
+      else if(e.kind==="nearby"&&e.type==="vehicle"){ tag="HOT"; kk=["HOT","#ff6a2a"]; txt=(killer||"?")+" \u2192 "+(ship||victim||"?"); }
+      else if(e.kind==="nearby"){ txt=(killer||"?")+" \u2192 "+(victim||"?"); }
+      else if(e.kind==="death"){ txt=(killer||"?")+" \u2192 "+(victim||me||"?"); }
+      else if(e.kind==="kill"){ txt=(killer||me||"?")+" \u2192 "+(victim||"?"); }
+      else { txt=e.other_display||e.other||victim||"?"; }
       var d=new Date((+e.ts_unix||0)*1000), hhmm=("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
-      h+='<div><span style="color:'+kk[1]+';font-weight:800">'+combatEsc(trc("combat."+kk[0].toLowerCase(),kk[0]))+'</span> '
-        +(tele?"":'<span style="color:'+(npc?"#7fa6c4":"#ffd27a")+'">['+combatEsc(npc?trc("combat.npc","NPC"):trc("combat.pvp","PVP"))+']</span> ')
+      h+='<div><span style="color:'+kk[1]+';font-weight:800">'+combatEsc(trc("combat."+tag.toLowerCase(),tag))+'</span> '
         +'<span style="color:#dff6ff">'+combatEsc(txt)+'</span>'
-        +(e.weapon?' <span style="color:#7fa6c4">· '+combatEsc(e.weapon)+'</span>':"")
-        +' <span style="color:#5d84a6">'+hhmm+'</span></div>';
+        +' <span style="color:#5d84a6">\u00b7 '+hhmm+'</span></div>';
     });
     var cb=box.querySelector(".cb"); if(cb.innerHTML!==h) cb.innerHTML=h;
   });
 }
 function trc(k,d){ try{ return (typeof window.apexTr==="function")?window.apexTr(k,d):d; }catch(e){ return d; } }
-function setCombat(c){ if(c&&typeof c==="object"){ COMBAT=c; renderCombat(); } }
+function updateHotPill(){
+  var hp=$("hotPill"); if(!hp) return; var hg=(COMBAT&&COMBAT.hot_grid)||{};
+  var active=!!hg.active && !(hg.last_ts && (Date.now()/1000 - (+hg.last_ts))>300);
+  hp.style.display=active?"":"none";
+  if(active) hp.textContent="\ud83d\udd25 "+trc("combat.hot_grid","HOT GRID")+" \u00b7 "+(hg.count||0);
+}
+setInterval(function(){ try{ updateHotPill(); if(COMBAT&&COMBAT.hot_grid&&COMBAT.hot_grid.active) renderCombat(); }catch(e){} }, 20000);
+function setCombat(c){ if(c&&typeof c==="object"){ COMBAT=c; renderCombat(); updateHotPill(); } }
+
+// ---- SESSION · REP & BP popup ----
+var SESSION=null;
+function setSession(ss){ if(ss&&typeof ss==="object"){ SESSION=ss; var m=$("sessionModal"); if(m&&m.style.display==="flex") renderSession(); } }
+function sessHm(ts){ var d=new Date((+ts||0)*1000); return ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2); }
+function renderSession(){
+  var ss=SESSION||{}, d=+ss.uec_delta||0, bps=ss.blueprints||[], reps=ss.rep_events||[];
+  $("sessSummary").innerHTML='<span style="color:#ffd27a">'+esc(tr("sess.uec","SESSION aUEC"))+" "+(d>=0?"+":"\u2212")+Math.abs(Math.round(d)).toLocaleString()+' aUEC</span> &nbsp;\u00b7&nbsp; <span style="color:#2de88a">'+esc(tr("sess.contracts","CONTRACTS"))+" "+(ss.contracts_done||0)+'</span> &nbsp;\u00b7&nbsp; <span style="color:#28e0ff">'+esc(tr("sess.blueprints","BLUEPRINTS"))+" "+bps.length+'</span>';
+  function rows(list){ return list.length?list.map(function(b){ return '<div><span style="color:#5d84a6">'+sessHm(b.ts_unix)+'</span> &nbsp;'+esc(b.text)+'</div>'; }).join(""):'<div class="mut" style="color:#5d84a6">'+esc(tr("sess.none","None yet"))+'</div>'; }
+  $("sessBody").innerHTML='<div style="color:#28e0ff;font-weight:900">'+esc(tr("sess.blueprints","BLUEPRINTS"))+' ([BP])</div>'+rows(bps)+'<br><div style="color:#2de88a;font-weight:900">'+esc(tr("sess.rep","CONTRACTS / REP"))+'</div>'+rows(reps);
+}
+function openSession(){ var m=$("sessionModal"); m.style.display="flex"; renderSession(); fetch("/api/session",{cache:"no-store"}).then(function(r){return r.json();}).then(function(j){ if(j&&j.session) setSession(j.session); renderSession(); }).catch(function(){}); }
+if($("repBtn")) $("repBtn").onclick=openSession;
+window.addEventListener("load",function(){
+  if($("sessClose")) $("sessClose").onclick=function(){ $("sessionModal").style.display="none"; };
+  if($("sessReset")) $("sessReset").onclick=function(){ post("/api/session/reset",{}).then(function(j){ if(j&&j.session) SESSION=j.session; renderSession(); }); };
+});
 Array.prototype.forEach.call(document.querySelectorAll(".clog .clr"),function(b){ b.onclick=function(){ post("/api/combat/clear",{}).then(function(j){ if(j&&j.combat) setCombat(j.combat); }); }; });
 Array.prototype.forEach.call(document.querySelectorAll(".clog .sync"),function(b){ b.onclick=function(){ post("/api/combat/refresh",{}).then(function(j){ if(j&&j.combat) setCombat(j.combat); var ok=!(j&&j.ok===false); b.textContent=ok?"SYNCED":"SYNC?"; b.className=ok?"sync synced":"sync"; clearTimeout(b._t); b._t=setTimeout(function(){ b.textContent="SYNC"; b.className="sync"; },1200); }); }; });
 </script>
   <div class="modal" id="guideModal" style="z-index:30"><div class="dlg" style="width:min(900px,96vw);height:92vh">
     <div class="dh"><span id="guideTitle" data-i18n="setup.title">SETUP GUIDE</span><span class="spacer"></span><button style="width:80px;height:40px" id="guideClose" data-i18n="act.close">CLOSE</button></div>
     <div id="guideBody"></div>
+  </div></div>
+<div class="modal" id="sessionModal" style="z-index:32"><div class="dlg" style="width:min(760px,96vw);height:min(560px,90vh);display:flex;flex-direction:column">
+    <div class="dh"><span data-i18n="sess.title">SESSION · REP &amp; BP</span><span class="spacer"></span><button style="width:90px;height:40px" id="sessReset" data-i18n="sess.reset">RESET</button><button style="width:90px;height:40px" id="sessClose" data-i18n="act.close">CLOSE</button></div>
+    <div id="sessSummary" style="font-size:18px;font-weight:900;padding:8px 4px"></div>
+    <div id="sessBody" style="flex:1;overflow:auto;font-size:14px;line-height:150%"></div>
   </div></div>
 <div id="emoteModal"><div id="emoteBox"><div class="eh"><span data-i18n="sys.emotes">EMOTES</span><span style="display:flex;gap:8px;align-items:center"><button id="emoteChat" style="min-width:128px;padding:0 12px" data-i18n="nav.chat_toggle" title="Toggle in-game chat (F12)">CHAT (F12)</button><button id="emoteClose" data-i18n="act.close">CLOSE</button></span></div><div id="emoteGroups"></div></div></div>
 </body>

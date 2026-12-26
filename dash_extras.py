@@ -28,7 +28,7 @@ DEFAULTS = {
     "actions": {"enabled": True},
     "language": "auto",          # UI language: auto | en | de | fr | es | el | any locales/<code>.json
     # CONFIG -> AUTOMATION & DEMO auto-actions (all OFF by default; never run in Demo mode)
-    "auto_actions": {"decoy_missile": False, "noise_missile": False, "lock_doors": False},
+    "auto_actions": {"decoy_missile": False, "noise_missile": False, "lock_doors": False, "interdict_scm": False},
 }
 
 # Fallback key binds used only when keybinds.json has no entry for the name (never written to disk).
@@ -45,7 +45,7 @@ FALLBACK_BINDS = {
 
 # Non-combat 5.0 TriggerGameAction allowlist (combat: fire, missiles, countermeasures stay on keybinds).
 ACTION_ALLOW_PREFIXES = (
-    "v_lights", "v_light_", "v_toggle_landing", "v_landing", "v_toggle_all_doors", "v_door", "v_open_", "v_close_",
+    "v_lights", "v_light_", "v_toggle_landing", "v_landing", "v_toggle_all_doors", "v_toggle_all_doorlocks", "v_door", "v_open_", "v_close_",
     "v_lock_", "v_unlock_", "v_flightready", "v_power_", "v_toggle_quantum", "v_quantum", "v_atc_", "v_ifcs_",
     "v_master_mode", "v_vtol", "v_toggle_vtol", "v_autoland", "v_docking", "v_request_dock", "v_starmap", "v_mobiglas",
     "v_headtrack", "v_trackir", "v_toggle_mining_mode", "v_set_mining_mode", "v_toggle_scan_mode", "v_set_scan_mode",
@@ -125,7 +125,7 @@ class Settings:
         lang = str(lang).strip().lower()[:16] if isinstance(lang, (str, int)) and not isinstance(lang, bool) else "auto"
         d["language"] = lang if lang and all(c.isalnum() or c in "-_" for c in lang) else "auto"
         aa = d.get("auto_actions") if isinstance(d.get("auto_actions"), dict) else {}
-        d["auto_actions"] = {k: _as_bool(aa.get(k, False)) for k in ("decoy_missile", "noise_missile", "lock_doors")}
+        d["auto_actions"] = {k: _as_bool(aa.get(k, False)) for k in ("decoy_missile", "noise_missile", "lock_doors", "interdict_scm")}
 
     def save(self):
         try:
@@ -420,12 +420,47 @@ def misl_warning(state: dict) -> bool:
     return ("MINOR" in s) or ("MAJOR" in s)
 
 
+def _sv_any(state: dict, *names) -> str:
+    for n in names:
+        if n in (state or {}) and state[n] is not None:
+            return str(state[n]).upper()
+    return ""
+
+
+def quantum_state(state: dict) -> str:
+    """Quantum travel state without the enum prefix, e.g. TRAVELING / ALIGNING / IDLE / OFF."""
+    s = _sv_any(state, "vehicle.state.quantum_travel.state", "vehicle.state.quantumTravel.state")
+    return s.rsplit("STATE_", 1)[-1] if s else ""
+
+
+def master_mode_str(state: dict) -> str:
+    return _sv_any(state, "vehicle.state.master_mode.mode", "vehicle.state.masterMode.mode",
+                   "vehicle.state.master_mode", "vehicle.state.masterMode")
+
+
+def in_nav_or_quantum(state: dict) -> bool:
+    """True when the ship is in NAV master mode, quantum operator mode, or quantum travel is active."""
+    mm = master_mode_str(state)
+    qt = quantum_state(state)
+    op = _sv_any(state, "actor.state.operator_mode", "actor.state.operatorMode")
+    nav = "NAV" in mm
+    scm = "SCM" in mm and not nav
+    if nav or "QUANTUM" in op or qt in ("TRAVELING", "ALIGNING"):
+        return True
+    # IDLE alone is ambiguous (the drive can read IDLE in SCM); only count it when not explicitly SCM
+    return qt == "IDLE" and not scm
+
+
 class AutoActions:
     DECOY_COOLDOWN_S = 5.0      # decoy may repeat while an IR / CS missile stays inbound
     NOISE_COOLDOWN_S = 12.0     # noise may repeat while an EM missile stays inbound
     SEEKER_GRACE_S = 1.2        # let the HUD seeker detector latch before treating a warning as "generic"
     DOOR_DELAY_S = 1.5          # wait after sitting down before locking
     DOOR_COOLDOWN_S = 10.0
+    DOOR_CLOSE_WAIT_S = 2.5     # close all doors first, wait for them to shut, THEN lock (locking an open door locks it open)
+    INTERDICT_FRESH_S = 15.0     # only react to an interdiction notice from the last 15 s
+    INTERDICT_COOLDOWN_S = 10.0
+    INTERDICT_ABORT_WAIT_S = 0.15  # pause between aborting quantum travel and switching to SCM
 
     def __init__(self, hub, settings: Settings):
         self.hub, self.settings = hub, settings
@@ -440,6 +475,8 @@ class AutoActions:
         self._tasks: set = set()
         self.last = ""
         self.fired: list[str] = []
+        self._last_interdict_ts = 0.0       # ts_unix of the last interdiction notice handled
+        self._last_interdict_fire = -1e9
 
     def cfg(self) -> dict:
         return self.settings.data["auto_actions"]
@@ -463,7 +500,8 @@ class AutoActions:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
-    def observe(self, state: dict, demo_active: bool = False, now: float | None = None) -> list[str]:
+    def observe(self, state: dict, demo_active: bool = False, now: float | None = None,
+                combat: dict | None = None) -> list[str]:
         """Feed one telemetry state. Returns the auto-actions triggered by this observation."""
         now = time.monotonic() if now is None else float(now)
         state = state if isinstance(state, dict) else {}
@@ -501,7 +539,65 @@ class AutoActions:
             self._last_door = now
             fired.append("lock_doors")
             self._spawn(self._lock_doors(ship))
+        if cfg.get("interdict_scm") and isinstance(combat, dict):
+            it = combat.get("interdicted")
+            try:
+                ts = float(it.get("ts_unix")) if isinstance(it, dict) and it.get("ts_unix") else None
+            except (TypeError, ValueError):
+                ts = None
+            if ts is not None and ts > self._last_interdict_ts:
+                age = time.time() - ts
+                if -5.0 <= age <= self.INTERDICT_FRESH_S:
+                    self._last_interdict_ts = ts
+                    if ship and in_nav_or_quantum(state) \
+                            and now - self._last_interdict_fire >= self.INTERDICT_COOLDOWN_S:
+                        self._last_interdict_fire = now
+                        fired.append("interdict_scm")
+                        self._spawn(self._interdict_scm(quantum_state(state) == "TRAVELING"))
         return fired
+
+    async def _interdict_scm(self, traveling: bool):
+        """Interdicted in NAV / Quantum: (abort quantum travel if TRAVELING, then) switch to SCM."""
+        rule = "interdict_scm"
+        try:
+            if not self.cfg().get(rule):
+                return
+            d = getattr(self.hub, "demo", None)
+            if d is not None and d.status().get("active"):
+                return
+            if not pilot_ship(self.hub.state):
+                self.last = f"{rule}: skipped, not seated in a ship"
+                return
+            keys = getattr(self.hub, "keys", None)
+            if not await game_focused(keys):
+                self.last = f"{rule}: skipped, Star Citizen not focused"
+                return
+            gl = getattr(self.hub, "game_link", None)
+            steps = []
+            if traveling:
+                ok_q, text_q = False, "unavailable"
+                if gl is not None and gl.has_action("v_toggle_qdrive_engagement"):
+                    ok_q, text_q = await gl.trigger_action("v_toggle_qdrive_engagement")
+                if not ok_q and keys is not None and "quantum_engage" in (getattr(keys, "binds", None) or {}):
+                    ok_q, text_q = await keys.press("quantum_engage", 1)
+                steps.append("abort QT: " + (text_q if ok_q else f"failed ({text_q})"))
+                await asyncio.sleep(self.INTERDICT_ABORT_WAIT_S)
+            ok, text = False, "unavailable"
+            if gl is not None and gl.has_action("v_master_mode_set_scm"):
+                ok, text = await gl.trigger_action("v_master_mode_set_scm")
+            if not ok and keys is not None:
+                ok, text = await keys.press("master_mode_scm", 1)
+                if not ok and "NAV" in master_mode_str(self.hub.state):
+                    ok, text = await keys.press("master_mode_cycle", 1)
+            steps.append("SCM: " + (text if ok else f"failed ({text})"))
+            self.last = f"{rule}: " + "; ".join(steps)
+            if ok:
+                self.fired.append(rule)
+            log.info("auto-action: %s", self.last)
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            self.last = f"{rule}: error {e}"
 
     async def _fire_cm(self, rule: str, bind: str, seeker: str):
         try:
@@ -533,13 +629,31 @@ class AutoActions:
             if not await game_focused(keys):
                 self.last = "lock_doors: skipped, Star Citizen not focused"
                 return
-            ok, text = False, "unavailable"
             gl = getattr(self.hub, "game_link", None)
+            # Close every door / ramp FIRST: locking while a door is open locks it OPEN and blocks closing.
+            closed = False
+            if gl is not None:
+                for close_act in ("v_close_all_doors", "v_close_doors"):
+                    if gl.has_action(close_act):
+                        cok, ctext = await gl.trigger_action(close_act)
+                        closed = bool(cok)
+                        if cok:
+                            break
+            if closed:
+                await asyncio.sleep(self.DOOR_CLOSE_WAIT_S)   # let the doors / ramp finish closing
+                if not self.cfg().get("lock_doors"):
+                    return
+                if pilot_ship(self.hub.state) != ship:
+                    self.last = f"lock_doors: left {ship} before locking"
+                    return
+            ok, text = False, "unavailable"
             if gl is not None and gl.has_action("v_lock_all_doors"):
                 ok, text = await gl.trigger_action("v_lock_all_doors")
             if not ok and keys is not None:
                 ok, text = await keys.press("lock_doors", 1)
             self.last = f"lock_doors ({ship}): {text}" if ok else f"lock_doors ({ship}): failed ({text})"
+            if closed:
+                self.last += " (after close all doors)"
             if ok:
                 self.fired.append("lock_doors")
             log.info("auto-action: %s", self.last)
@@ -554,7 +668,9 @@ class AutoActions:
             try:
                 d = getattr(self.hub, "demo", None)
                 demo = bool(d is not None and d.status().get("active"))
-                self.observe(dict(getattr(self.hub, "state", {}) or {}), demo_active=demo)
+                glw = getattr(self.hub, "gamelog", None)
+                combat = glw.snapshot() if glw is not None and hasattr(glw, "snapshot") else None
+                self.observe(dict(getattr(self.hub, "state", {}) or {}), demo_active=demo, combat=combat)
             except Exception as e:
                 log.debug("auto-actions: %s", e)
             await asyncio.sleep(0.25)

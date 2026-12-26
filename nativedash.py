@@ -1968,6 +1968,8 @@ class ConfigPanel(QFrame):
              "Launch noise when an incoming EM missile is detected (never on shields down)"),
             ("lock_doors", "AUTO-LOCK DOORS (SEAT ENTRY)",
              "Lock all ship doors shortly after you sit in the pilot seat"),
+            ("interdict_scm", "AUTO-SCM (INTERDICTION)",
+             "Drop to SCM mode immediately if interdicted in Quantum"),
         ):
             arow2 = QHBoxLayout()
             b = Btn(L(label) + ": " + L("OFF"))
@@ -4638,13 +4640,106 @@ class TxMissionOverlay(QWidget):
         p.end()
 
 
+class SessionPanel(QFrame):
+    """SESSION · REP & BP modal: session aUEC delta, contracts completed, blueprints and rep events."""
+
+    def __init__(self, dash):
+        super().__init__(dash)
+        self.dash = dash
+        self.setObjectName("sessionPanel")
+        self.setStyleSheet("#sessionPanel{background:#06121f;border:2px solid #2f8fb3;}")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 10, 14, 12)
+        v.setSpacing(8)
+        h = QHBoxLayout()
+        self.title = lab(L("SESSION · REP & BP"), "h3")
+        h.addWidget(self.title, 0)
+        h.addStretch(1)
+        self.resetBtn = Btn(L("RESET"), cut=5.0)
+        self.resetBtn.setFixedSize(90, 34)
+        self.resetBtn.clicked.connect(self.reset)
+        self.closeBtn = Btn(L("CLOSE"), cut=5.0)
+        self.closeBtn.setFixedSize(90, 34)
+        self.closeBtn.clicked.connect(self.hide)
+        h.addWidget(self.resetBtn, 0)
+        h.addWidget(self.closeBtn, 0)
+        v.addLayout(h)
+        self.summary = lab("", "tstrip")
+        self.summary.setTextFormat(Qt.RichText)
+        self.summary.setStyleSheet("font-size:18px;font-weight:900;padding:6px;")
+        v.addWidget(self.summary, 0)
+        self.body = QLabel("")
+        self.body.setTextFormat(Qt.RichText)
+        self.body.setWordWrap(True)
+        self.body.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.body.setStyleSheet("font-size:13px;color:#dff6ff;")
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setWidget(self.body)
+        sa.setStyleSheet("QScrollArea{background:transparent;border:0;} QScrollArea > QWidget > QWidget{background:transparent;}")
+        v.addWidget(sa, 1)
+        self.hide()
+
+    def place(self):
+        pw = self.parentWidget()
+        w, h = min(760, pw.width() - 40), min(520, pw.height() - 70)
+        self.setGeometry((pw.width() - w) // 2, 52, w, h)
+
+    def toggle(self):
+        if self.isVisible():
+            self.hide()
+            return
+        self.place()
+        self.show()
+        self.raise_()
+        self.refresh()
+        self.dash.extras_call("/api/session", done=self._got)
+
+    def _got(self, res):
+        if isinstance(res, dict) and isinstance(res.get("session"), dict):
+            self.dash.session = res["session"]
+        self.refresh()
+
+    def reset(self):
+        self.dash.extras_call("/api/session/reset", {}, done=self._got)
+
+    @staticmethod
+    def _esc(t):
+        return str(t or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    @staticmethod
+    def _hm(ts):
+        try:
+            return time.strftime("%H:%M", time.localtime(float(ts or 0)))
+        except Exception:
+            return ""
+
+    def refresh(self):
+        ss = getattr(self.dash, "session", None) or {}
+        d = float(ss.get("uec_delta") or 0)
+        self.summary.setText(
+            f"<span style='color:#ffd27a'>{self._esc(L('SESSION aUEC'))} {'+' if d >= 0 else '−'}{abs(int(d)):,} aUEC</span>"
+            f" &nbsp;·&nbsp; <span style='color:#2de88a'>{self._esc(L('CONTRACTS'))} {int(ss.get('contracts_done') or 0)}</span>"
+            f" &nbsp;·&nbsp; <span style='color:#28e0ff'>{self._esc(L('BLUEPRINTS'))} {len(ss.get('blueprints') or [])}</span>")
+        rows = [f"<div style='color:#28e0ff;font-weight:900'>{self._esc(L('BLUEPRINTS'))} ([BP])</div>"]
+        bps = ss.get("blueprints") or []
+        rows += [f"<div><span style='color:#5d84a6'>{self._hm(b.get('ts_unix'))}</span> &nbsp;{self._esc(b.get('text'))}</div>"
+                 for b in bps] or [f"<div style='color:#5d84a6'>{self._esc(L('None yet'))}</div>"]
+        rows.append(f"<br><div style='color:#2de88a;font-weight:900'>{self._esc(L('CONTRACTS / REP'))}</div>")
+        reps = ss.get("rep_events") or []
+        rows += [f"<div><span style='color:#5d84a6'>{self._hm(b.get('ts_unix'))}</span> &nbsp;{self._esc(b.get('text'))}</div>"
+                 for b in reps] or [f"<div style='color:#5d84a6'>{self._esc(L('None yet'))}</div>"]
+        self.body.setText("".join(rows))
+
+
 class CombatLogPanel(QFrame):
     """COMBAT LOG card fed by the read-only Game.log watcher (bridge 'combat' snapshots)."""
 
     KIND = {"kill": ("KILL", "#2de88a"), "death": ("DEATH", "#ff3b4e"), "ship_kill": ("SHIP", "#ffaa22"),
             "ship_loss": ("SHIP", "#ff8a3b"), "nearby": ("NEAR", "#5d84a6"),
             "missile_lock": ("LOCK", "#ffb62e"), "shield_hit": ("HIT", "#ffb62e"),
-            "hull_hit": ("HIT", "#ffb62e"), "injury": ("HIT", "#ffb62e")}
+            "hull_hit": ("HIT", "#ffb62e"), "injury": ("HIT", "#ffb62e"),
+            "interdicted": ("SNARE", "#ff5a3b")}
 
     def __init__(self, on_clear=None, rows: int = 6, compact: bool = False, parent=None, on_sync=None):
         super().__init__(parent)
@@ -4688,7 +4783,7 @@ class CombatLogPanel(QFrame):
         self.body.setTextFormat(Qt.RichText)
         self.body.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.body.setWordWrap(False)
-        self.body.setStyleSheet(f"font-family:{MONO_FONT};font-size:{12 if compact else 13}px;color:#dff6ff;")
+        self.body.setStyleSheet(f"font-family:{MONO_FONT};font-size:{24 if compact else 26}px;color:#dff6ff;")
         self.body.setFocusPolicy(Qt.NoFocus)
         v.addWidget(self.body, 1)
         self.snap = None
@@ -4722,48 +4817,74 @@ class CombatLogPanel(QFrame):
             f"<span style='color:#28e0ff'>{L('NPC')} {int(s.get('kills_npc') or 0)}</span> · "
             f"<span style='color:#ff3b4e'>{L('D')} {int(s.get('deaths') or 0)}</span> · "
             f"<span style='color:#ffaa22'>{L('SHIPS')} {int(s.get('ships_destroyed') or 0)}</span>")
-        evs = (self.snap or {}).get("events") or []
+        _MAJOR = {"kill", "death", "ship_kill", "ship_loss", "nearby", "interdicted"}
+        evs = [e for e in ((self.snap or {}).get("events") or []) if e.get("kind") in _MAJOR]
         if not evs:
             msg = L("No combat events yet") if (self.snap or {}).get("log_found") else L("Waiting for Game.log")
             self.body.setText(f"<span style='color:#5d84a6'>{self._esc(msg)}</span>")
             return
         out = []
+        me = (self.snap or {}).get("player") or ""
         for e in evs[:self.rows]:
             tag, col = self.KIND.get(e.get("kind"), ("NEAR", "#5d84a6"))
-            npc = bool(e.get("is_npc"))
-            pill = L("NPC") if npc else L("PVP")
             kind = e.get("kind")
             tele = e.get("type") == "telemetry" or kind in ("missile_lock", "shield_hit", "hull_hit", "injury")
-            if tele:
+            killer = e.get("killer_display") or e.get("killer") or ""
+            victim = e.get("victim_display") or e.get("victim") or ""
+            ship = e.get("vehicle") or ""
+            if kind == "interdicted":
+                txt = L("INTERDICTED")
+            elif tele:
                 txt = e.get("summary") or str(kind or "").replace("_", " ").upper()
-            elif kind == "death":
-                who = e.get("killer_display") or e.get("killer") or "?"
-                npc = bool(e.get("killer_is_npc"))
-                pill = L("NPC") if npc else L("PVP")
-                txt = f"{L('by')} {who}"
-            elif kind == "ship_loss":
-                who = e.get("killer_display") or e.get("killer") or "?"
-                pill = L("NPC") if e.get("killer_is_npc") else L("PVP")
-                txt = f"{e.get('vehicle') or ''} {L('by')} {who}".strip()
             elif kind == "ship_kill":
-                txt = e.get("vehicle") or e.get("other") or "?"
+                txt = f"{killer or me or '?'} → {ship or '?'}"
+            elif kind == "ship_loss":
+                txt = f"{killer or '?'} → {ship or me or '?'}"
+            elif kind == "nearby" and e.get("type") == "vehicle":
+                tag, col = "HOT", "#ff6a2a"
+                txt = f"{killer or '?'} → {ship or victim or '?'}"
             elif kind == "nearby":
-                txt = (e.get("vehicle") or e.get("victim_display") or e.get("victim") or "?") + (f" ← {e.get('killer_display') or e.get('killer')}" if e.get("killer") else "")
+                txt = f"{killer or '?'} → {victim or '?'}"
+            elif kind == "death":
+                txt = f"{killer or '?'} → {victim or me or '?'}"
+            elif kind == "kill":
+                txt = f"{killer or me or '?'} → {victim or '?'}"
             else:
-                txt = e.get("other_display") or e.get("other") or e.get("victim") or "?"
-            wpn = e.get("weapon") or ""
+                txt = e.get("other_display") or e.get("other") or victim or "?"
             try:
                 hhmm = time.strftime("%H:%M", time.localtime(float(e.get("ts_unix") or 0)))
             except Exception:
                 hhmm = ""
-            pcol = "#7fa6c4" if npc else "#ffd27a"
-            line = (f"<span style='color:{col};font-weight:800'>{self._esc(L(tag))}</span> "
-                    + ("" if tele else f"<span style='color:{pcol}'>[{self._esc(pill)}]</span> ")
-                    + f"<span style='color:#dff6ff'>{self._esc(txt)}</span>"
-                    + (f" <span style='color:#7fa6c4'>· {self._esc(wpn)}</span>" if wpn else "")
-                    + f" <span style='color:#5d84a6'>{hhmm}</span>")
-            out.append(line)
-        self.body.setText("<div style='line-height:125%'>" + "<br>".join(out) + "</div>")
+            out.append(f"<span style='color:{col};font-weight:800'>{self._esc(L(tag))}</span> "
+                       f"<span style='color:#dff6ff'>{self._esc(txt)}</span> "
+                       f"<span style='color:#5d84a6'>· {hhmm}</span>")
+        hg = (self.snap or {}).get("hot_grid") or {}
+        head = ""
+        if hg.get("active"):
+            head = (f"<span style='color:#ff8a2a;font-weight:900'>🔥 {self._esc(L('HOT GRID'))} · "
+                    f"{int(hg.get('count') or 0)} {self._esc(L('PVP'))}</span><br>")
+        self.body.setText("<div style='line-height:125%'>" + head + "<br>".join(out) + "</div>")
+
+
+def short_status(text, level=None) -> str:
+    """Short top-bar status label: LIVE when live, DEMO / REPLAY for those modes, otherwise a short upper-case level."""
+    t = str(text or "").strip()
+    lv = str(level or "").lower()
+    if t.upper().startswith("REPLAY"):
+        return "REPLAY"
+    if "demo" in t.lower():
+        return "DEMO"
+    if lv == "live" or t.lower().startswith("live"):
+        return "LIVE"
+    if lv in ("connecting", "starting") or not t:
+        return "CONNECTING" if (lv or t) else ""
+    if lv == "searching":
+        return "NO GAME"
+    if lv == "warn":
+        return "RECONNECTING"
+    if lv == "error":
+        return "ERROR"
+    return t.upper()[:14]
 
 
 class NativeDash(QWidget):
@@ -4792,6 +4913,7 @@ class NativeDash(QWidget):
         self.demo: dict = {}
         self.guide = SetupGuideDialog(self)
         self._last_loco = None
+        self._mining_since = None
         flags = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
         if topmost:
             flags |= Qt.WindowStaysOnTopHint
@@ -4905,7 +5027,9 @@ class NativeDash(QWidget):
         self._quit_timer.setSingleShot(True)
         self._quit_timer.timeout.connect(self._reset_quit)
 
-        for w in (self.logo, self.ship, self.opl, self.mml, self.modeBtn, self.modeSelBox):
+        self.opl.hide()
+        self.mml.hide()
+        for w in (self.logo, self.ship, self.modeBtn, self.modeSelBox):
             hdr.addWidget(w, 0)
         self.modeBtn.hide()
         hdr.addWidget(self.telemStrip, 1)
@@ -4924,6 +5048,18 @@ class NativeDash(QWidget):
         self.txNvg.setStyleSheet("color:#b6ffcf;background:#06301c;border:1px solid #2de88a;font-weight:900;padding:2px 8px;")
         self.txNvg.hide()
         hdr.addWidget(self.txNvg, 0)
+        self.hotPill = lab("", "tstrip")
+        self.hotPill.setAlignment(Qt.AlignCenter)
+        self.hotPill.setStyleSheet("color:#1a0b00;background:#ff8a2a;border:1px solid #ffc08a;font-weight:900;padding:2px 8px;")
+        self.hotPill.setToolTip("HOT GRID: PvP ship kills / player deaths nearby in the last 5 minutes")
+        self.hotPill.hide()
+        hdr.addWidget(self.hotPill, 0)
+        self.repBtn = Btn("REP", cut=5.0)
+        self.repBtn.setObjectName("repBtn")
+        self.repBtn.setFixedSize(60, 30)
+        self.repBtn.setToolTip("Session aUEC, contracts, reputation and blueprints")
+        self.repBtn.clicked.connect(self.toggle_session)
+        hdr.addWidget(self.repBtn, 0)
         hdr.addWidget(self.statusl, 0)
         self.demoPill = Btn("DEMO", "warn", cut=5.0)
         self.demoPill.setFixedSize(196, 30)
@@ -5502,21 +5638,39 @@ class NativeDash(QWidget):
         ug.setSpacing(7)
         self.utilBtns = {}
         util_specs = [
-            ("lamp", "LAMP", "act", "v_light_amplification_toggle"),
-            ("gear", "GEAR", "key", "landing_gear"),
-            ("doors", "DOORS", "key", "doors_toggle"),
-            ("lights", "LIGHTS", "key", "headlights"),
-            ("atc", "ATC LAND", "act", "v_atc_request"),
-            ("load_bay", "LOAD BAY", "act", "v_atc_loading_area_request"),
+            ("lamp", "LAMP", "act", ("v_light_amplification_toggle", None)),
+            ("gear", "GEAR", "act", ("v_toggle_landing_system", "landing_gear")),
+            ("doors", "DOORS", "doors", ("v_toggle_all_doors", "doors_toggle")),
+            ("lights", "LIGHTS", "act", ("v_lights", "headlights")),
+            ("atc", "ATC LAND", "act", ("v_atc_request", None)),
+            ("lock_doors", "LOCK DOORS", "act", ("v_toggle_all_doorlocks", "lock_doors")),
         ]
         for idx, (uid, lbl, kind, target) in enumerate(util_specs):
             b = Btn(lbl, led=True, cut=7.0)
             b.setObjectName("ubtn")
             b.setMinimumHeight(44)
-            if kind == "key":
-                b.clicked.connect(lambda _=False, k=target: self.press(k))
+            if kind == "doors":
+                def _toggle_doors(_=False):
+                    dr = self.m.en(dm.V + "doors.openState")
+                    if "OPENED" in dr:
+                        self.action("v_close_all_doors", fallback_bind="doors_toggle")
+                    elif "CLOSED" in dr:
+                        self.action("v_open_all_doors", fallback_bind="doors_toggle")
+                    else:
+                        self.action("v_toggle_all_doors", fallback_bind="doors_toggle")
+                b.clicked.connect(_toggle_doors)
+            elif uid == "lock_doors":
+                def _toggle_door_lock(_=False):
+                    lk = self.m.en(dm.V + "doors.lockState")
+                    if "LOCKED" in lk and "UNLOCKED" not in lk:
+                        self.action("v_unlock_all_doors", fallback_bind="lock_doors")
+                    elif "UNLOCKED" in lk:
+                        self.action("v_lock_all_doors", fallback_bind="lock_doors")
+                    else:
+                        self.action("v_toggle_all_doorlocks", fallback_bind="lock_doors")
+                b.clicked.connect(_toggle_door_lock)
             else:
-                b.clicked.connect(lambda _=False, a=target: self.action(a))
+                b.clicked.connect(lambda _=False, t=target: self.action(t[0], fallback_bind=t[1]))
             self.utilBtns[uid] = b
             ug.addWidget(b, idx // 3, idx % 3)
         fb.addLayout(ug, 2)
@@ -6343,9 +6497,19 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         if self.view_override:
             return self.view_override
         if loco in ("ON_FOOT", "EVA"):
+            self._mining_since = None
             return "FPS"
-        if self.m.mining():
-            return "MINING"
+        # Require live telemetry MINING on an actual mining vehicle (held >= 2.5s) so non-mining ships never flash MINING on seat enter/exit
+        _vname = str(self.m.g(dm.V + "name") or self.m.g(dm.V + "class_name") or "").lower()
+        _is_miner = any(k in _vname for k in ("prospector", "mole", "golem", "roc", "arrastra", "orion", "mining"))
+        if self.m.tel_op() == "MINING" and _is_miner:
+            now_m = time.monotonic()
+            if self._mining_since is None:
+                self._mining_since = now_m
+            if now_m - self._mining_since >= 2.5:
+                return "MINING"
+        else:
+            self._mining_since = None
         return "FLIGHT"
 
     def toggle_mode(self):
@@ -6367,10 +6531,14 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
     def on_link(self, text):
         self.set_status(text)
 
-    def set_status(self, text):
+    def set_status(self, text, level=None):
+        # Top bar shows a short label only (LIVE / DEMO / REPLAY / CONNECTING ...) so it never covers the
+        # server health / FPS / ping / perf stats; the full bridge text stays in the tooltip and bridge.log.
+        self._status_full = (text, level)
+        short = short_status(text, level)
         fm = self.statusl.fontMetrics()
         self.statusl.setToolTip(text)
-        self.statusl.setText(fm.elidedText(text, Qt.ElideRight, int(self.width() * 0.16)))
+        self.statusl.setText(fm.elidedText(short, Qt.ElideRight, int(self.width() * 0.16)))
 
     def on_message(self, m):
         if m.get("type") == "shutdown":
@@ -6379,7 +6547,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         t = self.m.feed(m)
         if m.get("type") == "hello":
             if m.get("status"):
-                self.set_status(str(m["status"].get("text", "")))
+                self.set_status(str(m["status"].get("text", "")), m["status"].get("level"))
             if self.prefs.get("mode"):
                 self.send({"type": "apex", "cmd": "mode", "mode": self.prefs["mode"]})
             if isinstance(m.get("extras"), dict):
@@ -6390,6 +6558,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                 self.apply_wingman(m["wingman"])
             if isinstance(m.get("combat"), dict):
                 self.apply_combat(m["combat"])
+            if isinstance(m.get("session"), dict):
+                self.session = m["session"]
             if isinstance(m.get("qrf"), dict):
                 self.apply_qrf(m["qrf"])
             if isinstance(m.get("demo"), dict):
@@ -6399,7 +6569,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         elif m.get("type") == "verseguide":
             self.apply_vg(m.get("vg"))
         elif m.get("type") == "status":
-            self.set_status(str((m.get("status") or {}).get("text", "")))
+            self.set_status(str((m.get("status") or {}).get("text", "")), (m.get("status") or {}).get("level"))
         elif m.get("type") == "sync_controls_result":
             self.config.on_sync_result(m)
         elif m.get("type") == "wingman":
@@ -6411,6 +6581,10 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.extras_call("/api/combat", done=self.apply_combat)
         elif m.get("type") == "combat":
             self.apply_combat(m.get("combat"))
+        elif m.get("type") == "session":
+            self.session = m.get("session") if isinstance(m.get("session"), dict) else None
+            if getattr(self, "sessionPanel", None) is not None and self.sessionPanel.isVisible():
+                self.sessionPanel.refresh()
         elif m.get("type") == "power_preset_apply":
             try:
                 self.recall_preset(str(m.get("slot")))
@@ -6427,6 +6601,25 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         for pn in (getattr(self, "combatFlight", None), getattr(self, "combatFps", None)):
             if pn is not None:
                 pn.set_combat(self.combat)
+        self.update_hot_pill()
+
+    def update_hot_pill(self):
+        hp = getattr(self, "hotPill", None)
+        if hp is None:
+            return
+        hg = (getattr(self, "combat", None) or {}).get("hot_grid") or {}
+        active = bool(hg.get("active"))
+        ts = hg.get("last_ts")
+        if active and ts and time.time() - float(ts) > 300.0:
+            active = False                      # expired locally between snapshots
+        if active:
+            set_text(hp, f"🔥 {L('HOT GRID')} · {int(hg.get('count') or 0)}")
+        hp.setVisible(active)
+
+    def toggle_session(self):
+        if getattr(self, "sessionPanel", None) is None:
+            self.sessionPanel = SessionPanel(self)
+        self.sessionPanel.toggle()
 
     def clear_combat(self):
         self.extras_call("/api/combat/clear", {}, done=self.apply_combat)
@@ -6646,6 +6839,12 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         self.utilBtns["gear"].set_base("on" if "DEPLOYED" in gear else "")
         self.utilBtns["doors"].set_led("warn" if "OPENED" in door else "")
         self.utilBtns["doors"].set_base("warn" if "OPENED" in door else "")
+        dlock = M.en(dm.V + "doors.lockState")
+        locked = ("LOCKED" in dlock and "UNLOCKED" not in dlock)
+        if "lock_doors" in self.utilBtns:
+            self.utilBtns["lock_doors"].set_led("warn" if locked else "")
+            self.utilBtns["lock_doors"].set_base("warn" if locked else "")
+            set_text(self.utilBtns["lock_doors"], "LOCKED" if locked else L("LOCK DOORS"))
         self.utilBtns["lights"].set_led("cyan" if lights else "")
         self.utilBtns["lights"].set_base("cyan" if lights else "")
         lamp_on = M.g(dm.V + "flight.settings.flightLightAmplification") is True
@@ -7249,6 +7448,37 @@ class NavMap(QWidget):
                     out.append((la, lo, str(q["id"]), str(q.get("name") or ""), "near"))
         return out
 
+    def _mission_item(self, vg_all):
+        mp = vg_all.get("mission_poi") if isinstance(vg_all, dict) else None
+        if not isinstance(mp, dict):
+            return None
+        la, lo = vg_num(mp.get("lat")), vg_num(mp.get("lon"))
+        if la is None or lo is None:
+            return None
+        return (la, lo, "mission_obj", str(mp.get("name") or "MISSION OBJ"), "mission", mp)
+
+    def _draw_mission(self, p, vg_all, xy, area):
+        it = self._mission_item(vg_all)
+        if not it:
+            return
+        la, lo, pid, name, _k, mp = it
+        qx, qy = xy(la, lo)
+        if not area.adjusted(-12, -12, 12, 12).contains(QPointF(qx, qy)):
+            return
+        r = 10.0
+        pts = []
+        for i in range(10):
+            a = math.radians(-90 + i * 36)
+            rr = r if i % 2 == 0 else r * 0.45
+            pts.append(QPointF(qx + math.cos(a) * rr, qy + math.sin(a) * rr))
+        p.setBrush(QColor(255, 210, 80, 220))
+        p.setPen(QPen(QColor("#28e0ff"), 2.0))
+        p.drawPolygon(QPolygonF(pts))
+        p.setFont(QFont(UI_FONT, 10, QFont.Bold))
+        p.setPen(QColor("#ffe08a"))
+        p.drawText(QRectF(qx + 12, qy - 10, 240, 20), Qt.AlignLeft | Qt.AlignVCenter, ("★ " + L("MISSION"))[:30])
+        self._hits.append((qx, qy, pid, mp))
+
     def _draw_pois(self, p, items, xy, area):
         self._hits = []
         for la, lo, pid, name, kind in items:
@@ -7369,6 +7599,7 @@ class NavMap(QWidget):
                 p.setPen(QPen(QColor("#ffb62e"), 1.8))
                 p.drawLine(QPointF(sx, sy), QPointF(dx, dy))
         self._draw_pois(p, self._pois_for_map(vg_all), xy, pl)
+        self._draw_mission(p, vg_all, xy, pl)
         if dest:
             self._draw_target(p, xy, dlat, dlon, str(v.get("route.to.name") or L("DESTINATION")))
         if ship:
@@ -7449,6 +7680,7 @@ class NavMap(QWidget):
             p.setPen(QPen(QColor("#ffb62e"), 2.2))
             p.drawLine(QPointF(sx, sy), QPointF(dx, dy))
         self._draw_pois(p, self._pois_for_map(vg_all), xy, area)
+        self._draw_mission(p, vg_all, xy, area)
         if dest:
             self._draw_target(p, xy, dlat, dlon, str(v.get("route.to.name") or L("DESTINATION")))
         screen_hdg = 0.0 if rot else (hdg or 0.0)
@@ -7464,15 +7696,22 @@ class NavMap(QWidget):
             pos = e.position()
         except AttributeError:
             pos = e.pos()
-        best, bd = None, 18.0
-        for hx, hy, pid in getattr(self, "_hits", []):
+        best, bd, bhit = None, 18.0, None
+        for hit in getattr(self, "_hits", []):
+            hx, hy, pid = hit[0], hit[1], hit[2]
             d = math.hypot(pos.x() - hx, pos.y() - hy)
             if d <= bd:
-                best, bd = pid, d
+                best, bd, bhit = pid, d, hit
         if best and self.dash is not None:
             panel = self.parent()
             done = panel._after if hasattr(panel, "_after") else None
-            self.dash.extras_call("/api/nav/target", {"id": best}, done)
+            if best == "mission_obj" and bhit is not None and len(bhit) > 3:
+                mp = bhit[3]
+                self.dash.extras_call("/api/nav/target", {"lat": mp.get("lat"), "lon": mp.get("lon"),
+                                                          "name": "★ " + str(mp.get("name") or "MISSION OBJ"),
+                                                          "body": mp.get("body")}, done)
+            else:
+                self.dash.extras_call("/api/nav/target", {"id": best}, done)
             e.accept()
             return
         super().mousePressEvent(e)
@@ -7497,7 +7736,7 @@ class NavMap(QWidget):
         mode = self.zoom_mode()
         if mode != "planet" and not ship:
             mode = "planet"
-        if not ship and not dest:
+        if not ship and not dest and not isinstance(vg_all.get("mission_poi"), dict):
             p.setFont(QFont(UI_FONT, 13, QFont.Bold))
             p.setPen(QColor("#7fb4d4"))
             msg = L("READY · HIT PING LOC") if link.get("connected") else (link.get("hint") or L("READY · HIT PING LOC"))

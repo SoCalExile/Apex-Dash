@@ -429,8 +429,15 @@ def _body_from_state(state: dict):
         parts.append(name)
     if not parts:
         return None
-    # hierarchy is usually System > Planet/Moon > place; the body is the 2nd level when present
-    return parts[1] if len(parts) >= 2 else parts[0]
+    # SC 5.0 hierarchy is System > Star > Planet > Moon > Outpost: pick deepest known planet/moon first
+    for p in reversed(parts):
+        k = body_key(p)
+        if k and k in _BODY_TABLE:
+            return _BODY_TABLE[k][0]
+    for p in reversed(parts):
+        if _norm_body(p) not in _SYSTEMS and not _norm_body(p).endswith("system"):
+            return p
+    return parts[-1]
 
 
 def _norm_body(b):
@@ -1375,7 +1382,36 @@ class VerseGuide:
             "map_body": map_key,
             "trail": [list(q) for q in self.trail],
             "autoping_s": self.autoping_s,
+            "mission_poi": self.mission_poi(),
         }
+
+    def mission_poi(self) -> dict | None:
+        """NB-49: latest Game.log mission objective marker as a NAV pin, only when its ZonePos is a real
+        surface / low-orbit coordinate of the current body (0.5 R .. 1.5 R from the body centre)."""
+        fn = getattr(self, "mission_marker_fn", None)
+        if not callable(fn):
+            return None
+        try:
+            mm = fn()
+        except Exception:
+            return None
+        if not isinstance(mm, dict):
+            return None
+        try:
+            x, y, z = float(mm["x"]), float(mm["y"]), float(mm["z"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        bk = self.current_body_key()
+        if not bk or bk not in _BODY_TABLE:
+            return None
+        R = float(_BODY_TABLE[bk][1])
+        d = math.sqrt(x * x + y * y + z * z)
+        if d <= 0 or not (0.5 * R <= d <= 1.5 * R):
+            return None
+        ll = xyz_to_ll(x, y, z)
+        return {"id": "mission_obj", "name": str(mm.get("label") or "").strip() or "MISSION OBJ",
+                "body": _BODY_TABLE[bk][0], "lat": ll["lat"], "lon": ll["lon"],
+                "scar": to_scar(ll["lat"], ll["lon"]), "ts_unix": mm.get("ts_unix")}
 
     # ------------------------------------------------------------ lifecycle
     def start(self):

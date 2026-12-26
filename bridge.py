@@ -610,7 +610,8 @@ class Hub:
                 "wingman": self.wingman.status() if getattr(self, "wingman", None) else None,
                 "demo": self.demo.status() if getattr(self, "demo", None) else None,
                 "qrf": self.qrf.compact() if getattr(self, "qrf", None) else None,
-                "combat": self.combat_snapshot() if hasattr(self, "combat_snapshot") else None}
+                "combat": self.combat_snapshot() if hasattr(self, "combat_snapshot") else None,
+                "session": self.session_snapshot() if hasattr(self, "session_snapshot") else None}
 
     def combat_snapshot(self):
         fn = getattr(self, "_combat_fn", None)
@@ -1385,6 +1386,7 @@ def make_app(hub: Hub) -> web.Application:
                         ok, text = await hub.keys.press(fb_bind, 1)
                     else:
                         ok, text = False, f"{act_name}: unavailable (5.0 telemetry not connected)"
+                    log.info("action %s -> ok=%s (%s)", act_name, ok, text)
                     await ws.send_str(json.dumps({"type": "action_result", "id": act_name, "bind": fb_bind or None,
                                                   "ok": ok, "text": text}))
                 elif data.get("type") == "emote":
@@ -2019,6 +2021,19 @@ def make_app(hub: Hub) -> web.Application:
         hub.broadcast({"type": "combat", "combat": snap})
         return web.json_response({"ok": True, "combat": snap}, headers={"Cache-Control": "no-store"})
 
+    async def session_get(request):
+        gl = getattr(hub, "gamelog", None)
+        snap = gl.session_snapshot() if gl is not None and hasattr(gl, "session_snapshot") else {}
+        return web.json_response({"ok": gl is not None, "session": snap}, headers={"Cache-Control": "no-store"})
+
+    async def session_reset(request):
+        gl = getattr(hub, "gamelog", None)
+        snap = gl.reset_session() if gl is not None and hasattr(gl, "reset_session") else {}
+        hub.broadcast({"type": "session", "session": snap})
+        return web.json_response({"ok": gl is not None, "session": snap})
+
+    app.router.add_get("/api/session", session_get)
+    app.router.add_post("/api/session/reset", session_reset)
     app.router.add_get("/api/combat", combat_get)
     app.router.add_post("/api/combat/clear", combat_clear)
     app.router.add_post("/api/combat/refresh", combat_refresh)
@@ -2126,7 +2141,7 @@ async def verseguide_push_loop(hub: "Hub", hz: float = 10.0):
                 vg._dirty = False
                 snap = vg.snapshot()
                 key = json.dumps([snap["link"], snap["values"], snap.get("pois"), snap.get("active_poi_id"),
-                                  snap.get("trail"), snap.get("autoping_s")],
+                                  snap.get("trail"), snap.get("autoping_s"), snap.get("mission_poi")],
                                  sort_keys=True, default=str)
                 if key != last:
                     last = key
@@ -2156,8 +2171,13 @@ async def nav_autoping_loop(hub: "Hub"):
             if d is not None and getattr(d, "enabled", False):
                 continue
             keys = getattr(hub, "keys", None)
+            if keys is None or not getattr(keys, "platform_ok", False):
+                continue
             win = getattr(keys, "_win", None)
-            if win is None or not hasattr(win, "foreground_exe"):
+            if win is None:
+                from keysender import _Win
+                keys._win = win = _Win()
+            if not hasattr(win, "foreground_exe"):
                 continue
             fg = await asyncio.to_thread(win.foreground_exe)
             if (fg or "").lower() != str(getattr(keys, "process", "StarCitizen.exe")).lower():
@@ -2320,7 +2340,15 @@ async def main_async(args):
         def _combat_changed(_snap):
             def push():
                 hub.broadcast({"type": "combat", "combat": _combat_snap()})
+                # Betty: "Quantum interdiction detected" on a fresh Game.log interdiction notice (not in Demo mode)
+                try:
+                    ac = getattr(hub, "apex_ctl", None)
+                    if ac is not None:
+                        ac.betty.check_interdiction(_combat_snap(), demo=_demo_on())
+                except Exception as e:
+                    log.debug("betty interdiction check failed: %s", type(e).__name__)
             loop.call_soon_threadsafe(push)
+        hub.session_snapshot = lambda: (hub.gamelog.session_snapshot() if getattr(hub, "gamelog", None) is not None else None)
         hub.gamelog = glm.GameLogWatcher(getattr(args, "ptu_dir", None) or DEFAULT_PTU_DIR, on_change=_combat_changed)
         hub.gamelog.demo_events = glm.demo_events()   # shown only while demo telemetry is active
         hub.gamelog.start()
@@ -2353,6 +2381,8 @@ async def main_async(args):
                 out["nearest_poi"] = None
             return out
         hub.gamelog.location_fn = _death_location_now
+        if getattr(hub, "vg", None) is not None:
+            hub.vg.mission_marker_fn = hub.gamelog.get_mission_marker
 
         async def _telemetry_combat_loop():
             # Live telemetry combat events (missile lock, shield/hull hits, on-foot injury) -> Combat Log + QRF
@@ -2367,10 +2397,36 @@ async def main_async(args):
                         gl.set_player_name(pn)
                     st = dict(hub.state)
                     gl.observe_telemetry(st)
+                    if hasattr(gl, "observe_uec"):
+                        gl.observe_uec(st)
+                        _ss = gl.session_snapshot()
+                        _sk = (_ss.get("uec_now"), _ss.get("uec_delta"), _ss.get("contracts_done"),
+                               len(_ss.get("blueprints") or []), len(_ss.get("rep_events") or []),
+                               (_ss.get("blueprints") or [{}])[0].get("ts_unix"),
+                               (_ss.get("rep_events") or [{}])[0].get("ts_unix"), _ss.get("since"))
+                        if _sk != getattr(hub, "_session_key", None):
+                            hub._session_key = _sk
+                            hub.broadcast({"type": "session", "session": _ss})
+                        _mp = gl.get_mission_marker() if hasattr(gl, "get_mission_marker") else None
+                        _mk = (_mp or {}).get("ts_unix")
+                        _vg = getattr(hub, "vg", None)
+                        if _mk != getattr(hub, "_mission_key", None) and _vg is not None:
+                            hub._mission_key = _mk
+                            _vg._dirty = True
+                    # SC 5.0 LIVE fallback: inject Game.log contract/objective only when telemetry omits details
+                    _ct_k_t = "actor.state.tracked_contract.details.title"
+                    _ct_k_o = "actor.state.tracked_contract.details.current_objective.text"
+                    _real_ct = bool(st.get(_ct_k_t) and st.get("_ct_src") != "gamelog")
+                    if not _real_ct:
+                        _gc = gl.get_active_contract() if hasattr(gl, "get_active_contract") else None
+                        _want_t = (_gc or {}).get("title") or ""
+                        _want_o = (_gc or {}).get("objective") or ""
+                        if (_want_t != (hub.state.get(_ct_k_t) or "")) or (_want_o != (hub.state.get(_ct_k_o) or "")):
+                            hub.apply_state({_ct_k_t: _want_t, _ct_k_o: _want_o, "_ct_src": "gamelog" if _want_t else ""})
                     ex = getattr(hub, "extras", None)
                     aa = getattr(ex, "auto_actions", None) if ex is not None else None
                     if aa is not None:
-                        aa.observe(st, demo_active=_demo_on())
+                        aa.observe(st, demo_active=_demo_on(), combat=gl.snapshot())
                 except Exception as e:
                     log.debug("telemetry combat scan failed: %s", type(e).__name__)
         hub._telemetry_combat_task = asyncio.create_task(_telemetry_combat_loop())

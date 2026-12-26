@@ -382,12 +382,16 @@ class Model:
         }
 
     def contract(self) -> dict:
-        C = "actor.state.trackedContract.details."
-        title = self.g(C + "title") or ""
-        obj = self.g(C + "currentObjective.text") or ""
-        done = self.num(C + "objectivesCompleted")
-        total = self.num(C + "objectivesTotal")
-        giver = self.g(C + "giverName") or ""
+        Cs, Cc = "actor.state.tracked_contract.details.", "actor.state.trackedContract.details."
+        title = self.g(Cs + "title") or self.g(Cc + "title") or ""
+        obj = self.g(Cs + "current_objective.text") or self.g(Cc + "currentObjective.text") or ""
+        done = self.num(Cs + "objectives_completed")
+        if done is None:
+            done = self.num(Cc + "objectivesCompleted")
+        total = self.num(Cs + "objectives_total")
+        if total is None:
+            total = self.num(Cc + "objectivesTotal")
+        giver = self.g(Cs + "giver_name") or self.g(Cc + "giverName") or ""
         prog = f"{int(done)}/{int(total)}" if (done is not None and total) else ""
         return {
             "title": str(title),
@@ -641,7 +645,7 @@ class SigPad:
 BETTY_ROWS = [
     [("pull_up", "Pull up"), ("terrain", "Terrain"), ("sink_rate", "Sink rate"), ("gear_up", "Landing gear"),
      ("over_g", "Over G"), ("boost_critical", "Boost critical"), ("speed_wall", "Speed wall")],
-    [("missile", "Missile"), ("hit", "Taking damage"), ("proximity", "Proximity"), ("radar", "Radar warning"),
+    [("interdiction", "Quantum interdiction"), ("missile", "Missile"), ("hit", "Taking damage"), ("proximity", "Proximity"), ("radar", "Radar warning"),
      ("shields_down", "Shields down"), ("hull_50", "Hull 50%"), ("hull_25", "Hull 25%")],
     [("power", "Power failure"), ("weapons", "Weapons fault"), ("thrusters", "Thruster fault"),
      ("shield_fault", "Shield fault"), ("coolers", "Overheat"), ("quantum", "Quantum fault"), ("crimestat", "Crime stat")],
@@ -656,7 +660,8 @@ BETTY_VOICES = [("amy", "AMY (US)"), ("kristin", "KRISTIN (US)"), ("cheetah", "C
                 ("alba", "ALBA (UK)"),
                 ("erika", "ERIKA (DE)"), ("maria", "MARIA (IT)"), ("anna", "ANNA (PL)"),
                 ("sheila", "SHEILA (AU)"),
-                ("dry_ai", "DRY AI"), ("dispatch", "DISPATCH"), ("wso", "WSO")]
+                ("dry_ai", "DRY AI"), ("dispatch", "DISPATCH"), ("wso", "WSO"),
+                ("hornet", "HORNET (F/A-18)")]
 
 
 def betty_state(apex: dict | None) -> dict:
