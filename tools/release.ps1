@@ -27,7 +27,7 @@ param(
     [switch]$DryRun
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"  # native git/gh write progress to stderr; failures are checked via $LASTEXITCODE
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $Root
 $Gh = "gh"
@@ -47,7 +47,9 @@ if (-not (Test-Path $Py)) {
 function Step($msg) { Write-Host "" ; Write-Host "== $msg" -ForegroundColor Cyan }
 function Fail($msg) { Write-Host "" ; Write-Host "RELEASE STOPPED: $msg" -ForegroundColor Red ; exit 1 }
 function Invoke-GitRepo {
-    $out = & git @args 2>&1
+    $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $out = & git @args 2>&1 | ForEach-Object { "$_" }
+    $ErrorActionPreference = $prevEap
     if ($LASTEXITCODE -ne 0) { Fail ("git " + ($args -join " ") + " failed:`n" + ($out -join "`n")) }
     return $out
 }
