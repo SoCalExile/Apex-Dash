@@ -287,10 +287,29 @@ class KeySender:
         return True, f"key: {desc}"
 
 
-async def send_chat_command(keys: "KeySender | None", cmd, sleep=None) -> tuple[bool, str]:
-    """Type a Star Citizen emote into the in-game chat: Enter, '/<cmd>', Enter.
+_chat_clip_lock: "asyncio.Lock | None" = None
 
-    Only allowlisted emote commands are accepted, and nothing is typed unless StarCitizen.exe is focused.
+
+def chat_clip_lock() -> asyncio.Lock:
+    """One lock for every clipboard-paste chat line (emotes and /showlocation), so an emote and a
+    POS FIX can never overwrite each other's clipboard text mid-paste."""
+    global _chat_clip_lock
+    if _chat_clip_lock is None:
+        _chat_clip_lock = asyncio.Lock()
+    return _chat_clip_lock
+
+
+EMOTE_KEEP_S = 0.4            # leave the emote on the clipboard briefly after Enter before restoring
+
+
+async def send_chat_command(keys: "KeySender | None", cmd, sleep=None, *, clip_read=None, clip_write=None,
+                           vg=None, keep_s: float = EMOTE_KEEP_S) -> tuple[bool, str]:
+    """Send a Star Citizen emote into the in-game chat by PASTE: put '/<cmd>' on the clipboard, then
+    Enter (open chat), Ctrl+V, Enter - via the shared paste_chat_line helper. Never typed letter by
+    letter: if chat fails to open, the only keys the ship can see are Enter, LCtrl and V, never
+    N (gear) / I (engines) / O (shields). The previous clipboard text is restored afterwards.
+
+    Only allowlisted emote commands are accepted, and nothing is sent unless StarCitizen.exe is focused.
     Dry-run mode records the steps and sends nothing.
     """
     import dashmodel as dm
@@ -301,53 +320,136 @@ async def send_chat_command(keys: "KeySender | None", cmd, sleep=None) -> tuple[
     text = "/" + name
     if keys is None:
         return False, "key sender unavailable"
-    steps = ["enter", "wait 60ms", f"type {text}", "wait 40ms", "enter"]
     if keys.dry_run:
-        log.info("[dry-run] would emote %s: %s", text, ", ".join(steps))
-        return True, f"dry-run: emote {text}"
+        log.info("[dry-run] would emote %s: paste (Enter, Ctrl+V, Enter)", text)
+        return True, f"dry-run: emote {text} (pasted)"
     if not keys.platform_ok:
         return False, "emotes only work on Windows"
+    if clip_read is None or clip_write is None:
+        import verseguide as vgm
+        clip_read = clip_read or vgm.read_clipboard_text
+        clip_write = clip_write or vgm.write_clipboard_text
+    ok, fg = await game_focused(keys)          # cheap check before touching the clipboard
+    if not ok:
+        return False, f"not sent: {keys.process} is not the focused window (focused: {fg or 'unknown'})"
+
+    async with chat_clip_lock():
+        saved = await asyncio.to_thread(clip_read)
+        restore = saved if isinstance(saved, str) and saved and saved != text else None
+
+        async def put_back():
+            if restore is None:
+                return
+            if (await asyncio.to_thread(clip_read)) != text:
+                return                          # something else wrote the clipboard meanwhile: leave it
+            if vg is not None and getattr(vg, "_last_clip", None) == text:
+                vg._last_clip = restore         # an old copied fix must not be re-read as a new one
+            await asyncio.to_thread(clip_write, restore)
+
+        wrote = await asyncio.to_thread(clip_write, text)
+        if not wrote or (await asyncio.to_thread(clip_read)) != text:
+            if (await asyncio.to_thread(clip_read)) != saved:
+                await put_back()
+            return False, "not sent: the clipboard is busy, try again"
+        try:
+            ok, why, sent = await paste_chat_line(keys, sleep=sleep, label=text, require_active=False)
+            if ok and sent:
+                await sleep(keep_s)
+        finally:
+            await put_back()
+    if not ok:
+        return False, why.replace("paste", "emote") if why.startswith("paste failed") else why
+    log.info("emote %s pasted into chat", text)
+    return True, f"emote {text} (pasted)"
+
+
+# ------------------------------------------------------------------ chat line by clipboard paste
+# /showlocation is pasted (Ctrl+V), never typed letter by letter: when chat fails to open, typed letters
+# land on ship controls (N = landing gear, I = engines, O = shields...). Only these keys can be sent here.
+PASTE_KEYS = frozenset({"enter", "np_enter", "lctrl", "v"})
+
+
+def chat_open_key(keys) -> str:
+    """Key that focuses the chat input: keybinds.json "chat_focus_key" (SC default Enter =
+    focus_on_chat_textinput). Only Enter / numpad Enter are accepted, so it can never be a letter."""
+    k = str(((getattr(keys, "cfg", None) or {}).get("chat_focus_key")) or "enter").strip().lower()
+    k = _ALIAS.get(k, k)
+    return k if k in ("enter", "np_enter") else "enter"
+
+
+async def game_focused(keys, refocus: bool = True) -> tuple[bool, str | None]:
+    """(True, exe) when the game is the foreground window; optionally hands focus back from the Dash first."""
     if keys._win is None:
         keys._win = _Win()
     win = keys._win
-
-    async def focused() -> tuple[bool, str | None]:
-        fg = await asyncio.to_thread(win.foreground_exe)
-        return (fg or "").lower() == keys.process.lower(), fg
-
-    ok, fg = await focused()
-    if not ok and keys.focus is not None and keys.effective_refocus() != "off":
+    fg = await asyncio.to_thread(win.foreground_exe)
+    ok = (fg or "").lower() == keys.process.lower()
+    if not ok and refocus and keys.focus is not None and keys.effective_refocus() != "off":
         await asyncio.to_thread(keys.focus.ensure_game, keys.effective_refocus())
-        ok, fg = await focused()
+        fg = await asyncio.to_thread(win.foreground_exe)
+        ok = (fg or "").lower() == keys.process.lower()
+    return ok, fg
+
+
+async def paste_chat_line(keys: "KeySender | None", sleep=None, open_wait: float = 0.35,
+                          label: str = "/showlocation", require_active: bool = True) -> tuple[bool, str, bool]:
+    """Open chat, Ctrl+V (the caller has put the line on the clipboard), Enter.
+
+    Returns (ok, text, sent); sent=True once any key went out. Sends ONLY chat-open/Enter, LCtrl and V,
+    and only while the game is focused (checked before every step). Dry-run sends nothing.
+    require_active=False is for emotes, which never needed the keypress fallback switched on."""
+    sleep = sleep or asyncio.sleep
+    if keys is None or (require_active and not getattr(keys, "active", False)):
+        return False, "keypress fallback is off", False
+    if keys.dry_run:
+        log.info("[dry-run] would paste %s into chat", label)
+        return True, f"dry-run: {label} (pasted)", False
+    if not keys.platform_ok:
+        return False, "only works on Windows", False
+    ok, fg = await game_focused(keys)
     if not ok:
-        return False, f"not sent: {keys.process} is not the focused window (focused: {fg or 'unknown'})"
+        return False, f"not sent: {keys.process} is not the focused window (focused: {fg or 'unknown'})", False
+    win, chat = keys._win, chat_open_key(keys)
+    down: list[str] = []
+    sent = False
+
+    def k(name: str, up: bool):
+        nonlocal sent
+        if name not in PASTE_KEYS:
+            raise ValueError(f"key {name!r} is not allowed for a chat paste")
+        win.key(name, up)
+        sent = True
+        if up:
+            if name in down:
+                down.remove(name)
+        else:
+            down.append(name)
+
     async with keys._lock:
         try:
-            ok, fg = await focused()
+            ok, fg = await game_focused(keys, refocus=False)
             if not ok:
-                return False, f"not sent: focus moved to {fg or 'another window'} just before the emote"
-            _CHAR_SC = {"/": "slash", " ": "space", "-": "minus", ".": "period", "_": "minus"}
-            win.key("enter", False)
-            await sleep(0.05)
-            win.key("enter", True)
-            await sleep(0.22)
-            for ch in text:
-                sc = _CHAR_SC.get(ch, ch if ch in _SC else None)
-                if sc is not None:
-                    win.key(sc, False)
-                    await sleep(0.025)
-                    win.key(sc, True)
-                    await sleep(0.015)
-                else:
-                    win.type_unicode(ch)
-                    await sleep(0.02)
-            await sleep(0.14)
-            ok, fg = await focused()
-            if not ok:   # focus lost mid-way: close nothing elsewhere, just stop
-                return False, f"not sent: focus moved to {fg or 'another window'} during the emote"
-            win.key("enter", False)
-            await sleep(0.05)
-            win.key("enter", True)
+                return False, f"not sent: focus moved to {fg or 'another window'} just before the paste", False
+            k(chat, False); await sleep(0.05); k(chat, True)
+            await sleep(open_wait)
+            ok, fg = await game_focused(keys, refocus=False)
+            if not ok:
+                return False, f"stopped: focus moved to {fg or 'another window'} after opening chat", True
+            k("lctrl", False); await sleep(0.035)
+            k("v", False); await sleep(0.06); k("v", True)
+            await sleep(0.025); k("lctrl", True)
+            await sleep(0.3)
+            ok, fg = await game_focused(keys, refocus=False)
+            if not ok:
+                return False, f"stopped: focus moved to {fg or 'another window'} before Enter", True
+            k(chat, False); await sleep(0.05); k(chat, True)
         except Exception as e:
-            return False, f"emote failed: {e}"
-    return True, f"emote {text}"
+            return False, f"paste failed: {e}", sent
+        finally:
+            for name in list(down):          # never leave Ctrl / V / Enter held down
+                try:
+                    win.key(name, True)
+                except Exception:
+                    pass
+    log.info("pasted %s into chat", label)
+    return True, f"pasted {label}", True

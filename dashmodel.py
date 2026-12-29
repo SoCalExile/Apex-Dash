@@ -39,6 +39,55 @@ def format_mode(master: str, operator: str) -> str:
 
 
 
+# Mining operator mode sanity (SC 5.0): entering/exiting the pilot seat can briefly report
+# operatorMode MINING on ships that cannot mine, and mining is an SCM operator mode, so a MINING
+# reading while the master mode is NAV (or while not seated) is bogus. Used by the MODE readout,
+# Auto-View and Betty's mining-mode callout.
+MINING_SHIP_KEYS = ('prospector', 'mole', 'golem', 'roc', 'arrastra', 'orion', 'mining')
+
+
+def is_mining_ship(*names) -> bool:
+    blob = ' '.join(str(n or '') for n in names).lower()
+    return any(k in blob for k in MINING_SHIP_KEYS)
+
+
+def _op_name(operator) -> str:
+    if isinstance(operator, bool) or operator is None:
+        return ''
+    if isinstance(operator, (int, float)):
+        return OPMODES.get(int(operator), '')
+    return str(operator).upper().replace('ACTOR_OPERATOR_MODE_', '')
+
+
+def _loco_name(locomotion) -> str:
+    if isinstance(locomotion, bool) or locomotion is None:
+        return ''
+    if isinstance(locomotion, (int, float)):
+        return {1: 'ON_FOOT', 2: 'EVA', 3: 'SEATED'}.get(int(locomotion), '')
+    return str(locomotion).upper().replace('ACTOR_LOCOMOTION_STATE_', '')
+
+
+def mining_is_real(operator, master='', ship='', locomotion=None) -> bool:
+    # True only for a believable MINING operator mode: a real mining ship, not in NAV master mode,
+    # and not on foot / EVA. ship may be any mix of vehicle name / class name.
+    if _op_name(operator) != 'MINING':
+        return False
+    if 'NAV' in str(master or '').upper():
+        return False
+    loco = _loco_name(locomotion)
+    if loco and 'SEATED' not in loco and ('ON_FOOT' in loco or 'EVA' in loco):
+        return False
+    return is_mining_ship(ship)
+
+
+def sane_operator(operator, master='', ship='', locomotion=None) -> str:
+    # Operator mode with a bogus MINING reading replaced by FLIGHT.
+    op = _op_name(operator)
+    if op == 'MINING' and not mining_is_real(op, master, ship, locomotion):
+        return 'FLIGHT'
+    return op
+
+
 def snake(p: str) -> str:
     return re.sub(r"([A-Z])", lambda m: "_" + m.group(1).lower(), p)
 
@@ -219,10 +268,28 @@ class Model:
 
     def wall(self) -> dict:
         w = self.APEX.get("wall") or {}
-        txt = (f"max {round(w['max'])} m/s" + (" (manual)" if w.get("manual") else " (learned)")) if w.get("max") \
+        src = w.get("source") or ("manual" if w.get("manual") else "learned")
+        txt = (f"max {round(w['max'])} m/s" + (" (manual)" if src == "manual" else
+                                            (" (auto)" if src == "auto" else " (learned)"))) if w.get("max") \
             else "(boost to learn)"
         return {"pct": min(100, round((w.get("frac") or 0) * 100)), "warn": bool(w.get("warn")),
-                "thr": round((w.get("threshold") or 0.9) * 100), "text": txt, "armed": bool(w.get("armed"))}
+                "thr": round((w.get("threshold") or 0.9) * 100), "text": txt, "armed": bool(w.get("armed")),
+                "source": w.get("source") or "", "auto": bool(w.get("auto"))}
+
+    def is_ground_vehicle(self) -> bool:
+        """True when seated in a ground vehicle (SC 5.0 omits vehicle.state.power.powerplants for ground vehicles)."""
+        seat = str(self.g("actor.state.seatName") or self.g("actor.state.seat_name") or "").lower()
+        vname = " ".join(self.ship_names()).lower() if hasattr(self, "ship_names") else ""
+        blob = f"{seat} {vname}"
+        if not blob.strip():
+            return False
+        if "seat_driver" in seat or "_driver_" in seat or seat.endswith("_driver"):
+            return True
+        return any(k in blob for k in (
+            "spartan", "ballista", "centurion", "ursa", "nursa", "lynx",
+            "cyclone", "nova", "storm", "mule", "ptv", "stv", "mtc",
+            "tmbl_", "grin_", "greycat", "hoverquad", "dragonfly", "mrai_pulse", "aopoa_nox", "orig_x1",
+        ))
 
     def power(self, sys_field) -> bool | None:
         v = self.g(V + "power." + sys_field)
@@ -294,9 +361,15 @@ class Model:
             return DASH
         return mm or DASH
 
+    def ship_names(self) -> str:
+        return " ".join(str(self.g(V + k) or "") for k in ("name", "className", "class_name"))
+
     def mode_label(self) -> str:
-        """Short MODE readout: master mode + operator mode, e.g. SCM GUN, SCM MSL, SCAN, NAV QT, NAV FLT."""
-        return format_mode(self.master_mode(), self.tel_op())
+        """Short MODE readout: master mode + operator mode, e.g. SCM GUN, SCM MSL, SCAN, NAV QT, NAV FLT.
+        A bogus MINING operator mode (non-mining ship, NAV master mode, on foot) reads as FLIGHT."""
+        op = sane_operator(self.tel_op(), self.en(V + 'masterMode.mode'), self.ship_names(),
+                           self.locomotion() if hasattr(self, 'locomotion') else '')
+        return format_mode(self.master_mode(), op)
 
     def kvs(self):
         gear = self.en(V + "flight.state.gear").replace("VEHICLE_COMPONENT_DEPLOYMENT_STATE_", "")
@@ -693,7 +766,9 @@ def betty_state(apex: dict | None) -> dict:
     """What the Betty section shows, from the bridge's apex message (defaults until the first one arrives)."""
     a = apex or {}
     b = a.get("betty") or {}
-    return {"muted": bool(a.get("muted")), "disabled": set(b.get("disabled") or []),
+    return {"radr_chime": b.get("radr_chime", True) is not False,
+            "radr_chime_style": b.get("radr_chime_style") if b.get("radr_chime_style") in ("f18_rwr", "whoop_rwr") else "f18_rwr",
+            "muted": bool(a.get("muted")), "disabled": set(b.get("disabled") or []),
             "volume": int(b.get("volume", 100)), "preset": b.get("preset") or "all", "known": bool(b),
             "pack": "standard", "voice": b.get("voice") or "hornet",
             "fx": betty_fx_layers(b.get("fx")),

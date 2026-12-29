@@ -12,3 +12,14 @@ compatibility_date = "2026-12-01"
 # REQUIRED_ROLE_ID = "org member role ID (optional)"
 # QRF_ROLE_ID = "1501585865837908159"
 # DISCORD_CLIENT_ID = "your Discord application ID"
+
+# ---- Wave 2 org relay (beacons, interdiction alerts, party fleet health, op rosters) ----
+# Shared state is kept in one SQLite-backed Durable Object. Without this binding the Worker still
+# answers /org/* but keeps state only in memory (lost on restart) - add it before sharing with the org.
+[[durable_objects.bindings]]
+name = "ORG_RELAY"
+class_name = "OrgRelay"
+
+[[migrations]]
+tag = "v1-org-relay"
+new_sqlite_classes = ["OrgRelay"]

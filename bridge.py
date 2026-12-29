@@ -610,8 +610,12 @@ class Hub:
                 "wingman": self.wingman.status() if getattr(self, "wingman", None) else None,
                 "demo": self.demo.status() if getattr(self, "demo", None) else None,
                 "qrf": self.qrf.compact() if getattr(self, "qrf", None) else None,
+                "shards": hub_shards_snapshot(self),
+                "bfs": getattr(self, "bfs", None),
+                "qrf_pins": getattr(self, "qrf_pins", None),
                 "combat": self.combat_snapshot() if hasattr(self, "combat_snapshot") else None,
-                "session": self.session_snapshot() if hasattr(self, "session_snapshot") else None}
+                "session": self.session_snapshot() if hasattr(self, "session_snapshot") else None,
+                "combat_mode": combat_mode_for(self).snapshot()}
 
     def combat_snapshot(self):
         fn = getattr(self, "_combat_fn", None)
@@ -1345,7 +1349,311 @@ def emote_groups() -> list:
     return [[g, [list(it) for it in items]] for g, items in dm.EMOTE_GROUPS]
 
 
+def hub_shards_snapshot(hub):
+    fn = getattr(hub, "shards_snapshot", None)
+    try:
+        return fn() if fn is not None else None
+    except Exception:
+        return None
+
+
+
+# --------------------------------------------------------------------------
+# COMBAT MODE: one-button Apex Combat Flight pre-flight toggle (FLIGHT view)
+# --------------------------------------------------------------------------
+COMBAT_STEP_S = 0.07          # gap between TriggerGameAction calls so SC processes each one
+_CM_FS = "vehicle.state.flight.settings."
+
+# key, label, telemetry paths, combat target, gRPC toggle action, words for ON / restored
+COMBAT_ITEMS = (
+    ("coupled", "Coupled", (_CM_FS + "ifcs_coupled.active", _CM_FS + "ifcsCoupled.active"), False,
+     "v_ifcs_vector_decoupling_toggle", "Decoupled", "Coupled"),
+    ("gsafe", "G-Safe", (_CM_FS + "ifcs_g_safe.active", _CM_FS + "ifcsGSafe.active"), False,
+     "v_ifcs_toggle_gforce_safety", "G-Safe OFF", "G-Safe"),
+    ("lag_pip", "Weapon Pip", ("weapons.settings.use_lag_pips", "weapons.settings.useLagPips"), False,
+     "v_weapon_pip_toggle_lead_lag", "Lead Pip", "Lag Pip"),
+    ("gimbals_locked", "Gimbals", ("weapons.settings.gimbals_locked", "weapons.settings.gimbalsLocked"), True,
+     "v_weapon_gimbals_state_toggle", "Fixed", "Gimbals"),
+    ("speed_limiter", "Speed Limiter", (_CM_FS + "ifcs_speed_limiter.active", _CM_FS + "ifcsSpeedLimiter.active"), False,
+     "v_ifcs_speed_limiter_toggle", "Spd Lim OFF", "Spd Lim"),
+    ("prox_assist", "Proximity Assist", (_CM_FS + "ifcs_proximity_assist.active", _CM_FS + "ifcsProximityAssist.active"), False,
+     "v_ifcs_proximity_assist_toggle", "Prox OFF", "Prox"),
+)
+_CM_BY_KEY = {it[0]: it for it in COMBAT_ITEMS}
+_CM_VERIFIED = ("coupled", "gsafe", "lag_pip", "gimbals_locked")     # always telemetry-checked
+_CM_NO_READBACK = ("speed_limiter", "prox_assist")                   # checked too when telemetry reports them
+_CM_CRUISE_DEFAULT = {"coupled": True, "gsafe": True}                # used on exit when there is no saved snapshot
+
+
+def _cm_demo_active(hub) -> bool:
+    d = getattr(hub, "demo", None)
+    try:
+        return bool(d is not None and d.status().get("active"))
+    except Exception:
+        return False
+
+
+class CombatMode:
+    """COMBAT MODE state + the telemetry-checked toggle sequence.
+
+    ON : remember the pilot's current settings (prior), then flip only what differs from the
+         Apex Combat setup (Decoupled, G-Safe OFF, Lead Pip, Gimbals Fixed, Speed Limiter OFF,
+         Proximity Assist OFF).
+    OFF: put back the saved prior settings (only the ones that differ now)."""
+
+    def __init__(self, hub: "Hub", step_s: float = COMBAT_STEP_S):
+        self.hub = hub
+        self.step_s = step_s
+        self.enabled = False
+        self.prior: dict | None = None
+        self.changed_on: dict = {}        # key -> value Combat Mode set it to (entry)
+        self.blind_flips: dict = {}       # no-readback keys flipped on entry while telemetry had no value
+        self.demo_vals: dict = {}         # simulated settings while Demo feeds (path -> value)
+        self.last_text = ""
+        self.lock = asyncio.Lock()
+
+    # -- telemetry ---------------------------------------------------------
+    def read(self, key):
+        st = self.hub.state or {}
+        for p in _CM_BY_KEY[key][2]:
+            v = st.get(p)
+            if isinstance(v, bool):
+                return v
+        return None
+
+    def snapshot(self) -> dict:
+        return {"enabled": self.enabled, "text": self.last_text,
+                "settings": {it[0]: self.read(it[0]) for it in COMBAT_ITEMS}}
+
+    def publish(self):
+        try:
+            self.hub.broadcast({"type": "combat_mode", "combat_mode": self.snapshot()})
+        except Exception:
+            pass
+
+    # -- demo simulation ---------------------------------------------------
+    def apply_demo_overlay(self):
+        """Demo regenerates its frame every tick, so re-apply the simulated toggle results."""
+        if not self.demo_vals or not _cm_demo_active(self.hub):
+            if self.demo_vals and not _cm_demo_active(self.hub):
+                self.demo_vals = {}
+            return
+        st = self.hub.state
+        if not any(k.startswith("vehicle.") for k in st):
+            return                                   # demo pilot is on foot: no ship telemetry
+        for p, v in self.demo_vals.items():
+            if p.startswith("weapons.") or p in st or p.replace(".active", ".enabled") in st:
+                if st.get(p) != v:
+                    st[p] = v
+                    self.hub._dirty[p] = v
+
+    def _demo_seed(self):
+        # demo frames carry no weapon settings: start from the cruise picture (gimbals free, lag pip)
+        for p, v in (("weapons.settings.gimbals_locked", False), ("weapons.settings.use_lag_pips", True)):
+            self.demo_vals.setdefault(p, v)
+        self.apply_demo_overlay()
+
+    # -- actions -----------------------------------------------------------
+    async def _fire(self, action: str) -> tuple[bool, str]:
+        hub = self.hub
+        if _cm_demo_active(hub):
+            return True, "demo"
+        gl = getattr(hub, "game_link", None)
+        ex = getattr(hub, "extras", None)
+        tele_ok = ex is None or (ex.settings.data["actions"].get("enabled", True) and ex.action_allowed(action))
+        if tele_ok and gl is not None and gl.has_action(action):
+            return await gl.trigger_action(action)
+        return False, f"{action}: unavailable (5.0 telemetry not connected)"
+
+    def _simulate(self, key, value):
+        if _cm_demo_active(self.hub):
+            self.demo_vals[_CM_BY_KEY[key][2][0]] = value
+
+    async def _set_to(self, key, want: bool, cur, changed: list, failed: list) -> bool:
+        it = _CM_BY_KEY[key]
+        ok, why = await self._fire(it[4])
+        if self.step_s > 0:
+            await asyncio.sleep(self.step_s)
+        if not ok:
+            failed.append(f"{it[1]} ({why})")
+            return False
+        new = want if cur is None else (not cur)
+        self._simulate(key, new)
+        changed.append(key)
+        return True
+
+    @staticmethod
+    def _word(key, value: bool) -> str:
+        it = _CM_BY_KEY[key]
+        if key == "coupled":
+            return "Coupled" if value else "Decoupled"
+        if key == "lag_pip":
+            return "Lag Pip" if value else "Lead Pip"
+        if key == "gimbals_locked":
+            return "Fixed" if value else "Gimbals Free"
+        base = {"gsafe": "G-Safe", "speed_limiter": "Spd Lim", "prox_assist": "Prox"}[key]
+        return f"{base} {'ON' if value else 'OFF'}"
+
+    # -- toggle ------------------------------------------------------------
+    async def set(self, enabled=None) -> dict:
+        async with self.lock:
+            want = (not self.enabled) if enabled is None else bool(enabled)
+            if want == self.enabled:
+                txt = "COMBAT MODE " + ("ON" if want else "OFF") + " · already " + ("on" if want else "off")
+                return {"ok": True, "enabled": self.enabled, "changed": [], "skipped": [], "failed": [],
+                        "text": txt, "combat_mode": self.snapshot()}
+            res = await (self._turn_on() if want else self._turn_off())
+            res["combat_mode"] = self.snapshot()
+            self.publish()
+            return res
+
+    async def _turn_on(self) -> dict:
+        if _cm_demo_active(self.hub):
+            self._demo_seed()
+        prior = {it[0]: self.read(it[0]) for it in COMBAT_ITEMS}
+        changed, skipped, failed = [], [], []
+        self.changed_on, self.blind_flips = {}, {}
+        for it in COMBAT_ITEMS:
+            key, target = it[0], it[3]
+            cur = prior[key]
+            if cur is None and key in _CM_NO_READBACK:
+                # no telemetry readback: flip once on entry, remember it so exit flips it back
+                if await self._set_to(key, target, None, changed, failed):
+                    self.blind_flips[key] = True
+                    self.changed_on[key] = target
+                continue
+            if cur is None:
+                skipped.append(f"{it[1]} (no telemetry)")
+                continue
+            if cur == target:
+                skipped.append(f"{it[1]} already {self._word(key, target)}")
+                continue
+            if await self._set_to(key, target, cur, changed, failed):
+                self.changed_on[key] = target
+        if failed and not changed:
+            self.last_text = "COMBAT MODE not changed · " + "; ".join(failed)
+            return {"ok": False, "enabled": False, "changed": [], "skipped": skipped, "failed": failed,
+                    "text": self.last_text, "error": self.last_text}
+        self.prior = prior
+        self.enabled = True
+        words = [self._word(k, self.changed_on[k]) for k in self.changed_on]
+        self.last_text = "COMBAT ON" + (" · " + ", ".join(words) if words else " · already set")
+        if failed:
+            self.last_text += " · failed: " + "; ".join(failed)
+        return {"ok": not failed, "enabled": True, "changed": changed, "skipped": skipped, "failed": failed,
+                "text": self.last_text}
+
+    async def _turn_off(self) -> dict:
+        if _cm_demo_active(self.hub):
+            self.apply_demo_overlay()
+        prior = self.prior
+        changed, skipped, failed = [], [], []
+        restored: dict = {}
+        for it in COMBAT_ITEMS:
+            key = it[0]
+            cur = self.read(key)
+            if prior is None:
+                if key in _CM_CRUISE_DEFAULT:
+                    want = _CM_CRUISE_DEFAULT[key]
+                elif key in self.changed_on or key in self.blind_flips:
+                    want = not self.changed_on.get(key, it[3])
+                else:
+                    skipped.append(f"{it[1]} unchanged by Combat Mode")
+                    continue
+            else:
+                want = prior.get(key)
+                if want is None:
+                    if key in self.blind_flips:
+                        want = not it[3]
+                    else:
+                        skipped.append(f"{it[1]} (no saved state)")
+                        continue
+            if cur is None and key in _CM_NO_READBACK:
+                # no readback: flip back only if Combat Mode flipped it on entry and it is still there
+                if key in self.blind_flips and key in self.changed_on:
+                    if await self._set_to(key, want, None, changed, failed):
+                        restored[key] = want
+                else:
+                    skipped.append(f"{it[1]} not flipped by Combat Mode")
+                continue
+            if cur is None:
+                if key in self.changed_on:
+                    if await self._set_to(key, want, None, changed, failed):
+                        restored[key] = want
+                else:
+                    skipped.append(f"{it[1]} (no telemetry)")
+                continue
+            if cur == want:
+                skipped.append(f"{it[1]} already {self._word(key, want)}")
+                continue
+            if await self._set_to(key, want, cur, changed, failed):
+                restored[key] = want
+        if failed and not changed:
+            # nothing restored and every attempt failed: stay ON so the pilot can retry
+            self.last_text = "COMBAT MODE still ON · " + "; ".join(failed)
+            return {"ok": False, "enabled": True, "changed": [], "skipped": skipped, "failed": failed,
+                    "text": self.last_text, "error": self.last_text}
+        self.enabled = False
+        self.prior = None
+        self.changed_on, self.blind_flips = {}, {}
+        words = [self._word(k, restored[k]) for k in restored]
+        self.last_text = "COMBAT MODE OFF" + (" · restored " + ", ".join(words) if words else " · nothing to restore")
+        if failed:
+            self.last_text += " · failed: " + "; ".join(failed)
+        return {"ok": not failed, "enabled": False, "changed": changed, "skipped": skipped, "failed": failed,
+                "text": self.last_text}
+
+
+def combat_mode_for(hub: "Hub") -> CombatMode:
+    cm = getattr(hub, "combat_mode", None)
+    if cm is None:
+        cm = hub.combat_mode = CombatMode(hub)
+        orig = hub.apply_frame
+
+        def apply_frame(obj, prefix: str = ""):
+            orig(obj, prefix)
+            cm.apply_demo_overlay()
+        hub.apply_frame = apply_frame
+    return cm
+
+
+async def _power_preset_send(hub: "Hub", data: dict) -> tuple[bool, str]:
+    """Send one queued preset step exactly as the websocket handler would have sent it."""
+    if data.get("type") == "action":
+        act_name = str(data.get("action_name", "")).strip()
+        fb_bind = str(data.get("fallback_bind") or "").strip()
+        gl = getattr(hub, "game_link", None)
+        ex = getattr(hub, "extras", None)
+        tele_ok = ex is None or (ex.settings.data["actions"].get("enabled", True)
+                                 and ex.action_allowed(act_name))
+        if tele_ok and gl is not None and gl.has_action(act_name):
+            ok, text = await gl.trigger_action(act_name, hold_ms=data.get("hold_ms"))
+        elif fb_bind and hub.keys is not None:
+            ok, text = await hub.keys.press(fb_bind, 1)
+        else:
+            ok, text = False, f"{act_name}: unavailable (5.0 telemetry not connected)"
+        log.info("action %s -> ok=%s (%s)", act_name, ok, text)
+        return ok, text
+    bind = str(data.get("bind", ""))
+    if hub.keys is None:
+        return False, "keypress fallback is off"
+    return await hub.keys.press(bind, 1)
+
+
+def power_pacer_for(hub: "Hub"):
+    """Bridge-side pacing / reordering / single-run lock for power preset recalls (see power_presets.PresetPacer)."""
+    pacer = getattr(hub, "power_pacer", None)
+    if pacer is None:
+        import power_presets as pp
+
+        async def sender(m):
+            return await _power_preset_send(hub, m)
+        pacer = hub.power_pacer = pp.PresetPacer(sender)
+    return pacer
+
+
 def make_app(hub: Hub) -> web.Application:
+    combat_mode_for(hub)
     def set_native(delta):
         set_native_dash(hub, delta)
 
@@ -1373,6 +1681,12 @@ def make_app(hub: Hub) -> web.Application:
                     await ws.send_str(json.dumps({"type": "action_result", "id": data.get("id"),
                                                   "ok": ok, "text": text}))
                 elif data.get("type") == "action":
+                    _paced = await power_pacer_for(hub).feed(data)
+                    if _paced is not None:
+                        await ws.send_str(json.dumps({"type": "action_result", "id": data.get("action_name"),
+                                                      "bind": data.get("fallback_bind") or None,
+                                                      "ok": _paced[0], "text": _paced[1]}))
+                        continue
                     act_name = str(data.get("action_name", "")).strip()
                     hold_ms = data.get("hold_ms")
                     fb_bind = str(data.get("fallback_bind") or "").strip()
@@ -1391,10 +1705,16 @@ def make_app(hub: Hub) -> web.Application:
                                                   "ok": ok, "text": text}))
                 elif data.get("type") == "emote":
                     from keysender import send_chat_command
-                    ok, text = await send_chat_command(hub.keys, data.get("cmd"))
+                    ok, text = await send_chat_command(hub.keys, data.get("cmd"), vg=getattr(hub, "vg", None))
                     await ws.send_str(json.dumps({"type": "emote_result", "cmd": data.get("cmd"), "ok": ok,
                                                   "text": text, **({} if ok else {"error": text})}))
                 elif data.get("type") == "key":
+                    _paced = await power_pacer_for(hub).feed(data)
+                    if _paced is not None:
+                        await ws.send_str(json.dumps({"type": "action_result", "id": None,
+                                                      "bind": str(data.get("bind", "")),
+                                                      "ok": _paced[0], "text": _paced[1]}))
+                        continue
                     bind = str(data.get("bind", ""))
                     times = int(data.get("times") or 1)
                     grpc_act = BIND_TO_GRPC_ACTION.get(bind) if times == 1 else None
@@ -1500,7 +1820,8 @@ def make_app(hub: Hub) -> web.Application:
 
     async def state(request):
         return web.json_response({"status": hub.status, "meta": hub.meta, "frames": hub.frames,
-                                  "actions": hub.actions, "state": hub.state})
+                                  "actions": hub.actions, "state": hub.state,
+                                  "combat_mode": combat_mode_for(hub).snapshot()})
 
     app = web.Application()
     app.router.add_get("/", index)
@@ -1552,7 +1873,7 @@ def make_app(hub: Hub) -> web.Application:
         except Exception:
             return web.json_response({"ok": False, "error": "bad json"}, status=400)
         cmd = body.get("cmd") if isinstance(body, dict) else None
-        ok, text = await send_chat_command(getattr(hub, "keys", None), cmd)
+        ok, text = await send_chat_command(getattr(hub, "keys", None), cmd, vg=getattr(hub, "vg", None))
         return web.json_response({"ok": ok, "cmd": cmd, "text": text, **({} if ok else {"error": text})})
 
     app.router.add_post("/api/emote", emote_post)
@@ -1616,12 +1937,75 @@ def make_app(hub: Hub) -> web.Application:
             lk = hub._nav_ping_lock = asyncio.Lock()
         return lk
 
-    async def showlocation_post(request):
-        import verseguide as vgm
-        async with _ping_lock():          # never overlaps an auto-ping
+    async def radar_ping(hub) -> tuple[bool, str, str]:
+        """Manual NAV PING: fire the pilot's own in-game radar ping action (v_invoke_ping).
+        Never opens or types into chat. SC 5.0 TriggerGameAction first, then the keypress fallback
+        using the keyboard bind for v_invoke_ping from the player's actionmaps (default Tab)."""
+        gl = getattr(hub, "game_link", None)
+        ex = getattr(hub, "extras", None)
+        tele_ok = ex is None or ex.settings.data["actions"].get("enabled", True)
+        why = ""
+        if tele_ok and gl is not None and gl.has_action("v_invoke_ping"):
+            ok, text = await gl.trigger_action("v_invoke_ping", hold_ms=150)
+            if ok:
+                return True, "Radar ping sent (v_invoke_ping)", "sc_api"
+            why = text
+        keys = getattr(hub, "keys", None)
+        if keys is not None and getattr(keys, "active", False):
+            combo = await asyncio.to_thread(_radar_ping_keyboard_combo)
+            if combo:
+                binds = getattr(keys, "binds", None)
+                if isinstance(binds, dict):
+                    try:
+                        from keysender import parse_combo
+                        binds["radar_ping"] = {"keys": parse_combo(combo), "hold": False, "taps": 1,
+                                               "label": combo, "verified": False}
+                    except Exception as e:
+                        return False, f"Radar ping keybind '{combo}' not usable ({e})", "none"
+                ok, text = await keys.press("radar_ping", 1)
+                if ok:
+                    return True, f"Radar ping sent ({combo})", "keybind"
+                why = text
+        return False, "Radar ping not sent: " + (why or "Star Citizen 5.0 telemetry not connected and no keybind fallback"), "none"
+
+    def _radar_ping_keyboard_combo() -> str:
+        try:
+            import inputwatch as iw
+            binds, _prod, _notes = iw.resolve_binds({"actions": ["v_invoke_ping"]})
+            for b in binds:
+                if b.startswith("kb"):
+                    combo = b.split("_", 1)[1].strip().lower()
+                    if combo:
+                        return combo
+        except Exception:
+            pass
+        return "tab"
+
+    async def nav_radar_ping_post(request):
+        async with _ping_lock():
             hub._nav_ping_t = time.monotonic()
-            ok, text = await vgm.send_showlocation(getattr(hub, "keys", None))
-        return web.json_response({"ok": ok, "cmd": "/showlocation", "text": text, **({} if ok else {"error": text})})
+            ok, text, via = await radar_ping(hub)
+        return web.json_response({"ok": ok, "cmd": "v_invoke_ping", "via": via, "text": text,
+                                  **({} if ok else {"error": text})})
+
+    async def showlocation_post(request):
+        # NAV never opens chat: the legacy /showlocation endpoint now fires the radar ping action instead.
+        return await nav_radar_ping_post(request)
+
+    async def nav_pos_fix_post(request):
+        """Manual-only NAV POS FIX: sends /showlocation into Star Citizen chat so the clipboard
+        watcher captures planetary lat/lon coordinates. Never runs automatically."""
+        vg, err = _vg_or_503()
+        if err:
+            return err
+        keys = getattr(hub, "keys", None)
+        if keys is None or not getattr(keys, "active", False):
+            return _nav_reply(vg, False, "POS FIX needs keypress fallback active while Star Citizen is focused")
+        async with _ping_lock():
+            hub._nav_ping_t = time.monotonic()
+            import verseguide as vgm
+            ok, text = await vgm.send_showlocation(keys, vg)
+        return _nav_reply(vg, ok, text, cmd="showlocation")
 
     def _nav_reply(vg, ok, text, status_bad=400, **extra):
         vg._dirty = False
@@ -1729,6 +2113,8 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_post("/api/verseguide/reconnect", vg_reconnect)
     app.router.add_post("/api/verseguide/settings", vg_settings)
     app.router.add_post("/api/showlocation", showlocation_post)
+    app.router.add_post("/api/nav/radar-ping", nav_radar_ping_post)
+    app.router.add_post("/api/nav/pos-fix", nav_pos_fix_post)
     app.router.add_post("/api/chat-toggle", chat_toggle_post)
     app.router.add_post("/api/nav/poi", nav_poi_post)
     app.router.add_post("/api/nav/target", nav_target_post)
@@ -1994,7 +2380,39 @@ def make_app(hub: Hub) -> web.Application:
         res = await _qrf().send_alert(dict(hub.state), _vg_snap(), test=bool(body.get("test")),
                                       note=str(body.get("note") or "")[:300], combat=hub.combat_snapshot())
         hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
+        if res.get("ok") and not body.get("test"):
+            # also drop a QRF pin on every orgmate's NAV / mini radar (Org Relay beacon, 15 min)
+            pin = await _publish_qrf_pin()
+            res = {**res, "nav_pin": pin}
         return web.json_response(res, status=200 if res.get("ok") else (429 if res.get("cooldown") else 409))
+
+    async def _publish_qrf_pin():
+        import org_relay as _orgm
+        cli = getattr(hub, "_org_shards_client", None)
+        if cli is None:
+            return {"ok": False, "error": "Org Relay not available"}
+        try:
+            if await asyncio.to_thread(cli.mode) not in ("relay", "demo", "test"):
+                return {"ok": False, "error": "Org Relay not connected"}
+        except Exception as e:
+            return {"ok": False, "error": type(e).__name__}
+        vg = _vg_snap() or {}
+        spot = vg.get("spot") or {}
+        loc = {"body": spot.get("body_name") or vg.get("body") or "",
+               "lat": spot.get("lat_deg"), "lon": spot.get("lon_deg")}
+        if loc["lat"] is None or loc["lon"] is None:
+            loc.pop("lat", None)
+            loc.pop("lon", None)
+        st = hub.state or {}
+        ship = str(st.get("vehicle.state.name") or "").replace("_", " ")
+        try:
+            cs = cli.callsign()
+        except Exception:
+            cs = ""
+        pin = await asyncio.to_thread(_orgm.publish_qrf_pin, cli, loc, ship, cs)
+        if pin.get("ok"):
+            hub._qrf_pins_at = 0.0
+        return pin
 
     async def wingman_install_skill(request):
         import wingman_bridge as wb
@@ -2089,6 +2507,97 @@ def make_app(hub: Hub) -> web.Application:
             pitch = betty.cfg.get("pitch_st", 0) if betty else 0
         f = _apex.apply_voice_fx(f, fx, pitch_st=_apex.normalize_pitch(pitch))
         return web.FileResponse(f, headers={"Content-Type": "audio/wav", "Cache-Control": "no-store"})
+
+    # ---- Shard tracker + shard-hop checklist (shard_tracker.py, fed by the Game.log watcher)
+    def _shard_tracker():
+        gl = getattr(hub, "gamelog", None)
+        return getattr(gl, "shard_tracker", None) if gl is not None else None
+
+    def _shards_snapshot():
+        st = _shard_tracker()
+        snap = st.snapshot() if st is not None else {"ok": False, "current": None, "repeat_warning": None,
+                                                    "history": [], "version": 0, "log_found": False}
+        try:
+            import shard_tracker as _stm
+            _stm.publish_current(st)
+        except Exception:
+            pass
+        org = dict(getattr(hub, "org_shards", None) or {"ok": False, "connected": False, "shards": []})
+        if st is not None and org.get("shards"):
+            # show friendly shard names the local checklist already learned for org shards
+            groups = []
+            for g in org.get("shards") or []:
+                g = dict(g) if isinstance(g, dict) else g
+                if isinstance(g, dict) and not g.get("friendly_name"):
+                    try:
+                        fn_ = st.friendly_name_of(g.get("shard_id"))
+                    except Exception:
+                        fn_ = ""
+                    if fn_:
+                        g["friendly_name"] = fn_
+                groups.append(g)
+            org["shards"] = groups
+        snap["org_shards"] = org
+        return snap
+    hub.shards_snapshot = _shards_snapshot
+
+    async def _shards_body(request):
+        try:
+            b = await request.json()
+            return b if isinstance(b, dict) else {}
+        except Exception:
+            return {}
+
+    async def shards_get(request):
+        if request.query.get("org") == "1":
+            await _org_shards_refresh(force=True)
+        return web.json_response(_shards_snapshot(), headers={"Cache-Control": "no-store"})
+
+    async def shards_tag(request):
+        st = _shard_tracker()
+        body = await _shards_body(request)
+        if st is None:
+            return web.json_response({"ok": False, "error": "Shard tracker unavailable"}, status=503)
+        res = await asyncio.to_thread(st.tag, body.get("shard_id"), body.get("status"),
+                                      body.get("note") if "note" in body else None,
+                                      body.get("checked") if "checked" in body else None)
+        snap = _shards_snapshot()
+        hub.broadcast({"type": "shards", "shards": snap})
+        return web.json_response({**res, "shards": snap}, status=200 if res.get("ok") else 400)
+
+    async def shards_clear(request):
+        st = _shard_tracker()
+        body = await _shards_body(request)
+        if st is None:
+            return web.json_response({"ok": False, "error": "Shard tracker unavailable"}, status=503)
+        res = await asyncio.to_thread(st.clear, body.get("shard_id") or None)
+        snap = _shards_snapshot()
+        hub.broadcast({"type": "shards", "shards": snap})
+        return web.json_response({**res, "shards": snap}, status=200 if res.get("ok") else 400)
+
+    app.router.add_get("/api/shards", shards_get)
+    app.router.add_post("/api/shards/tag", shards_tag)
+    app.router.add_post("/api/shards/clear", shards_clear)
+
+    async def combat_mode_get(request):
+        return web.json_response({"ok": True, "combat_mode": combat_mode_for(hub).snapshot(),
+                                  "enabled": combat_mode_for(hub).enabled})
+
+    async def combat_mode_post(request):
+        body = await _body(request)
+        en = body.get("enabled")
+        if en is not None and not isinstance(en, bool):
+            if isinstance(en, str) and en.strip().lower() in ("true", "false", "on", "off", "1", "0"):
+                en = en.strip().lower() in ("true", "on", "1")
+            else:
+                en = None
+        res = await combat_mode_for(hub).set(en)
+        log.info("combat mode -> enabled=%s changed=%s skipped=%s", res.get("enabled"), res.get("changed"),
+                 res.get("skipped"))
+        return web.json_response(res, status=200 if res.get("ok") else 503)
+
+    app.router.add_get("/api/flight/combat-mode", combat_mode_get)
+    app.router.add_post("/api/flight/combat-mode", combat_mode_post)
 
     app.router.add_get("/api/demo", demo_get)
     app.router.add_get("/api/betty/sound/{clip}", betty_sound)
@@ -2194,11 +2703,16 @@ async def verseguide_push_loop(hub: "Hub", hz: float = 10.0):
             log.debug("verseguide push: %s", e)
 
 
+AUTOPING_MAX_MISSES = 2
+
+
 async def nav_autoping_loop(hub: "Hub"):
-    """Optional AUTO-PING: every autoping_s seconds type /showlocation, only while StarCitizen.exe is
-    focused (never steals focus back), never in Demo mode, never overlapping a manual ping."""
+    """Optional AUTO POS loop (OFF by default). When toggled to 30s/60s, pastes /showlocation (never types
+    letters) only while StarCitizen.exe is the foreground window. A ping with no fix doubles the wait;
+    AUTOPING_MAX_MISSES in a row turns AUTO POS off and shows "CHAT DIDN'T OPEN · AUTO POS PAUSED"."""
     import verseguide as vgm
     waited = 0.0
+    misses = 0
     while True:
         await asyncio.sleep(1.0)
         try:
@@ -2206,6 +2720,7 @@ async def nav_autoping_loop(hub: "Hub"):
             iv = int(getattr(vg, "autoping_s", 0) or 0) if vg is not None else 0
             if iv <= 0:
                 waited = 0.0
+                misses = 0
                 continue
             waited += 1.0
             if waited < iv:
@@ -2233,7 +2748,21 @@ async def nav_autoping_loop(hub: "Hub"):
                 continue                                   # a manual ping just happened / is running
             async with lk:
                 hub._nav_ping_t = time.monotonic()
-                await vgm.send_showlocation(keys)
+                r = await vgm.send_showlocation_ex(keys, vg)
+            if r.get("fix"):
+                misses = 0
+            elif r.get("sent") or r.get("miss"):
+                misses += 1
+                log.warning("NAV AUTO POS: no fix from ping (%d in a row): %s", misses, r.get("text"))
+                if misses >= AUTOPING_MAX_MISSES:
+                    misses = 0
+                    vg.set_autoping(0)
+                    vg.ping_note = vgm.PING_MISS_NOTE
+                    vg._touch()
+                    log.warning("NAV: chat didn't open, AUTO POS paused")
+                    hub.broadcast({"type": "verseguide", "vg": vg.snapshot()})
+                else:
+                    waited = -float(iv)                    # back off: next try after twice the interval
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -2481,8 +3010,277 @@ async def main_async(args):
         import wingman_bridge
         hub.wingman = wingman_bridge.WingmanBridge()
         hub.wingman.start(on_change=lambda st: hub.broadcast({"type": "wingman", "wingman": st}))
+
     except Exception:
         hub.wingman = None
+    # ---- Active Org Shards presence + shard broadcasts
+    hub.org_shards = {"ok": False, "connected": False, "shards": []}
+    hub._org_shards_client = None
+    try:
+        import org_relay as _orgm
+        hub._org_shards_client = _orgm.OrgClient()
+    except Exception:
+        hub._org_shards_client = None
+    hub._org_shards_at = 0.0
+
+    async def _org_shards_refresh(force=False):
+        cli = getattr(hub, "_org_shards_client", None)
+        if cli is None:
+            return
+        if not force and time.time() - hub._org_shards_at < 30.0:
+            return
+        hub._org_shards_at = time.time()
+        try:
+            mode = await asyncio.to_thread(cli.mode)
+            if mode != "relay":
+                hub.org_shards = {"ok": False, "connected": False, "mode": mode, "shards": []}
+                return
+            res = await asyncio.to_thread(cli.shards)
+            hub.org_shards = {"ok": bool(res.get("ok")), "connected": True, "mode": mode,
+                              "shards": res.get("shards") or [], "error": "" if res.get("ok") else "Relay error"}
+        except Exception:
+            hub.org_shards = {"ok": False, "connected": False, "shards": []}
+    hub.org_shards_refresh = _org_shards_refresh
+
+    async def _shard_loop():
+        last_ver = -1
+        last_beat = 0.0
+        last_beat_shard = None
+        last_beat_friendly = None
+        while True:
+            await asyncio.sleep(2.0)
+            try:
+                fn = getattr(hub, "shards_snapshot", None)
+                if fn is None:
+                    continue
+                st = _shard_tracker_main()
+                ver = st.version if st is not None else 0
+                cli = getattr(hub, "_org_shards_client", None)
+                cur_sid = st.current_id if (st is not None and st.in_pu) else ""
+                cur_friendly = ""
+                if cur_sid:
+                    try:
+                        cur_friendly = st.friendly_name_of(cur_sid)
+                    except Exception:
+                        cur_friendly = ""
+                if cli is not None and (cur_sid != last_beat_shard or cur_friendly != last_beat_friendly
+                                        or time.time() - last_beat > 60.0):
+                    try:
+                        if await asyncio.to_thread(cli.mode) == "relay":
+                            if cur_sid:
+                                import shard_tracker as _stm
+                                info = _stm.parse_shard_id(cur_sid)
+                                ship = str(hub.state.get("vehicle.name") or "")
+                                friendly = ""
+                                try:
+                                    friendly = st.friendly_name_of(cur_sid)
+                                except Exception:
+                                    friendly = ""
+                                if friendly and hasattr(cli, "call") and hasattr(cli, "_me"):
+                                    # friendly_name rides along in the heartbeat payload (relays that do not
+                                    # know the field ignore it)
+                                    await asyncio.to_thread(cli.call, "POST", "/org/shards/heartbeat", cli._me({
+                                        "shard_id": cur_sid, "short": info["short"], "region": info["region"],
+                                        "ship": ship, "location": {}, "friendly_name": friendly}))
+                                else:
+                                    await asyncio.to_thread(cli.shards_heartbeat, cur_sid, info["short"], info["region"], ship, {})
+                                last_beat_friendly = friendly
+                            elif last_beat_shard:
+                                await asyncio.to_thread(cli.shards_heartbeat, "")
+                            if not cur_sid:
+                                last_beat_friendly = ""
+                            hub._org_shards_at = 0.0
+                    except Exception:
+                        pass
+                    last_beat, last_beat_shard = time.time(), cur_sid
+                await _org_shards_refresh()
+                if ver != last_ver:
+                    last_ver = ver
+                    hub.broadcast({"type": "shards", "shards": fn()})
+            except Exception as e:
+                log.debug("shard loop: %s", type(e).__name__)
+
+
+    async def _queue_shard_loop():
+        """Read the friendly shard name from the GAME SERVER QUEUE dialog (queue-box OCR).
+
+        Low cost: only captures while the tracker is in the menu / loading or the live shard has no
+        friendly name, every ~3 s, through the headless target_ocr worker subprocess. Never raises."""
+        try:
+            import shard_tracker as _stm
+            mod = _stm.queue_ocr()
+            if mod is None:
+                return
+            reader = mod.QueueShardReader()
+        except Exception:
+            return
+        hub.queue_shard_reader = reader
+        last_name = ""
+        failures = 0
+        try:
+            while True:
+                await asyncio.sleep(3.0 if failures < 3 else 15.0)
+                try:
+                    st = _shard_tracker_main()
+                    if st is None:
+                        continue
+                    demo = getattr(hub, "demo", None)
+                    if demo is not None and demo.status().get("active"):
+                        reader.close_if_idle()
+                        continue
+                    if not st.needs_friendly_name():
+                        reader.close_if_idle()
+                        last_name = ""
+                        continue
+                    res = await asyncio.to_thread(reader.read)
+                    if not res.get("ok"):
+                        failures += 1
+                        continue
+                    failures = 0
+                    name = res.get("name") or ""
+                    if not name:
+                        last_name = ""
+                        continue
+                    out = st.set_friendly_name(name)
+                    if name != last_name:
+                        last_name = name
+                        log.info("queue OCR: friendly shard name %s%s", name,
+                                 (" -> " + out["attached"]) if out.get("attached") else " (pending join)")
+                    if out.get("changed"):
+                        fn = getattr(hub, "shards_snapshot", None)
+                        if fn is not None:
+                            hub.broadcast({"type": "shards", "shards": fn()})
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    failures += 1
+                    log.debug("queue shard OCR: %s", type(e).__name__)
+        finally:
+            reader.close()
+
+    def _shard_tracker_main():
+        gl = getattr(hub, "gamelog", None)
+        return getattr(gl, "shard_tracker", None) if gl is not None else None
+
+
+    # ---- Blue-Force Squadron: heartbeat own telemetry to the Org Relay + poll wingmen (~3 s)
+    hub.bfs = None
+    hub.qrf_pins = None
+    hub._qrf_pins_at = 0.0
+    hub._qrf_pins_raw = []
+
+    def _bfs_own_payload():
+        import bfs as _bfs
+        st = hub.state or {}
+        def num(k):
+            try:
+                v = st.get(k)
+                return None if v is None else float(v)
+            except (TypeError, ValueError):
+                return None
+        faces = [num(f"vehicle.state.shields.faces.{i}") for i in range(4)]
+        faces = [f for f in faces if f is not None]
+        lvl = num("vehicle.state.shields.level")
+        shields = lvl * 100.0 if lvl is not None else (sum(faces) / len(faces) * 100.0 if faces else None)
+        hull = num("vehicle.state.health")
+        vg = getattr(hub, "vg", None)
+        spot = {}
+        try:
+            spot = (vg.snapshot() or {}).get("spot") or {} if vg is not None else {}
+        except Exception:
+            spot = {}
+        hdg = num("vehicle.state.flight.instruments.heading")
+        locked = False
+        try:
+            gl = getattr(hub, "gamelog", None)
+            evs = (gl.snapshot() or {}).get("events") or [] if gl is not None and hasattr(gl, "snapshot") else []
+            now = time.time()
+            locked = any(isinstance(e, dict) and e.get("kind") == "missile_lock"
+                         and now - float(e.get("ts_unix") or 0) < 8.0 for e in evs)
+        except Exception:
+            locked = False
+        downed = str(st.get("actor.state.is_dead") or "").lower() in ("true", "1")
+        cli = getattr(hub, "_org_shards_client", None)
+        callsign = ""
+        try:
+            callsign = cli.callsign() if cli is not None else ""
+        except Exception:
+            callsign = ""
+        return _bfs.clean_member({
+            "callsign": callsign, "ship": str(st.get("vehicle.state.name") or "").replace("_", " "),
+            "lat": spot.get("lat_deg"), "lon": spot.get("lon_deg"), "alt_m": spot.get("alt_m"),
+            "body": spot.get("body_name") or "", "hdg": hdg,
+            "shields_pct": shields, "hull_pct": None if hull is None else hull * 100.0,
+            "mode": str(st.get("vehicle.state.master_mode.mode") or ""), "locked": locked, "downed": downed,
+        })
+
+    async def _bfs_loop():
+        import bfs as _bfs
+        while True:
+            await asyncio.sleep(3.0)
+            try:
+                d = getattr(hub, "demo", None)
+                if d is not None and d.status().get("active"):
+                    snap = _bfs.demo_snapshot()
+                else:
+                    cli = getattr(hub, "_org_shards_client", None)
+                    if cli is None or await asyncio.to_thread(cli.mode) != "relay":
+                        snap = {"ok": False, "connected": False, "members": [], "own": None}
+                    else:
+                        own = _bfs_own_payload()
+                        own.pop("uid", None)
+                        await asyncio.to_thread(cli.bfs_heartbeat, own)
+                        res = await asyncio.to_thread(cli.bfs)
+                        snap = {"ok": bool(res.get("ok")), "connected": True,
+                                "members": res.get("members") or [], "own": res.get("own") or own,
+                                "ttl_s": _bfs.BFS_TTL_S}
+                if snap != hub.bfs:
+                    hub.bfs = snap
+                    hub.broadcast({"type": "bfs", "bfs": snap})
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.debug("bfs loop: %s", type(e).__name__)
+
+    if getattr(hub, "gamelog", None) is not None:
+        tasks.append(asyncio.create_task(_shard_loop()))
+        tasks.append(asyncio.create_task(_queue_shard_loop()))
+    tasks.append(asyncio.create_task(_bfs_loop()))
+
+    async def _qrf_pin_loop():
+        """Poll Org Relay beacons (~5 s) for orgmates' QRF / MAYDAY pins; expire them after 15 min."""
+        import org_relay as _orgm
+        while True:
+            await asyncio.sleep(2.0)
+            try:
+                d = getattr(hub, "demo", None)
+                demo = d is not None and d.status().get("active")
+                now = time.time()
+                if demo:
+                    pins = _orgm.demo_qrf_pins(now)
+                else:
+                    cli = getattr(hub, "_org_shards_client", None)
+                    if cli is None or await asyncio.to_thread(cli.mode) not in ("relay", "demo", "test"):
+                        hub._qrf_pins_raw = []
+                    elif now - hub._qrf_pins_at >= 5.0:
+                        hub._qrf_pins_at = now
+                        res = await asyncio.to_thread(cli.beacons)
+                        if res.get("ok"):
+                            hub._qrf_pins_raw = res.get("beacons") or []
+                    members = ((hub.bfs or {}).get("members") or []) if isinstance(hub.bfs, dict) else []
+                    pins = _orgm.qrf_pins_from_beacons(hub._qrf_pins_raw, now, members)
+                snap = {"pins": pins, "demo": bool(demo)}
+                if snap != hub.qrf_pins and (pins or (hub.qrf_pins or {}).get("pins")):
+                    hub.qrf_pins = snap
+                    hub.broadcast({"type": "qrf_pins", "qrf_pins": snap})
+                elif hub.qrf_pins is None:
+                    hub.qrf_pins = snap
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                log.debug("qrf pin loop: %s", type(e).__name__)
+
+    tasks.append(asyncio.create_task(_qrf_pin_loop()))
     hub.shutdown_event = asyncio.Event()
     shutdown_waiter = asyncio.create_task(hub.shutdown_event.wait())
     all_tasks = [shutdown_waiter, *tasks]

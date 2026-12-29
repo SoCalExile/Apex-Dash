@@ -350,11 +350,16 @@ def vgm_dist_moved(est, fix, radius) -> bool:
 def fmt_dist(m) -> str:
     if m is None:
         return "—"
-    if m < 1000:
+    a = abs(m)
+    if a < 1000:
         return f"{m:,.0f} m"
-    if m < 100_000:
+    if a < 100_000:
         return f"{m / 1000:,.1f} km"
-    return f"{m / 1000:,.0f} km"
+    if a < 1_000_000:
+        return f"{m / 1000:,.0f} km"
+    if a < 1_000_000_000:
+        return f"{m / 1_000_000:,.1f} Mm"
+    return f"{m / 1_000_000_000:,.2f} Gm"
 
 
 def fmt_eta(s) -> str:
@@ -366,7 +371,7 @@ def fmt_eta(s) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
-# ------------------------------------------------------------------ clipboard (READ-ONLY)
+# ------------------------------------------------------------------ clipboard (read; written only by the /showlocation paste)
 def read_clipboard_text():
     """Return the Windows clipboard text, or None. Strictly read-only: opens, copies the
     CF_UNICODETEXT string, closes. Never empties or writes the clipboard."""
@@ -412,6 +417,71 @@ def read_clipboard_text():
             kernel32.GlobalUnlock(h)
     finally:
         user32.CloseClipboard()
+
+
+def write_clipboard_text(text) -> bool:
+    """Put text on the Windows clipboard (CF_UNICODETEXT). Used only by the /showlocation paste and to
+    restore what was there before it. Returns False if the clipboard couldn't be opened."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                       wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    user32.DestroyWindow.restype = wintypes.BOOL
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalFree.restype = wintypes.HGLOBAL
+    data = (str(text) + "\0").encode("utf-16-le")
+    hwnd = user32.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)   # hidden owner
+    try:
+        opened = False
+        for _ in range(10):
+            if user32.OpenClipboard(hwnd):
+                opened = True
+                break
+            time.sleep(0.02)
+        if not opened:
+            return False
+        try:
+            if not user32.EmptyClipboard():
+                return False
+            h = kernel32.GlobalAlloc(0x0002, len(data))          # GMEM_MOVEABLE
+            if not h:
+                return False
+            p = kernel32.GlobalLock(h)
+            if not p:
+                kernel32.GlobalFree(h)
+                return False
+            ctypes.memmove(p, data, len(data))
+            kernel32.GlobalUnlock(h)
+            if not user32.SetClipboardData(13, h):                # CF_UNICODETEXT; the system owns h now
+                kernel32.GlobalFree(h)
+                return False
+            return True
+        finally:
+            user32.CloseClipboard()
+    finally:
+        if hwnd:
+            user32.DestroyWindow(hwnd)
 
 
 def _body_from_state(state: dict):
@@ -540,6 +610,244 @@ def body_from_radius(radius_m) -> str | None:
     if len(cands) > 1 and cands[1][0] - cands[0][0] < 0.01:
         return None                          # e.g. Hurston vs microTech (both 1000 km)
     return cands[0][1]
+
+
+
+# ------------------------------------------------------------------ 3D / deep-space pins (NB-64)
+# /showlocation x/y/z are metres in the zone's own frame: centred on the planet/moon while you are
+# in its zone, centred on the star (system frame) out in open space. Straight-line 3D distances are
+# only meaningful between two points captured in the SAME frame, so every fix / pin remembers its
+# frame ("body:<key>" or "sys:<system>").
+DEEP_SPACE_FACTOR = 2.5          # farther than 2.5x the body radius from its centre = left the body
+DEEP_SPACE_MIN_M = 5_000_000.0   # no known body: farther than 5,000 km from the origin = deep space
+SPACE_ROUTE_M = 2_500_000.0      # straight-line legs longer than 2,500 km use 3D guidance
+QT_CUE_M = 10_000_000.0          # farther than 10 Mm from a pin on a body = suggest a QT jump
+TREND_MIN_M = 50.0               # distance change between pings below this = holding
+_SPACE_WORDS = {"space", "deepspace", "openspace"}
+_BODY_SYSTEM = {}
+for _k in _BODY_TABLE:
+    if _k.startswith("nyx") or _k == "delamar":
+        _BODY_SYSTEM[_k] = "nyx"
+    elif _k.startswith("ellis"):
+        _BODY_SYSTEM[_k] = "ellis"
+    elif _k in {"pyro1", "monox", "bloom", "pyro4", "pyro5", "ignis", "vatra", "adir", "fairo",
+                "fuego", "vuur", "terminus"}:
+        _BODY_SYSTEM[_k] = "pyro"
+    else:
+        _BODY_SYSTEM[_k] = "stanton"
+
+
+def system_of(name) -> str | None:
+    """Star system of a zone / body name: 'Nyx' -> 'nyx', 'Stanton2_Daymar' -> 'stanton', 'Nyx I' -> 'nyx'."""
+    if not name:
+        return None
+    n = _norm_body(name)
+    if n in _SYSTEMS:
+        return n
+    if n.endswith("system") and n[:-6] in _SYSTEMS:
+        return n[:-6]
+    for t in [t.lower() for t in re.split(r"[^A-Za-z0-9]+", str(name)) if t]:
+        if t in _SYSTEMS:
+            return t
+        m = re.match(r"([a-z]+)\d", t)
+        if m and m.group(1) in _SYSTEMS:
+            return m.group(1)
+    bk = body_key(name)
+    return _BODY_SYSTEM.get(bk) if bk else None
+
+
+def is_system_zone(name) -> bool:
+    """True for a zone that is the system root / open space ('Nyx', 'Stanton', 'Space'), not a planet/moon."""
+    if not name:
+        return False
+    n = _norm_body(name)
+    if n in _SYSTEMS or n in _SPACE_WORDS:
+        return True
+    return n.endswith("system") and n[:-6] in _SYSTEMS
+
+
+def xyz_of(d) -> tuple | None:
+    if not isinstance(d, dict):
+        return None
+    vals = tuple(_num(d.get(k)) for k in ("x", "y", "z"))
+    return None if any(v is None for v in vals) else vals
+
+
+def is_deep_space(zone, radius_m) -> bool:
+    """Deep space = system-root / open-space zone, or a 3D radius far beyond the zone body's orbital range."""
+    r = _num(radius_m)
+    if is_system_zone(zone):
+        return True
+    bk = body_key(zone)
+    if bk and bk in _BODY_TABLE:
+        return bool(r is not None and r > DEEP_SPACE_FACTOR * float(_BODY_TABLE[bk][1]))
+    if r is None:
+        return False
+    if body_from_radius(r):
+        return False                      # no zone, but the radius matches a planet/moon surface
+    return r > DEEP_SPACE_MIN_M
+
+
+def coord_frame(zone, radius_m, deep=None) -> str | None:
+    """Coordinate frame of a /showlocation point: 'body:<key>' (planet/moon centred) or 'sys:<system>'/'sys:?'."""
+    deep = is_deep_space(zone, radius_m) if deep is None else bool(deep)
+    if is_system_zone(zone):
+        return "sys:" + (system_of(zone) or "?")
+    bk = body_key(zone)
+    if bk:
+        return "body:" + bk
+    if not zone:
+        guess = body_from_radius(radius_m)
+        if guess and not deep:
+            return "body:" + guess
+    if deep:
+        return "sys:" + (system_of(zone) or "?")
+    if zone:
+        return "zone:" + _norm_body(zone)
+    return None
+
+
+def frames_match(a, b) -> bool:
+    """Same frame, or two system frames where at least one system is unknown."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return a.startswith("sys:") and b.startswith("sys:") and "sys:?" in (a, b)
+
+
+def dist_3d(a, b) -> float:
+    return math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2)
+
+
+def fmt_signed_dist(m) -> str:
+    if m is None:
+        return "—"
+    return ("+" if m > 0 else "-" if m < 0 else "") + fmt_dist(abs(m))
+
+
+def annotate_point(d: dict, zone=None) -> dict:
+    """Add zone / deep_space / frame to a fix or POI that has x, y, z (in place)."""
+    xyz = xyz_of(d)
+    if xyz is None:
+        d.pop("deep_space", None)
+        d.pop("frame", None)
+        return d
+    z = zone if zone is not None else (d.get("zone") or d.get("body"))
+    r = math.sqrt(xyz[0] ** 2 + xyz[1] ** 2 + xyz[2] ** 2)
+    if z:
+        d["zone"] = str(z)[:64]
+    d["deep_space"] = is_deep_space(z, r)
+    fr = coord_frame(z, r, d["deep_space"])
+    if fr:
+        d["frame"] = fr
+    else:
+        d.pop("frame", None)
+    return d
+
+
+# ------------------------------------------------------------------ system-frame /showlocation (SC 5.0)
+# Since 5.0, /showlocation on some bodies (seen on Nyx I) copies STAR-SYSTEM coordinates with no Zone
+# line, e.g. "Coordinates: x:6468548153.80 y:-3793813014.84 z:-14327.48". Treating those as planet
+# centred gave lat ~0 / lon ~-30 and snapped the dead-reckoned marker back on every fix. A system-frame
+# point within SYS_FIX_RANGE body radii of a known body is converted into that body's own rotating
+# frame (the StarMap body-fixed x/y/z the POI database and PlanetFab maps use: lon = atan2(y, x)) with
+# the community formula (Valalol/Star-Citizen-Navigation backend.py, Murphy's ArkNav):
+#   rotation state = (0.1 / RotationSpeed_h * (now - 2020-01-01 UTC) + RotationAdjustment) mod 360 deg
+#   local = Rz(-state) * (p - body centre)
+# Body centres / rotation: https://starmap.space/api/v4/oc/ (XCoord/YCoord/ZCoord m, RotationSpeedX
+# h per turn, RotationAdjustmentX deg); radii come from _BODY_TABLE. Bodies whose data is suspect
+# (non-identity orientation such as Delamar, misplaced Pyro IV) are left out.
+ROT_REF_EPOCH = 1577836800.0     # 2020-01-01T00:00:00Z
+SYS_FIX_RANGE = DEEP_SPACE_FACTOR
+_BODY_ORBIT = {
+    # key: (system, centre x, y, z [m, system frame], rotation period [h], rotation adjustment [deg])
+    "aberdeen": ("stanton", 12905757636, 40955550, 0, 2.5999999, 288.98119758),  # Updated Alpha 4.1
+    "adir": ("pyro", -3815641311.4, -42729093564, 0, 2.3699999, 281.86974173),  # Updated Alpha 4.1
+    "arccorp": ("stanton", 18587664740, -22151916920, 0, 3.1099999, 178.71797477),  # Updated Alpha 4.1
+    "arial": ("stanton", 12892673308, -31476128, 0, 5.51000023, 23.73834708),  # Updated Alpha 4.1
+    "bloom": ("pyro", -16103894579.6, 7587938798.8, 0, 5.0300002, 199.58337361),  # Updated Alpha 4.0.2
+    "calliope": ("stanton", 22398369308, 37168840679, 0, 4.59000015, 204.33501764),  # Updated Alpha 4.1
+    "cellin": ("stanton", -18987611119, -2709009661, 0, 4.44999981, 30.53055167),  # Updated Alpha 4.1
+    "clio": ("stanton", 22476728221, 37091020074, 0, 3.25, 15.42009895),  # Updated Alpha 4.1
+    "crusader": ("stanton", -18962176000, -2664960000, 0, 5.0999999, 242.31134234),  # Updated Alpha 3.24.2
+    "daymar": ("stanton", -18930539540, -2610158765, 0, 2.48000002, 117.48224842),  # Updated Alpha 4.1
+    "euterpe": ("stanton", 22488109736, 37081123565, 0, 4.28000021, 162.55387469),  # Updated Alpha 4.1
+    "fairo": ("pyro", -3946435046.9, -42879838720.2, 0, 5.0799999, 354.57655996),  # Updated Alpha 4.1
+    "fuego": ("pyro", -3780112370.1, -42827196064.9, 0, 0, 255.33180248),  # Updated Alpha 4.1
+    "hurston": ("stanton", 12850457093, 0, 0, 2.48000002, 117.48148217),  # Updated Alpha 4.1
+    "ignis": ("pyro", -3965335404.7, -42774798744.9, 0, 3.4400001, 340.61587147),  # Updated Alpha 4.1
+    "ita": ("stanton", 12830194716, 114913608, 0, 4.8499999, 233.81845321),  # Updated Alpha 4.1
+    "lyria": ("stanton", 18703607170, -22121650134, 0, 6.42999983, 175.38340832),  # Updated Alpha 4.1
+    "magda": ("stanton", 12792686359, -74464581, 0, 1.94000006, 207.21681739),  # Updated Alpha 4.1
+    "microtech": ("stanton", 22462085252, 37185744964, 0, 4.11999999, 221.62092679),  # Updated Alpha 4.7
+    "monox": ("pyro", 6057267168.1, -8724931116.6, 0, 3.1099999, 178.71904159),  # Updated Alpha 4.0.2
+    "nyx1": ("nyx", 6469339219.763, -3794425469.167, 0, 2.48, 117.37874734),  # Updated Alpha 5.0
+    "nyx2": ("nyx", -3591210930.5393, 9866771446.5951, 0, 0, 0),  # Updated Alpha 4.19.0
+    "nyx3": ("nyx", -29109694335.707, -24425930756.452, 0, 0, 0),  # Updated Alpha 4.4.0
+    "pyro1": ("pyro", -7920920853, -2386976476.4, 0, 2.4200001, 346.83225418),  # Updated Alpha 4.0.2
+    "pyro5": ("pyro", -3912426734.5, -42758732597.6, 0, 5.0999999, 260.16523749),  # Updated Alpha 4.0.2
+    "terminus": ("pyro", -48118273944.4, 48503131770.8, 0, 2.8699999, 126.30462392),  # Updated Alpha 4.0.2
+    "vatra": ("pyro", -3889837194.4, -42688068412.1, 0, 3.4200001, 320.65210406),  # Updated Alpha 4.1
+    "vuur": ("pyro", -4049992263.4, -42648947302.3, 0, 5.1599998, 112.76680388),  # Updated Alpha 4.1
+    "wala": ("stanton", 18379649310, -22000466768, 0, 6.32000017, 24.84138903),  # Updated Alpha 4.1
+    "yela": ("stanton", -19022916799, -2613996152, 0, 1.8200005, 2.20521092),  # Updated Alpha 4.10.3
+}
+
+
+# Per-body correction (deg) added to the rotation state. Nyx I: starmap.space's RotationAdjustment
+# (117.37874734) put a landed fix at Shubin Operations SIO-397 (2026-12-28 18:45 ET, settled estimate
+# lat 20.1460 lon 158.8053) 6.636 deg west of the POI (StarMap Longitude360 165.4414, the frame Dash
+# POIs use). Lowering the rotation state by 6.636 deg moves the longitude east onto the outpost.
+_ROT_CALIBRATION_DEG = {
+    "nyx1": -6.63602492,
+}
+
+
+def body_rotation_deg(key, t: float) -> float:
+    """Rotation state (deg) of a body at unix time t, including any per-body calibration."""
+    _s, _x, _y, _z, hours, adj = _BODY_ORBIT[key]
+    rate = (0.1 / hours) if hours else 0.0          # 360 / (hours * 3600) deg/s
+    return (rate * (t - ROT_REF_EPOCH) + adj + _ROT_CALIBRATION_DEG.get(key, 0.0)) % 360.0
+
+
+def system_to_body(x, y, z, t: float | None = None, system=None, prefer=None) -> dict | None:
+    """System-frame x/y/z (m) -> body-fixed fix {body_key, body, zone, x, y, z, lat, lon, radius_m,
+    alt_m, rot_deg} for the known body it lies on/near, or None (unknown body / open space / ambiguous)."""
+    vals = tuple(_num(v) for v in (x, y, z))
+    if any(v is None for v in vals):
+        return None
+    px, py, pz = vals
+    cands = []
+    for k, (sysn, cx, cy, cz, _h, _a) in _BODY_ORBIT.items():
+        if system and sysn != system:
+            continue
+        R = float(_BODY_TABLE[k][1])
+        d = math.sqrt((px - cx) ** 2 + (py - cy) ** 2 + (pz - cz) ** 2)
+        if d <= SYS_FIX_RANGE * R:
+            cands.append((d / R, k))
+    if not cands:
+        return None
+    cands.sort()
+    keys = [k for _r, k in cands]
+    if prefer in keys:
+        key = prefer
+    else:
+        if len({_BODY_ORBIT[k][0] for k in keys}) > 1:
+            return None                      # same numbers fit bodies in two systems: don't guess
+        key = keys[0]
+    t = time.time() if t is None else float(t)
+    _s, cx, cy, cz, _h, _a = _BODY_ORBIT[key]
+    rot = body_rotation_deg(key, t)
+    th = math.radians(-rot)
+    dx, dy, dz = px - cx, py - cy, pz - cz
+    lx = dx * math.cos(th) - dy * math.sin(th)
+    ly = dx * math.sin(th) + dy * math.cos(th)
+    ll = xyz_to_ll(lx, ly, dz)
+    disp = body_display(key)
+    return {"x": lx, "y": ly, "z": dz, **ll, "alt_m": ll["radius_m"] - float(_BODY_TABLE[key][1]),
+            "body": disp, "zone": disp, "body_key": key, "rot_deg": rot, "kind": "xyz",
+            "sys_xyz": [px, py, pz], "converted_from": "sys:" + _BODY_ORBIT[key][0]}
 
 
 # ------------------------------------------------------------------ POI database (StarMap)
@@ -695,6 +1003,79 @@ def scan_maps(maps_dir: Path) -> dict:
     return {k: v[1] for k, v in best.items()}
 
 
+# ------------------------------------------------------------------ Guide Me cues + nearest QT (NB-61)
+BEHIND_DEG = 150.0            # |turn| at or beyond this = the target is behind you
+QT_TYPES = {
+    "outpost", "security outpost", "colonial outpost", "derelict outpost", "abandoned outpost",
+    "mining base", "landing zone", "spaceport", "distribution center", "orbital station",
+    "underground facility", "onyx facility", "forward operating base", "comm array",
+    "planetary alignment facility", "prison", "colonial bunker", "asteroidbase", "orbital laser platform",
+}
+
+
+def is_qt_marker(poi: dict) -> bool:
+    """True for StarMap POIs a pilot can quantum-travel to (QT-jumpable markers + orbital markers)."""
+    t = str((poi or {}).get("type") or "").strip().lower()
+    name = str((poi or {}).get("name") or "").upper()
+    if t in QT_TYPES:
+        return True
+    return name.startswith("OM-") or name.startswith("OM ") or "ORBITAL MARKER" in name
+
+
+def steer_cue(instruction, delta_deg) -> dict:
+    """Inline Guide Me steering cue from the base instruction + signed turn (negative = left).
+
+    -> {"cue": "left"|"right"|"on_course"|"behind"|"arrived"|"bearing", "turn_deg": int|None,
+        "cue_text": "TURN LEFT 36°" | "TURN RIGHT 12°" | "ON COURSE" | "BEHIND YOU" | "ARRIVED" | ...}
+    English text; the UI translates the words and keeps the degrees."""
+    ins = str(instruction or "").strip().upper()
+    d = _num(delta_deg)
+    turn = None if d is None else int(round(abs(d)))
+    if ins == "ARRIVED":
+        return {"cue": "arrived", "turn_deg": 0, "cue_text": "ARRIVED"}
+    if ins == "ON COURSE":
+        return {"cue": "on_course", "turn_deg": turn, "cue_text": "ON COURSE"}
+    if ins in ("TURN LEFT", "TURN RIGHT"):
+        if d is not None and abs(d) >= BEHIND_DEG:
+            return {"cue": "behind", "turn_deg": turn, "cue_text": "BEHIND YOU"}
+        txt = ins if turn is None else f"{ins} {turn}°"
+        return {"cue": "left" if ins == "TURN LEFT" else "right", "turn_deg": turn, "cue_text": txt}
+    return {"cue": "bearing", "turn_deg": None, "cue_text": ins}
+
+
+def nearest_qt_marker(target: dict, pois, radius_m: float, same_spot_m: float = 150.0) -> dict | None:
+    """QT-jumpable marker closest to target ({lat, lon, name?}) on the same body, excluding the target itself.
+
+    -> {"id", "name", "type", "lat", "lon", "distance_m", "distance_text", "bearing_deg"} or None.
+    bearing_deg = heading to fly FROM the marker TO the target after dropping out of quantum."""
+    if not isinstance(target, dict) or not pois:
+        return None
+    tlat, tlon = _num(target.get("lat")), _num(target.get("lon"))
+    if tlat is None or tlon is None:
+        return None
+    tname = str(target.get("name") or "").strip().upper()
+    best = None
+    for q in pois:
+        if not isinstance(q, dict) or not is_qt_marker(q):
+            continue
+        plat, plon = _num(q.get("lat")), _num(q.get("lon"))
+        if plat is None or plon is None:
+            continue
+        d = gc_distance_m(tlat, tlon, plat, plon, radius_m)
+        if d <= same_spot_m:
+            continue
+        if tname and str(q.get("name") or "").strip().upper() == tname and d <= 2000.0:
+            continue
+        if best is None or d < best[0]:
+            best = (d, q, plat, plon)
+    if best is None:
+        return None
+    d, q, plat, plon = best
+    return {"id": q.get("id"), "name": str(q.get("name") or "?"), "type": q.get("type"),
+            "lat": plat, "lon": plon, "distance_m": round(d, 1), "distance_text": fmt_dist(d),
+            "bearing_deg": round(gc_bearing_deg(plat, plon, tlat, tlon), 1)}
+
+
 class VerseGuide:
     """Standalone NAV engine (name kept for bridge.py compatibility)."""
 
@@ -730,6 +1111,9 @@ class VerseGuide:
         self.tele_body = None
         self._fix_body = None
         self.quantum = False
+        self.wall_clock = time.time      # rotation of system-frame fixes needs real UTC
+        self.held_fixes = 0              # system-frame fixes we could not place (dead reckoning kept)
+        self._held_log_t = 0.0
         # POIs
         self.pois: list[dict] = []
         self.active_poi_id = None
@@ -748,6 +1132,9 @@ class VerseGuide:
         self.trail: list = []
         self._trail_body = None
         self.autoping_s = 0
+        self.ping_note = ""          # e.g. "CHAT DIDN'T OPEN · AUTO POS PAUSED" (shown in the NAV status line)
+        # 3D guidance trend (closing / opening between consecutive pings)
+        self._d3 = {"key": None, "fix": None, "cur": None, "prev": None, "cur_t": None, "prev_t": None}
 
     # ------------------------------------------------------------ config (kept for compatibility)
     def load(self):
@@ -793,6 +1180,9 @@ class VerseGuide:
                         "body": p.get("body") or None, "lat": lat, "lon": lon,
                         **{k: _num(p.get(k)) for k in ("x", "y", "z") if _num(p.get(k)) is not None},
                         "created_at": p.get("created_at") or self.clock()})
+            if p.get("zone"):
+                out[-1]["zone"] = str(p["zone"])[:64]
+            annotate_point(out[-1], out[-1].get("zone") or out[-1].get("body"))
         self.pois = out[:MAX_POIS]
         aid = data.get("active_poi_id") if isinstance(data, dict) else None
         self.active_poi_id = aid if any(p["id"] == aid for p in self.pois) else None
@@ -810,6 +1200,9 @@ class VerseGuide:
         if self.fix and self.fix.get("body"):
             return self.fix["body"]
         return self.tele_body
+
+    def fix_deep_space(self) -> bool:
+        return bool(self.fix and self.fix.get("deep_space"))
 
     def current_body_key(self):
         """Canonical key of the body we're on: zone/body name first, else the fix radius."""
@@ -957,6 +1350,8 @@ class VerseGuide:
     def _auto_name(self):
         pos = self.position()
         n = len(self.pois) + 1
+        if pos and self.fix_deep_space():
+            return f"SPACE PIN {n}"
         if pos:
             return f"POI {n} ({pos['lat']:.2f}, {pos['lon']:.2f})"
         return f"POI {n}"
@@ -990,6 +1385,8 @@ class VerseGuide:
             if c["kind"] == "xyz":
                 p.update({"x": c["x"], "y": c["y"], "z": c["z"]})
                 poi_body = poi_body or c.get("body")
+                if c.get("body"):
+                    p["zone"] = c["body"]
         elif body.get("lat") is not None and body.get("lon") is not None:
             lat, lon = _num(body.get("lat")), _num(body.get("lon"))
             if lat is None or lon is None or not -90 <= lat <= 90:
@@ -1000,10 +1397,15 @@ class VerseGuide:
             if not pos:
                 return False, "No position yet — hit PING LOC first", None
             p = {"lat": pos["lat"], "lon": pos["lon"]}
-            if self.fix and self.est == {"lat": self.fix["lat"], "lon": self.fix["lon"]}:
+            if self.fix and (self.est == {"lat": self.fix["lat"], "lon": self.fix["lon"]} or self.fix_deep_space()):
                 p.update({k: self.fix[k] for k in ("x", "y", "z") if self.fix.get(k) is not None})
+                if self.fix.get("zone") or self.fix.get("body"):
+                    p["zone"] = self.fix.get("zone") or self.fix.get("body")
+                if self.fix_deep_space() and xyz_of(self.fix) and not poi_body:
+                    poi_body = self.fix.get("body") or self.fix.get("zone")
         poi = {"id": uuid.uuid4().hex[:10], "name": name or self._auto_name(),
                "body": poi_body or self.current_body(), **p, "created_at": self.clock()}
+        annotate_point(poi, poi.get("zone") or (poi.get("body") if xyz_of(poi) else None))
         self.pois.append(poi)
         if len(self.pois) > MAX_POIS:
             self.pois = self.pois[-MAX_POIS:]
@@ -1096,6 +1498,14 @@ class VerseGuide:
         self.fix = {"lat": c["lat"], "lon": c["lon"], "radius_m": c.get("radius_m"),
                     "x": c.get("x"), "y": c.get("y"), "z": c.get("z"), "body": body, "t": t, "source": source,
                     "kind": c.get("kind", "xyz")}
+        for k in ("sys_xyz", "converted_from", "rot_deg"):     # system-frame fix converted to the body
+            if c.get(k) is not None:
+                self.fix[k] = c[k]
+        if xyz_of(self.fix):
+            self.fix["zone"] = c.get("zone") or body
+            annotate_point(self.fix, self.fix["zone"])
+        else:
+            self.fix["deep_space"] = False
         self.est = {"lat": c["lat"], "lon": c["lon"]}
         self._est_t = t
         self._fix_body = self.tele_body
@@ -1111,8 +1521,49 @@ class VerseGuide:
         c = parse_showlocation(text)
         if c is None:
             return False
+        c, how = self.resolve_frame(c)
+        if how == "hold":
+            return False
         self.apply_fix(c, "clipboard")
         return True
+
+    def resolve_frame(self, c: dict) -> tuple[dict, str]:
+        """Place a /showlocation x/y/z fix. Returns (fix, how):
+        'as-is'     body-centred (zone line or radius matches a body) - unchanged behaviour
+        'converted' star-system coords on/near a known body -> that body's surface lat/lon/alt
+        'space'     genuine deep space (system frame, not near a body we know) - unchanged behaviour
+        'hold'      system coords while telemetry says we're at a body we have no data for:
+                    dropped so the marker keeps dead reckoning instead of snapping to a bogus spot."""
+        if not isinstance(c, dict) or xyz_of(c) is None:
+            return c, "as-is"
+        zone = c.get("zone") or c.get("body")
+        if zone and not is_system_zone(zone):
+            return c, "as-is"
+        r = _num(c.get("radius_m"))
+        if not is_deep_space(zone, r):
+            return c, "as-is"
+        tele_key = body_key(self.tele_body)
+        system = system_of(zone) if zone else None
+        system = system or (system_of(self.tele_body) if self.tele_body else None)
+        try:
+            conv = system_to_body(c["x"], c["y"], c["z"], t=self.wall_clock(), system=system, prefer=tele_key)
+        except Exception as e:                       # never let a bad conversion kill the NAV loop
+            log.warning("NAV: system-frame conversion failed: %s", e)
+            conv = None
+        if conv:
+            log.info("NAV: system-frame fix -> %s lat %.4f lon %.4f alt %.0f m",
+                     conv["body"], conv["lat"], conv["lon"], conv["alt_m"])
+            return {**c, **conv}, "converted"
+        if (tele_key and tele_key in _BODY_TABLE and tele_key not in _BODY_ORBIT and self.est
+                and not self.fix_deep_space()):
+            self.held_fixes += 1
+            now = self.clock()
+            if now - self._held_log_t > 300:
+                self._held_log_t = now
+                log.warning("NAV: system-frame fix near %s but no body data to convert it; "
+                            "keeping dead reckoning", self.tele_body)
+            return c, "hold"
+        return c, "space"
 
     def ingest_pasted(self, text) -> tuple[bool, str]:
         c = parse_showlocation(text) if isinstance(text, str) else None
@@ -1121,6 +1572,10 @@ class VerseGuide:
             if ll is None:
                 return False, "No /showlocation coordinates found in that text"
             c = {**ll, "radius_m": (self.fix or {}).get("radius_m"), "body": None}
+        else:
+            c, how = self.resolve_frame(c)
+            if how == "hold":
+                return False, "System coordinates for a body Dash has no data for; position not changed"
         self.apply_fix(c, "pasted")
         return True, f"Position set: {c['lat']:.4f}, {c['lon']:.4f}"
 
@@ -1162,9 +1617,15 @@ class VerseGuide:
         return bool(self._fix_body and self.tele_body and _norm_body(self._fix_body) != _norm_body(self.tele_body))
 
     def radius(self) -> float:
+        bk = self.current_body_key()
+        known = _BODY_TABLE[bk][1] if bk in _BODY_TABLE else None
         r = (self.fix or {}).get("radius_m")
-        if r and r > 1000:
-            return r
+        if known:
+            if r and known * 0.85 <= r <= known * 1.35:
+                return float(r)
+            return float(known)
+        if r and 1000 < r <= 20_000_000:
+            return float(r)
         return FALLBACK_RADIUS_M
 
     def _advance(self, t: float):
@@ -1234,7 +1695,7 @@ class VerseGuide:
         self._touch()
 
     def set_autoping(self, interval=None) -> tuple[bool, str]:
-        """interval_s 0/30/60, or None to cycle OFF -> 30s -> 60s -> OFF."""
+        """Cycle or set optional AUTO POS interval (0=OFF, 30s, 60s). Defaults to OFF."""
         bad = (False, "interval_s must be 0, 30 or 60")
         if interval is None:
             i = AUTOPING_CHOICES.index(self.autoping_s) if self.autoping_s in AUTOPING_CHOICES else 0
@@ -1250,6 +1711,8 @@ class VerseGuide:
                 return bad
             if val not in AUTOPING_CHOICES:
                 return bad
+        if val > 0:
+            self.ping_note = ""
         if val != self.autoping_s:
             self.autoping_s = val
             self._touch()
@@ -1269,6 +1732,20 @@ class VerseGuide:
                     "source": "estimate" if pos["estimated"] else "fix",
                     "radius_m": self.radius(), "fix_source": self.fix.get("source"),
                     "scar": to_scar(pos["lat"], pos["lon"])}
+            fxyz = xyz_of(self.fix)
+            spot["deep_space"] = self.fix_deep_space()
+            if fxyz:
+                spot["xyz"] = [round(q, 2) for q in fxyz]
+                spot["xyz_text"] = "   ".join(f"{a} {fmt_dist(q)}" for a, q in zip("XYZ", fxyz))
+                if self.fix.get("zone"):
+                    spot["zone"] = self.fix["zone"]
+                if self.fix.get("frame"):
+                    spot["frame"] = self.fix["frame"]
+            if spot["deep_space"]:
+                spot["scar"] = None
+            v["spot.deep_space"] = spot["deep_space"]
+            if fxyz:
+                v["spot.xyz"] = spot["xyz"]
             v["spot.lat_deg"] = pos["lat"]
             v["spot.lon_deg"] = pos["lon"]
             if body:
@@ -1287,6 +1764,15 @@ class VerseGuide:
             route = {"active": True, "to": {"name": tgt["name"], "lat_deg": tgt["lat"], "lon_deg": tgt["lon"],
                                            "scar": to_scar(tgt["lat"], tgt["lon"])},
                      "body_name": tgt.get("body")}
+            txyz = xyz_of(tgt)
+            route["to"]["deep_space"] = bool(tgt.get("deep_space"))
+            if tgt.get("deep_space"):
+                route["to"]["scar"] = None
+            if txyz:
+                route["to"]["xyz"] = [round(q, 2) for q in txyz]
+            v["route.to.deep_space"] = route["to"]["deep_space"]
+            if txyz:
+                v["route.to.xyz"] = route["to"]["xyz"]
             v["route.active"] = True
             v["route.to.name"] = tgt["name"]
             v["route.to.lat_deg"] = tgt["lat"]
@@ -1317,6 +1803,10 @@ class VerseGuide:
                          "eta_s": eta, "eta_text": fmt_eta(eta), "heading_deg": self.hdg}
                 route["heading_deg"] = brg
                 route["distance_text"] = fmt_dist(dist)
+                sc = steer_cue(cue, delta)
+                guide.update(sc)
+                v["guide.cue_text"] = sc["cue_text"]
+                v["guide.cue"] = sc["cue"]
                 v["guide.state"] = guide["state"]
                 v["guide.instruction"] = cue
                 v["guide.color"] = col
@@ -1333,6 +1823,43 @@ class VerseGuide:
                 guide = {"state": "nofix", "note": "HIT PING LOC TO FIX POSITION",
                          "scar": to_scar(tgt["lat"], tgt["lon"])}
                 v["guide.note"] = guide["note"]
+        g3 = self._guide_3d(tgt, pos) if tgt else None
+        if g3 is not None:
+            guide, route, bearing = g3
+            for k in [k for k in v if k.startswith("guide.") and k != "guide.heading_deg"] + \
+                    ["route.distance_text"]:
+                v.pop(k, None)
+            v["guide.state"] = guide["state"]
+            if guide.get("instruction"):
+                v["guide.instruction"] = guide["instruction"]
+            if guide.get("color"):
+                v["guide.color"] = guide["color"]
+            if guide.get("cue"):
+                v["guide.cue"] = guide["cue"]
+                v["guide.cue_text"] = guide["cue_text"]
+            v["guide.arrived"] = bool(guide.get("arrived"))
+            v["guide.on_course"] = bool(guide.get("on_course"))
+            v["guide.mode"] = "3d"
+            v["guide.trend"] = guide.get("trend")
+            if guide.get("delta_dist_text"):
+                v["guide.delta_dist_text"] = guide["delta_dist_text"]
+            if guide.get("distance_text"):
+                v["guide.distance_text"] = guide["distance_text"]
+                v["route.distance_text"] = guide["distance_text"]
+            if guide.get("bearing_deg") is not None:
+                v["guide.bearing_deg"] = guide["bearing_deg"]
+            if guide.get("eta_s") is not None:
+                v["guide.eta_text"] = guide["eta_text"]
+            if guide.get("note"):
+                v["guide.note"] = guide["note"]
+            if bearing is not None:
+                route["heading_deg"] = bearing
+            if guide.get("distance_text"):
+                route["distance_text"] = guide["distance_text"]
+        elif guide.get("state") in ("steer", "arrived"):
+            guide["mode"] = "surface"
+            guide.setdefault("trend", None)
+            v["guide.mode"] = "surface"
         if pos:
             status = f"FIX · {body + ' ' if body else ''}({int(pos['age_s'])}s ago)"
             if pos["estimated"]:
@@ -1342,6 +1869,8 @@ class VerseGuide:
             state = "fix"
         else:
             status, state = "READY · HIT PING LOC", "ready"
+        if getattr(self, "ping_note", ""):
+            status = f"{self.ping_note} · {status}"
         link = {"connected": True, "hint": status, "more": "", "app": "Apex NAV (clipboard)", "state": state,
                 "enabled": True, "paired": False, "pairing": False, "mode": "standalone",
                 "clipboard": self.clip_ok}
@@ -1353,6 +1882,17 @@ class VerseGuide:
             if pos:
                 q["distance_m"] = gc_distance_m(pos["lat"], pos["lon"], p["lat"], p["lon"], self.radius())
                 q["distance_text"] = fmt_dist(q["distance_m"])
+            q["deep_space"] = bool(p.get("deep_space"))
+            if q["deep_space"]:
+                q["scar"] = None
+            d3 = self._poi_dist_3d(p)
+            if d3 is not None:
+                q["distance_m"], q["distance_mode"] = d3, "3d"
+                q["distance_text"] = fmt_dist(d3)
+            elif pos and self._frames_differ(p):
+                q.pop("distance_m", None)
+                q.pop("distance_text", None)      # other body / other frame: surface distance is meaningless
+                q["distance_mode"] = "other_frame"
             pois.append(q)
         map_key = self.current_body_key() or body_key(body)
         map_ok = bool(map_key and map_key in self.maps())
@@ -1383,7 +1923,188 @@ class VerseGuide:
             "trail": [list(q) for q in self.trail],
             "autoping_s": self.autoping_s,
             "mission_poi": self.mission_poi(),
+            "nearest_qt": None if (g3 is not None and (self.fix_deep_space() or bool((tgt or {}).get("deep_space"))
+                                                     or not guide.get("frame_match", True)))
+            else self.nearest_qt(tgt, pos),
+            "qt_markers": self.qt_markers(),
         }
+
+    # ------------------------------------------------------------ 3D / deep-space guidance (NB-64)
+    def _frames_differ(self, p) -> bool:
+        """True when POI p and the current fix both have x/y/z but were captured in different frames."""
+        if not self.fix or xyz_of(p) is None or xyz_of(self.fix) is None:
+            return False
+        ff, pf = self.fix.get("frame"), p.get("frame")
+        if not ff or not pf:
+            return False
+        return not frames_match(ff, pf)
+
+    def _poi_dist_3d(self, p):
+        """Straight-line distance to saved POI p when 3D applies (deep space / other body / > 2,500 km)."""
+        fxyz, pxyz = xyz_of(self.fix), xyz_of(p)
+        if not fxyz or not pxyz or not frames_match(self.fix.get("frame"), p.get("frame")):
+            return None
+        d = dist_3d(fxyz, pxyz)
+        if p.get("deep_space") or self.fix_deep_space() or d > SPACE_ROUTE_M:
+            return d
+        pbk = body_key(p.get("body"))
+        fbk = self.current_body_key()
+        if pbk and fbk and pbk != fbk:
+            return d
+        return None
+
+    def _trend_3d(self, key, d, t):
+        """Compare straight-line distance across consecutive pings -> (trend, delta_m, dt_s)."""
+        st = self._d3
+        fix_id = (self.pings, (self.fix or {}).get("t"))
+        if st["key"] != key:
+            st.update({"key": key, "fix": fix_id, "cur": d, "prev": None, "cur_t": t, "prev_t": None})
+        elif st["fix"] != fix_id:
+            st.update({"fix": fix_id, "prev": st["cur"], "prev_t": st["cur_t"], "cur": d, "cur_t": t})
+        else:
+            st["cur"] = d
+        if st["prev"] is None:
+            return None, None, None
+        delta = st["cur"] - st["prev"]
+        dt = (st["cur_t"] - st["prev_t"]) if st["cur_t"] is not None and st["prev_t"] is not None else None
+        if abs(delta) < TREND_MIN_M:
+            return "steady", delta, dt
+        return ("closing" if delta < 0 else "opening"), delta, dt
+
+    def _guide_3d(self, tgt, pos):
+        """3D guidance (guide, route, bearing) or None to keep the surface great-circle guide."""
+        if not tgt or not self.fix:
+            return None
+        fxyz, txyz = xyz_of(self.fix), xyz_of(tgt)
+        if not fxyz or not txyz:
+            return None
+        fdeep, tdeep = self.fix_deep_space(), bool(tgt.get("deep_space"))
+        ff, tf = self.fix.get("frame"), tgt.get("frame")
+        same_frame = frames_match(ff, tf)
+        tbk = body_key(tgt.get("body")) if not tdeep else None
+        if not tbk and not tdeep:
+            tbk = body_key(tgt.get("zone"))
+        fbk = body_key(self.fix.get("zone") or self.fix.get("body")) if not fdeep else None
+        if not fbk and not fdeep:
+            fbk = self.current_body_key()
+        cross_body = bool(tbk and fbk and tbk != fbk) or bool(tbk and fdeep and not same_frame) or \
+            bool(fbk and tdeep and not same_frame)
+        d = dist_3d(fxyz, txyz) if same_frame else None
+        same_body = bool(fbk and tbk and fbk == tbk)
+        use3d = fdeep or tdeep or cross_body or (d is not None and d > SPACE_ROUTE_M and not same_body)
+        if not use3d:
+            return None
+        if not same_frame and not (fdeep or tdeep or cross_body):
+            return None
+        route = {"active": True, "to": {"name": tgt["name"], "lat_deg": tgt["lat"], "lon_deg": tgt["lon"],
+                                       "scar": None if tdeep else to_scar(tgt["lat"], tgt["lon"]),
+                                       "deep_space": tdeep, "xyz": [round(q, 2) for q in txyz]},
+                 "body_name": tgt.get("body")}
+        tbody = body_display(tbk) if tbk else None
+        if not pos:
+            guide = {"state": "nofix", "note": "HIT PING LOC TO FIX POSITION", "mode": "3d", "trend": None,
+                     "scar": route["to"]["scar"]}
+            return guide, route, None
+        base = {"mode": "3d", "xyz": [round(q, 2) for q in txyz], "from_xyz": [round(q, 2) for q in fxyz],
+                "deep_space": tdeep, "scar": route["to"]["scar"], "heading_deg": self.hdg,
+                "trend": None, "delta_dist_m": None, "delta_dist_text": None, "dist_3d_m": None,
+                "frame_match": same_frame}
+        if d is None:
+            # different coordinate frames (e.g. planet-local pin vs a system-space fix): no straight-line distance
+            if tdeep:
+                cue = "DEEP SPACE PIN · QT TOWARD IT, THEN PING LOC"
+            elif tbody:
+                cue = f"QT TO {tbody.upper()} · THEN PING LOC"
+            else:
+                cue = "OTHER AREA · QT CLOSER, THEN PING LOC"
+            guide = {**base, "state": "steer", "instruction": cue, "cue": "qt" if tbody and not tdeep else "space",
+                     "cue_text": cue, "color": "#ffb62e", "bearing_deg": None, "delta_deg": None,
+                     "distance_m": None, "distance_text": None, "on_course": False, "arrived": False,
+                     "eta_s": None, "eta_text": fmt_eta(None)}
+            return guide, route, None
+        dx, dy, dz = txyz[0] - fxyz[0], txyz[1] - fxyz[1], txyz[2] - fxyz[2]
+        horiz = math.hypot(dx, dy)
+        brg = math.degrees(math.atan2(dy, dx)) % 360.0 if horiz > 1e-6 else None
+        elev = math.degrees(math.atan2(dz, horiz))
+        trend, delta, dt = self._trend_3d(str(tgt.get("id")), d, self.fix.get("t"))
+        arrived = d < ARRIVE_M
+        dtxt = fmt_dist(d)
+        far_qt = bool(tbody and not tdeep and (cross_body or d > QT_CUE_M))
+        if arrived:
+            cue, col, state = "ARRIVED", "#3dff9a", "arrived"
+        elif trend == "opening":
+            cue, col, state = f"WRONG WAY · {fmt_signed_dist(delta)}", "#ff6a4d", "steer"
+        elif trend == "closing":
+            cue, col, state = f"CLOSING · {dtxt}", "#3dff9a", "steer"
+        elif far_qt:
+            cue, col, state = f"QT TO {tbody.upper()} · {dtxt}", "#ffb62e", "steer"
+        elif tdeep or fdeep:
+            cue, col, state = f"DEEP SPACE · {dtxt}", "#ffb62e", "steer"
+        else:
+            cue, col, state = f"STRAIGHT LINE · {dtxt}", "#ffb62e", "steer"
+        eta = None
+        if not arrived:
+            if self.spd and 0.5 < self.spd <= QT_SPEED_MS:
+                eta = d / self.spd
+            elif trend == "closing" and dt and dt >= 2.0 and delta:
+                eta = d / (-delta / dt)
+        guide = {**base, "state": state, "instruction": cue, "cue_text": cue, "color": col,
+                 "cue": "arrived" if arrived else ("qt" if cue.startswith("QT TO") else "space"),
+                 "bearing_deg": None if brg is None else round(brg, 1),
+                 "elevation_deg": round(elev, 1), "delta_deg": None,
+                 "distance_m": d, "dist_3d_m": d, "distance_text": dtxt,
+                 "vector_m": [round(dx, 1), round(dy, 1), round(dz, 1)],
+                 "trend": trend, "delta_dist_m": delta,
+                 "delta_dist_text": None if delta is None else fmt_signed_dist(delta),
+                 "on_course": trend == "closing" or arrived, "arrived": arrived,
+                 "eta_s": eta, "eta_text": fmt_eta(eta)}
+        if far_qt:
+            guide["qt_to"] = tbody
+        return guide, route, guide["bearing_deg"]
+
+    def _qt_pool(self):
+        bk = self.current_body_key()
+        if not bk:
+            tgt = self.active_poi()
+            bk = body_key((tgt or {}).get("body")) if tgt else None
+        if not bk:
+            return None, []
+        return bk, [q for q in (self._poi_by_body.get(bk) or []) if is_qt_marker(q)]
+
+    def _qt_radius(self, bk) -> float:
+        R = self.radius()
+        if R == FALLBACK_RADIUS_M and bk in _BODY_TABLE:
+            R = float(_BODY_TABLE[bk][1])
+        return R
+
+    def qt_markers(self, limit: int = 80) -> list[dict]:
+        """QT-jumpable StarMap markers of the current body (for the NAV map)."""
+        bk, pool = self._qt_pool()
+        return [{"id": q["id"], "name": q["name"], "type": q.get("type"), "lat": q["lat"], "lon": q["lon"]}
+                for q in pool[:limit]]
+
+    def nearest_qt(self, tgt=None, pos=None) -> dict | None:
+        """Nearest QT jump point to the active target, plus how far that jump point is from the ship."""
+        tgt = tgt if tgt is not None else self.active_poi()
+        if not tgt:
+            return None
+        bk, pool = self._qt_pool()
+        tbk = body_key(tgt.get("body")) if tgt.get("body") else None
+        if tbk and bk and tbk != bk:
+            return None                      # target is on another body
+        if not pool:
+            return None
+        near = nearest_qt_marker({"lat": tgt["lat"], "lon": tgt["lon"], "name": tgt.get("name")},
+                                 pool, self._qt_radius(bk))
+        if near is None:
+            return None
+        if pos:
+            d = gc_distance_m(pos["lat"], pos["lon"], near["lat"], near["lon"], self._qt_radius(bk))
+            near["from_ship_m"] = round(d, 1)
+            near["from_ship_text"] = fmt_dist(d)
+            near["ship_bearing_deg"] = round(gc_bearing_deg(pos["lat"], pos["lon"], near["lat"], near["lon"]), 1)
+        near["scar"] = to_scar(near["lat"], near["lon"])
+        return near
 
     def mission_poi(self) -> dict | None:
         """NB-49: latest Game.log mission objective marker as a NAV pin, only when its ZonePos is a real
@@ -1452,15 +2173,90 @@ class VerseGuide:
             await asyncio.sleep(CLIP_POLL_S)
 
 
-async def send_showlocation(keys) -> tuple[bool, str]:
-    """Type /showlocation into Star Citizen chat with the same safe path the emotes use
-    (Enter, text, Enter; only while StarCitizen.exe is focused; dry-run types nothing)."""
-    from keysender import send_chat_command
-    import dashmodel as dm
-    orig = dm.EMOTE_COMMANDS
-    try:
-        dm.EMOTE_COMMANDS = frozenset(set(orig) | {"showlocation"})
-        ok, text = await send_chat_command(keys, "showlocation")
-    finally:
-        dm.EMOTE_COMMANDS = orig
-    return ok, text.replace("emote ", "", 1) if ok else text
+PING_TEXT = "/showlocation"
+PING_FIX_TIMEOUT_S = 3.0      # how long to wait for the game to put coordinates on the clipboard
+PING_KEEP_S = 1.0             # leave the coordinates there this long (other clipboard readers) before restoring
+PING_MISS_NOTE = "CHAT DIDN'T OPEN · AUTO POS PAUSED"
+
+
+async def send_showlocation_ex(keys, vg=None, *, sleep=None, clip_read=None, clip_write=None,
+                               fix_timeout: float = PING_FIX_TIMEOUT_S, keep_s: float = PING_KEEP_S) -> dict:
+    """Run /showlocation WITHOUT typing letters (Spooner's way): save the clipboard text, put
+    "/showlocation" on the clipboard, open chat, Ctrl+V, Enter, wait for the coordinates the game copies
+    back, feed them to NAV, then restore the saved clipboard text. If chat doesn't open, the only keys
+    the ship can see are Enter, LCtrl and V - never N / I / O.
+
+    Returns {"ok", "text", "sent" (keys went out), "fix" (new coordinates came back), "miss" (sent, no fix)}."""
+    from keysender import paste_chat_line, game_focused, chat_clip_lock
+    async with chat_clip_lock():          # never overlap an emote paste on the clipboard
+        sleep = sleep or asyncio.sleep
+        rd = clip_read or read_clipboard_text
+        wr = clip_write or write_clipboard_text
+        res = {"ok": False, "text": "", "sent": False, "fix": False, "miss": False}
+        if keys is None or not getattr(keys, "active", False):
+            res["text"] = "POS FIX needs keypress fallback active while Star Citizen is focused"
+            return res
+        if getattr(keys, "dry_run", False):
+            ok, text, _ = await paste_chat_line(keys, sleep=sleep)
+            res.update(ok=ok, text=text)
+            return res
+        if not getattr(keys, "platform_ok", False):
+            res["text"] = "POS FIX only works on Windows"
+            return res
+        ok, fg = await game_focused(keys)          # cheap check before touching the clipboard
+        if not ok:
+            res["text"] = f"not sent: {keys.process} is not the focused window (focused: {fg or 'unknown'})"
+            return res
+        saved = await asyncio.to_thread(rd)
+        restore = saved if isinstance(saved, str) and saved and saved != PING_TEXT else None
+
+        async def put_back():
+            if restore is not None:
+                if vg is not None:
+                    vg._last_clip = restore             # an old copied fix must not be re-read as a new one
+                await asyncio.to_thread(wr, restore)
+
+        wrote = await asyncio.to_thread(wr, PING_TEXT)
+        if not wrote or (await asyncio.to_thread(rd)) != PING_TEXT:
+            if (await asyncio.to_thread(rd)) != saved:
+                await put_back()
+            res["text"] = "not sent: the clipboard is busy, try again"
+            return res
+        ok, text, sent = await paste_chat_line(keys, sleep=sleep)
+        res["sent"] = sent
+        got = None
+        if ok:
+            waited = 0.0
+            while waited < fix_timeout:
+                await sleep(0.1)
+                waited += 0.1
+                t = await asyncio.to_thread(rd)
+                if t and t != PING_TEXT:
+                    got = t
+                    break
+        if got is not None:
+            if parse_showlocation(got) is None:   # something else wrote the clipboard: leave it alone
+                res.update(text="no fix: the clipboard changed but held no coordinates", miss=bool(sent))
+                return res
+            if vg is not None:
+                vg.ingest_clipboard(got)          # deduped with the clipboard watcher
+                vg.ping_note = ""
+            res.update(ok=True, fix=True, text="/showlocation pasted · position fix received")
+            if restore is not None:
+                await sleep(keep_s)
+                if (await asyncio.to_thread(rd)) == got:   # only if nothing else replaced it meanwhile
+                    await put_back()
+            return res
+        if (await asyncio.to_thread(rd)) == PING_TEXT:
+            await put_back()
+        if not ok:
+            res.update(text=text, miss=bool(sent))
+            return res
+        res.update(miss=True, text="no fix: chat didn't open (no coordinates came back from /showlocation)")
+        return res
+
+
+async def send_showlocation(keys, vg=None, **kw) -> tuple[bool, str]:
+    """(ok, text) wrapper of send_showlocation_ex for the manual POS FIX."""
+    r = await send_showlocation_ex(keys, vg, **kw)
+    return bool(r["ok"]), str(r["text"])

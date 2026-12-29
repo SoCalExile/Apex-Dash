@@ -50,6 +50,7 @@ ACTION_ALLOW_PREFIXES = (
     "v_master_mode", "v_vtol", "v_toggle_vtol", "v_autoland", "v_docking", "v_request_dock", "v_starmap", "v_mobiglas",
     "v_headtrack", "v_trackir", "v_toggle_mining_mode", "v_set_mining_mode", "v_toggle_scan_mode", "v_set_scan_mode",
     "v_toggle_salvage_mode", "v_set_salvage_mode", "v_mining_", "v_salvage_", "v_scanning", "v_scan_",
+    "v_shield_raise_level", "v_shield_reset_level", "v_yaw_left", "v_yaw_right", "v_pitch_up", "v_pitch_down",
     "v_weapon_preset", "v_weapon_gimbals_state_toggle", "v_weapon_staggered_fire_toggle", "v_weapon_pip_toggle_lead_lag",
     "v_target_hail", "v_toggle_helmet", "v_visor", "v_hud", "v_toggle_contact", "v_cycle_camera", "v_view",
 )

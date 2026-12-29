@@ -19,6 +19,7 @@ from pathlib import Path
 
 POLL_S = 0.5
 STARTUP_SCAN_BYTES = 128 * 1024
+SHARD_SCAN_MAX_BYTES = 64 * 1024 * 1024   # shard backfill reads the whole Game.log (capped)
 MAX_EVENTS = 25
 RECENT_WINDOW_S = 600.0
 CHANNELS = ("LIVE", "PTU", "EPTU", "HOTFIX", "TECH-PREVIEW")
@@ -200,6 +201,14 @@ class GameLogWatcher:
         self.blueprints: deque = deque(maxlen=SESSION_BP_MAX)
         self.rep_events: deque = deque(maxlen=SESSION_REP_MAX)
         self._sess_seen: dict = {}
+        # Shard tracker (shard_tracker.py): every Game.log line is offered to it; startup scans the whole file.
+        self.shard_tracker = None
+        self._shard_scan_pending = True
+        try:
+            import shard_tracker as _stm
+            self.shard_tracker = _stm.ShardTracker()
+        except Exception:
+            self.shard_tracker = None
 
     # -- discovery ---------------------------------------------------------
     @staticmethod
@@ -321,6 +330,7 @@ class GameLogWatcher:
                 self._close()
                 self._fh = open(p, "rb", buffering=0)      # unbuffered: always read straight from the OS handle
                 self.path, self._ident = p, ident
+                self._shard_scan_pending = True
                 start = max(0, self._live_size(st.st_size) - STARTUP_SCAN_BYTES)
                 self._fh.seek(start)
                 data = self._fh.read()
@@ -335,6 +345,7 @@ class GameLogWatcher:
                 # so ask the open handle for the real live size instead.
                 if self._live_size(st.st_size) < pos:
                     # truncated / rewritten in place (SC restart)
+                    self._shard_scan_pending = True
                     self._fh.seek(0)
                     self._buf = b""
                 data = self._fh.read()
@@ -346,11 +357,35 @@ class GameLogWatcher:
             return False
         with self.lock:
             self.log_found = True
+        if self._shard_scan_pending and self.shard_tracker is not None:
+            # Startup backfill: the tail scan only covers the last ~128 KB, but the shard join can be much
+            # earlier in Game.log when Dash starts after Star Citizen is already in the PU.
+            self._shard_scan_pending = False
+            self._shard_backfill(p)
         added = False
         for ln in lines:
             if self.feed_line(ln):
                 added = True
         return added
+
+    def _shard_backfill(self, p) -> None:
+        """Scan the whole Game.log (separate read-only handle) for shard lines, oldest first."""
+        st = self.shard_tracker
+        if st is None:
+            return
+        try:
+            with open(p, "rb") as fh:
+                data = fh.read(SHARD_SCAN_MAX_BYTES)
+        except (OSError, PermissionError):
+            return
+        st.log_found = True
+        for raw in data.splitlines():
+            ln = raw.decode("utf-8", "replace")
+            if "shard" in ln or "Shard" in ln or "authority" in ln or "Resetting action state" in ln:
+                try:
+                    st.feed_line(ln, self.clock())
+                except Exception:
+                    pass
 
     def _split(self, data: bytes) -> list[str]:
         buf = self._buf + data
@@ -368,6 +403,13 @@ class GameLogWatcher:
                 self._reclassify()
 
     def feed_line(self, line: str) -> bool:
+        st = self.shard_tracker
+        if st is not None and ("shard" in line or "Shard" in line or "authority" in line
+                               or "Resetting action state" in line):
+            try:
+                st.feed_line(line, self.clock())
+            except Exception:
+                pass
         if "AccountLoginCharacterStatus" in line or "PlayerName" in line or "Legacy login response" in line:
             for rx in _LOGIN_RES:
                 m = rx.search(line)

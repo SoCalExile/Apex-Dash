@@ -208,3 +208,257 @@ def slot_summary(slot: dict) -> str:
         c = clean_system(slot.get(s))
         parts.append(f"{s.upper()} " + ("OFF" if c["mode"] == "off" else "MAX" if c["mode"] == "max" else str(c["pips"])))
     return " · ".join(parts)
+
+
+# ----------------------------------------------------------------------------------------------
+# Bridge-side preset pacing (added for the pip-drop fix).
+#
+# Both dashes (Edge nativedash.py and the Kindle web page) build the recall sequence themselves and
+# send it to the bridge as individual key / action messages, step_delay_ms (60 ms) apart. The bridge
+# therefore collects that burst, reorders it and replays it with safer timing, so neither dash has to
+# be restarted or refreshed.
+#
+# Optional keys in power_presets.json (top level; defaults used when absent, the file is never rewritten):
+#   "settle_after_hold_ms": 250   pause after every MIN / MAX hold (and after an ON/OFF switch)
+#   "tap_gap_ms": 140             pause after every pip UP tap before the next key
+#   "collect_ms": 350             silence that marks the end of a preset burst
+# ----------------------------------------------------------------------------------------------
+import asyncio
+import logging
+import time
+
+_log = logging.getLogger("sc-dash")
+
+DEFAULT_SETTLE_MS = 250
+DEFAULT_TAP_GAP_MS = 140
+DEFAULT_COLLECT_MS = 350
+
+_PREFIX_TO_SYS = {info[1]: s for s, info in SYSTEM_INFO.items()}
+_ON_OFF_ACTIONS = {}
+for _s, (_f, _p, _on, _off) in SYSTEM_INFO.items():
+    _ON_OFF_ACTIONS[_on] = (_s, "on")
+    _ON_OFF_ACTIONS[_off] = (_s, "off")
+    _ON_OFF_ACTIONS[_p + "_on"] = (_s, "on")
+    _ON_OFF_ACTIONS[_p + "_off"] = (_s, "off")
+
+
+def classify(msg: dict):
+    """(system, kind) for a preset-related dash message, else None.
+    kind is one of min / max / up / down (pip keys) or on / off (explicit power switches)."""
+    if not isinstance(msg, dict):
+        return None
+    t = msg.get("type")
+    if t == "key":
+        bind = str(msg.get("bind") or "")
+        try:
+            if int(msg.get("times") or 1) != 1:
+                return None
+        except (TypeError, ValueError):
+            return None
+        for suffix in ("min", "max", "up", "down"):
+            if bind.endswith("_" + suffix):
+                sys_ = _PREFIX_TO_SYS.get(bind[: -(len(suffix) + 1)])
+                if sys_:
+                    return sys_, suffix
+        if bind in _ON_OFF_ACTIONS:
+            return _ON_OFF_ACTIONS[bind]
+        return None
+    if t == "action":
+        for name in (str(msg.get("action_name") or "").strip(), str(msg.get("fallback_bind") or "").strip()):
+            if name in _ON_OFF_ACTIONS:
+                return _ON_OFF_ACTIONS[name]
+        return None
+    return None
+
+
+def _msg_label(msg: dict) -> str:
+    return str(msg.get("bind") or msg.get("fallback_bind") or msg.get("action_name") or "?")
+
+
+def reorder_sequence(seq: list[dict]) -> list[dict]:
+    """Group the burst per system and put MAX / OFF systems first, exact numbered (MIN + UPs) systems last.
+    Order inside each group and the order of messages inside a system are kept."""
+    groups: list[dict] = []
+    for msg in seq:
+        c = classify(msg)
+        if c is None:
+            groups.append({"sys": None, "msgs": [msg], "exact": False})
+            continue
+        sys_, kind = c
+        if groups and groups[-1]["sys"] == sys_:
+            g = groups[-1]
+        else:
+            g = {"sys": sys_, "msgs": [], "exact": False}
+            groups.append(g)
+        g["msgs"].append(msg)
+        if kind in ("min", "up", "down"):
+            g["exact"] = True
+    first = [g for g in groups if not g["exact"]]
+    last = [g for g in groups if g["exact"]]
+    return [m for g in first + last for m in g["msgs"]]
+
+
+def timing_from_file(path=None) -> dict:
+    raw = {}
+    try:
+        raw = json.loads(Path(path or PRESETS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+
+    def ms(key, default, lo, hi):
+        try:
+            v = int(raw.get(key, default))
+        except (TypeError, ValueError):
+            v = default
+        return max(lo, min(hi, v))
+    return {"settle_ms": ms("settle_after_hold_ms", DEFAULT_SETTLE_MS, 0, 3000),
+            "tap_gap_ms": ms("tap_gap_ms", DEFAULT_TAP_GAP_MS, 20, 3000),
+            "collect_ms": ms("collect_ms", DEFAULT_COLLECT_MS, 100, 3000)}
+
+
+class PresetPacer:
+    """Collects a preset burst from the dashes, then replays it reordered and paced.
+
+    feed() returns None when the message is not part of preset handling (caller presses it as before),
+    or (ok, text) when the pacer took it (queued or ignored)."""
+
+    def __init__(self, sender, timing_loader=timing_from_file, sleep=None, clock=None):
+        self._sender = sender                  # async (msg) -> (ok, text)
+        self._timing_loader = timing_loader
+        self._sleep = sleep or asyncio.sleep
+        self._clock = clock or time.monotonic
+        self.buf: list[dict] = []
+        self.collecting = False
+        self.running = False
+        self.seen_systems: set = set()
+        self.cur_sys = None
+        self._collect_task = None
+        self._run_task = None
+        self.last_plan: list[dict] = []
+
+    @property
+    def busy(self) -> bool:
+        return self.collecting or self.running
+
+    def _is_restart(self, sys_, kind) -> bool:
+        """A dash cancels its previous recall when a preset is pressed again, so a MIN/MAX/OFF for a
+        system that already appeared (or a second MIN/MAX for the current one) starts a new burst."""
+        if kind in ("min", "max", "off"):
+            if sys_ in self.seen_systems and (sys_ != self.cur_sys or kind != "off"):
+                return True
+            if sys_ == self.cur_sys and any((classify(m) or (None, None))[1] in ("min", "max")
+                                            for m in self.buf if (classify(m) or (None,))[0] == sys_):
+                return True
+        return False
+
+    async def feed(self, msg: dict):
+        c = classify(msg)
+        if self.running:
+            if c is not None:
+                _log.info("power preset: ignored %s (a preset is still being applied)", _msg_label(msg))
+                return True, "ignored: a power preset is still being applied"
+            return None
+        if not self.collecting:
+            if c is not None and c[1] in ("min", "max"):
+                self._begin(msg, c)
+                return True, "queued for power preset"
+            return None
+        # collecting
+        if c is None:
+            await self._flush()                # unrelated key: finish the preset first, keep order
+            return None
+        sys_, kind = c
+        if kind == "on" and sys_ in self.seen_systems and sys_ != self.cur_sys:
+            _log.info("power preset: new press while collecting, dropping %d earlier step(s)", len(self.buf))
+            self.buf = []
+            self.seen_systems = set()
+            self.cur_sys = None
+        elif self._is_restart(sys_, kind):
+            # keep an ON switch that opened the new burst (sent just before its MIN/MAX)
+            prev = classify(self.buf[-1]) if self.buf else None
+            keep = [self.buf[-1]] if prev == (sys_, "on") else []
+            _log.info("power preset: new press while collecting, dropping %d earlier step(s)", len(self.buf) - len(keep))
+            self.buf = keep
+            self.seen_systems = set()
+            self.cur_sys = None
+        self.buf.append(dict(msg))
+        self.seen_systems.add(sys_)
+        self.cur_sys = sys_
+        self._arm_collect()
+        return True, "queued for power preset"
+
+    def _begin(self, msg, c):
+        self.collecting = True
+        self.buf = [dict(msg)]
+        self.seen_systems = {c[0]}
+        self.cur_sys = c[0]
+        self._arm_collect()
+
+    def _arm_collect(self):
+        if self._collect_task is not None:
+            self._collect_task.cancel()
+        self._collect_task = asyncio.ensure_future(self._collect_wait(self.timing()["collect_ms"]))
+
+    def timing(self) -> dict:
+        try:
+            return self._timing_loader()
+        except Exception:
+            return {"settle_ms": DEFAULT_SETTLE_MS, "tap_gap_ms": DEFAULT_TAP_GAP_MS, "collect_ms": DEFAULT_COLLECT_MS}
+
+    async def _collect_wait(self, collect_ms):
+        try:
+            await asyncio.sleep(collect_ms / 1000.0)
+        except asyncio.CancelledError:
+            return
+        self._collect_task = None
+        if self.collecting:
+            self._start_run()
+
+    async def _flush(self):
+        if self._collect_task is not None:
+            self._collect_task.cancel()
+            self._collect_task = None
+        if self.collecting:
+            task = self._start_run()
+            if task is not None:
+                await task
+
+    def _start_run(self):
+        seq, self.buf = self.buf, []
+        self.collecting = False
+        self.running = True
+        self._run_task = asyncio.ensure_future(self._run(seq))
+        return self._run_task
+
+    async def _run(self, seq):
+        try:
+            plan = reorder_sequence(seq)
+            self.last_plan = plan
+            tm = self.timing()
+            _log.info("power preset: applying %d step(s): %s -> %s (settle %d ms after holds, %d ms after taps)",
+                      len(plan), " ".join(_msg_label(m) for m in seq), " ".join(_msg_label(m) for m in plan),
+                      tm["settle_ms"], tm["tap_gap_ms"])
+            for i, m in enumerate(plan):
+                try:
+                    ok, text = await self._sender(m)
+                except Exception as e:  # never leave the lock stuck
+                    ok, text = False, f"{type(e).__name__}: {e}"
+                if not ok:
+                    _log.warning("power preset: step %s failed: %s", _msg_label(m), text)
+                if i == len(plan) - 1:
+                    break
+                c = classify(m)
+                kind = c[1] if c else None
+                if kind in ("up", "down"):
+                    gap = tm["tap_gap_ms"]
+                elif kind in ("min", "max", "on", "off"):
+                    gap = tm["settle_ms"]
+                else:
+                    gap = tm["tap_gap_ms"]
+                if gap > 0:
+                    await self._sleep(gap / 1000.0)
+            _log.info("power preset: done")
+        finally:
+            self.running = False

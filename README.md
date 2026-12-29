@@ -1,5 +1,7 @@
 # Apex Dynamics Flight Dash
 
+> **New here? Read the [Member Guide (GUIDE.md)](GUIDE.md)** for first-time setup, a tour of every panel, updating, and troubleshooting.
+
 A Star Citizen flight dashboard for a tablet, a second screen, or a Corsair Xeneon Edge touchscreen (2560x720).
 
 A small bridge program on your gaming PC (`bridge.py`) reads Star Citizen's local Game Telemetry feed (gRPC on `127.0.0.1:2942`) and serves a touch dashboard over your home network. A tablet, phone or second screen opens it in a web browser. A native window is also available for the Xeneon Edge.

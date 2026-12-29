@@ -1,0 +1,178 @@
+{
+  "title": "CONTESTED ZONE MAPS",
+  "updated": "2026-12-28",
+  "game_version": "Checked for Alpha 5.0 (Dec 2026)",
+  "image_base": "/static/cz/",
+  "zones": [
+    {
+      "id": "checkmate",
+      "name": "CHECKMATE",
+      "subtitle": "Pyro · Monox L4 · compboards 1, 2, 3",
+      "floors": [
+        {
+          "name": "ANNOTATED MAP",
+          "file": "checkmate.webp",
+          "credit": "Map by Zane_DragonBorn, RSI Community Hub [Accurate] Pyro Contested Zone Maps (Jun 2025)",
+          "source": "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu"
+        },
+        {
+          "name": "CLEAN MAP",
+          "file": "checkmate_clean.webp",
+          "credit": "Map by Zane_DragonBorn, RSI Community Hub [Accurate] Pyro Contested Zone Maps (Jun 2025)",
+          "source": "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu"
+        },
+        {
+          "name": "TERADA MAP",
+          "file": "checkmate_terada.webp",
+          "credit": "Map by Terada (@cmd_Terada), from contestedzonetimers.com/contested-zone-maps (6768x4724 original via Star Citizen Wiki)",
+          "source": "https://contestedzonetimers.com/contested-zone-maps"
+        }
+      ],
+      "notes": [
+        "Compboards: Tablet 1 (top, red-key route), Tablets 2 and 3 (left wing, blue-key route by the freight elevator).",
+        "Blue keycard printers are in Checkmate. Blue printers: about 15 min respawn. Compboards: about 30 min.",
+        "One-way lifts link the levels; follow the yellow elevator paths on the annotated map.",
+        "Gear shop is marked on the annotated map."
+      ],
+      "sources": [
+        "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu",
+        "https://contestedzonetimers.com/contested-zone-maps",
+        "https://starcitizen.tools/Contested_Zones"
+      ],
+      "default_reason": "Zane_DragonBorn's June 2025 map opens first: newer than Terada's (Dec 2024, updated Feb 2025) and marks more detail (fuse spawners, card printers, elevators, spawn lockers). Terada's map from contestedzonetimers.com is the third page."
+    },
+    {
+      "id": "orbituary",
+      "name": "ORBITUARY",
+      "subtitle": "Pyro · above Bloom · compboards 4, 7",
+      "floors": [
+        {
+          "name": "ANNOTATED MAP",
+          "file": "orbituary.webp",
+          "credit": "Map by Zane_DragonBorn, RSI Community Hub [Accurate] Pyro Contested Zone Maps (Jun 2025)",
+          "source": "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu"
+        },
+        {
+          "name": "CLEAN MAP",
+          "file": "orbituary_clean.webp",
+          "credit": "Map by Zane_DragonBorn, RSI Community Hub [Accurate] Pyro Contested Zone Maps (Jun 2025)",
+          "source": "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu"
+        },
+        {
+          "name": "TERADA MAP",
+          "file": "orbituary_terada.webp",
+          "credit": "Map by Terada (@cmd_Terada), from contestedzonetimers.com/contested-zone-maps (6768x4724 original via Star Citizen Wiki)",
+          "source": "https://contestedzonetimers.com/contested-zone-maps"
+        }
+      ],
+      "notes": [
+        "Compboards: Tablet 4 (loot zone, red-key route) and Tablet 7 (private hangar, reached by elevator past the blue door).",
+        "The red supervisor door blocks the upper half. Red keycards come from PYAM-SUPVISR-3-4 / 3-5.",
+        "Blue card printers here are behind the red door."
+      ],
+      "sources": [
+        "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu",
+        "https://contestedzonetimers.com/contested-zone-maps",
+        "https://starcitizen.tools/Guide:Executive_Hangars"
+      ],
+      "default_reason": "Zane_DragonBorn's June 2025 map opens first: newer than Terada's (Dec 2024, updated Feb 2025) and marks more detail (fuse spawners, card printers, elevators, spawn lockers). Terada's map from contestedzonetimers.com is the third page."
+    },
+    {
+      "id": "ruin_station",
+      "name": "RUIN STATION",
+      "subtitle": "Pyro · Terminus · Ghost Arena · compboards 5, 6",
+      "floors": [
+        {
+          "name": "ANNOTATED MAP",
+          "file": "ruin_station.webp",
+          "credit": "Map by Zane_DragonBorn, RSI Community Hub [Accurate] Pyro Contested Zone Maps (Jun 2025)",
+          "source": "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu"
+        },
+        {
+          "name": "CLEAN MAP",
+          "file": "ruin_station_clean.webp",
+          "credit": "Map by Zane_DragonBorn, RSI Community Hub [Accurate] Pyro Contested Zone Maps (Jun 2025)",
+          "source": "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu"
+        },
+        {
+          "name": "TERADA MAP",
+          "file": "ruin_station_terada.webp",
+          "credit": "Map by Terada (@cmd_Terada), from contestedzonetimers.com/contested-zone-maps (6768x4724 original via Star Citizen Wiki)",
+          "source": "https://contestedzonetimers.com/contested-zone-maps"
+        }
+      ],
+      "notes": [
+        "Compboards: Tablet 6 (The Vault) and Tablet 5 (The Vault, lower room).",
+        "Unique keycards: Crypt key, Last Resort key, Wasteland key. Each printer sits behind its own fuse door; about 15 min respawn.",
+        "The Vault path opens on a timer (orange path on the annotated map)."
+      ],
+      "sources": [
+        "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu",
+        "https://contestedzonetimers.com/contested-zone-maps",
+        "https://starcitizen.tools/Guide:Executive_Hangars"
+      ],
+      "default_reason": "Zane_DragonBorn's June 2025 map opens first: newer than Terada's (Dec 2024, updated Feb 2025) and marks more detail (fuse spawners, card printers, elevators, spawn lockers). Terada's map from contestedzonetimers.com is the third page."
+    },
+    {
+      "id": "supervisor",
+      "name": "SUPERVISOR",
+      "subtitle": "Pyro · PYAM-SUPVISR-3-4 / 3-5 · red keycards",
+      "floors": [
+        {
+          "name": "STATION MAP",
+          "file": "supervisor.webp",
+          "credit": "Map by u/Kerast (Reddit, Feb 2025), from contestedzonetimers.com/contested-zone-maps (2652x2539 original via Star Citizen Wiki)",
+          "source": "https://contestedzonetimers.com/contested-zone-maps"
+        }
+      ],
+      "notes": [
+        "Prints the red Supervisor keycards used on the red doors in the main contested zones.",
+        "Printer room: vault the two crates, turn around, jump onto the edge, then vault right and go down. About 30 min printer cooldown.",
+        "Not listed in Starmap search; pan and zoom the map manually (PYR3 L4 and L5)."
+      ],
+      "sources": [
+        "https://contestedzonetimers.com/contested-zone-maps",
+        "https://www.reddit.com/r/starcitizen/comments/1i3iyq9/supervisor_exectutive_hangar_maps_pyamsupvisr345/",
+        "https://starcitizen.tools/Guide:Executive_Hangars"
+      ],
+      "default_reason": "Only contestedzonetimers.com has this map; the RSI Community Hub post covers only Checkmate, Orbituary and Ruin Station."
+    },
+    {
+      "id": "executive_hangar",
+      "name": "EXECUTIVE HANGAR",
+      "subtitle": "Pyro · PYAM-EXHANG-0-1 · turn in compboards 1-7",
+      "floors": [
+        {
+          "name": "HANGAR MAP",
+          "file": "executive_hangar.webp",
+          "credit": "Map by u/Kerast (Reddit, Feb 2025), from contestedzonetimers.com/contested-zone-maps (2652x2539 original via Star Citizen Wiki)",
+          "source": "https://contestedzonetimers.com/contested-zone-maps"
+        }
+      ],
+      "notes": [
+        "Insert all seven compboards in the tablet sockets to open the door to the hangar.",
+        "Cycle: about 65 min open, about 120 min closed (about 185 min total). Five status lights show the phase.",
+        "The reward ship can be claimed by one player only. Exec hangars were confirmed working again in 5.0 (Dec 23, 2026)."
+      ],
+      "sources": [
+        "https://contestedzonetimers.com/contested-zone-maps",
+        "https://www.reddit.com/r/starcitizen/comments/1i3iyq9/supervisor_exectutive_hangar_maps_pyamsupvisr345/",
+        "https://starcitizen.tools/Guide:Executive_Hangars",
+        "https://exec.xyxyll.com/"
+      ],
+      "default_reason": "Only contestedzonetimers.com has this map; the RSI Community Hub post covers only Checkmate, Orbituary and Ruin Station."
+    }
+  ],
+  "primary_sources": [
+    {
+      "name": "contestedzonetimers.com Contested Zone Maps",
+      "url": "https://contestedzonetimers.com/contested-zone-maps",
+      "note": "Checkmate, Orbituary, Ruin Station maps by Terada (@cmd_Terada); Executive Hangar and Supervisor maps by u/Kerast. Site copies are 4096x2859 (Terada) and 1080x1033 (Kerast); the identical originals at 6768x4724 and 2652x2539 from the Star Citizen Wiki are used instead."
+    },
+    {
+      "name": "RSI Community Hub: [Accurate] Pyro Contested Zone Maps (CZs) by Zane_DragonBorn",
+      "url": "https://robertsspaceindustries.com/community-hub/post/accurate-pyro-contested-zone-maps-c-zs-7l8Ih9mXyPDpu",
+      "note": "June 2025 annotated and clean maps of Checkmate, Orbituary and Ruin Station, about 5500 px wide, with fuse spawners, card printers, elevators, spawn lockers and the gear shop marked."
+    }
+  ]
+}

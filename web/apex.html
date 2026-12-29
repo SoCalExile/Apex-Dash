@@ -166,6 +166,13 @@ canvas.fill{width:100%;height:100%;display:block;flex:1;min-height:0}
 .envg .ep.bad{border-color:#ff3b4e;background:#3a0a12;color:#ffb3ba}
 .envg .ep.na{border-color:#153a54;background:#06111e;color:#5d84a6}
 .banner{padding:14px;text-align:center;font-size:24px;font-weight:900;letter-spacing:.14em}
+/* COMBAT MODE toggle (FLIGHT center stack; SYSTEMS bank copy only in the SYSTEMS view) */
+.combatmode{flex:0 0 auto;height:38px;font-size:15px;font-weight:900;letter-spacing:.14em;color:#ffd98a;border:1px solid #8a6a22;background:linear-gradient(#0c2236,#071625)}
+.combatmode.on{color:#fff;border-color:#ff5a6e;background:linear-gradient(#c8102e,#6e0a1a);box-shadow:0 0 16px rgba(255,59,78,.75),inset 0 0 12px rgba(255,90,110,.45)}
+.umid .combatmode{height:36px}
+#app.V-CENTER .combatmode{height:46px;font-size:20px}
+.combatmode.cmright{display:none;margin:4px 6px 0;height:48px}
+#app.V-RIGHT .combatmode.cmright{display:block;height:64px;font-size:22px}
 /* views */
 #app.V-LEFT #center,#app.V-LEFT #right,#app.V-LEFT .mine,#app.V-LEFT .fps{display:none}
 #app.V-LEFT #left{flex:1}
@@ -559,6 +566,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
       <div class="u">
         <div class="card uleg"><canvas class="fill" id="shields"></canvas></div>
         <div class="umid">
+          <button class="combatmode" id="combatMode" title="COMBAT MODE: Decoupled, G-Safe OFF, Lead Pip, Gimbals Fixed, Speed Limiter OFF, Proximity Assist OFF. Tap again to restore your previous settings.">COMBAT MODE</button>
           <button class="qrfbtn" id="qrfBtn" title="QRF / MAYDAY: press and hold for 1.5 s to send your location to the org #qrf Discord channel"><i class="qrfFill"></i><span class="qrfLbl">HOLD FOR QRF / MAYDAY</span></button>
           <div class="card clog" id="combatFlight"><div class="ch"><span data-i18n="combat.log">COMBAT LOG</span><span class="cs"></span><span class="cbtns"><button class="sync" title="SYNC: read Game.log now and refresh the combat log">SYNC</button><button class="clr" data-i18n="combat.clear" title="Clear the combat log and session counters">CLR</button></span></div><div class="cb"></div></div>
           <div class="card nav">
@@ -584,6 +592,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
         <div class="envstrip" id="envStrip"><div class="envpills"><span class="pill" id="pAtmo"><i></i><span>ATMO —</span></span><span class="pill" id="pGrav"><i></i><span>GRAV COMP</span></span><span class="pill" id="pWind"><i></i><span>WIND COMP</span></span></div><div class="envcm" id="cmCnt"></div><span class="txflags" id="txFlags"></span></div>
         <div class="sdiv"></div>
 <div class="mgrid" id="sysGrid" style="grid-template-columns:repeat(3,1fr);flex:1;grid-auto-rows:1fr"></div>
+        <button class="combatmode cmright" id="combatModeRight" title="COMBAT MODE: Decoupled, G-Safe OFF, Lead Pip, Gimbals Fixed, Speed Limiter OFF, Proximity Assist OFF. Tap again to restore your previous settings.">COMBAT MODE</button>
         <div class="sdiv"></div><div class="mgrid" id="togGrid" style="grid-template-columns:repeat(4,1fr);flex:1.3;grid-auto-rows:1fr"></div>
         <div class="card wpn" id="sysWpn">
             <div class="whead"><button id="wgPrev">◀</button><span class="pn" id="pn">PRESET —</span><button id="wgNext">▶</button></div>
@@ -750,6 +759,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
     <div class="small">Classic dashboard: <a href="/classic" style="color:#8fd3ff">/classic</a></div>
   </div></div>
 </div>
+<script src="/static/navglobe.js"></script>
 <script>
 (function(){
 "use strict";
@@ -858,8 +868,19 @@ function setView(v, manual){ v=VIEW_ALIAS[v]||v; view=v; if(manual) AV.manualAt=
   Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ b.onclick=function(){ setView(b.getAttribute("data-view"), true); }; }); })();
 function opMode(){ var v=g("actor.state.operatorMode"); if(v===undefined||v===null) return ""; if(typeof v==="number") return ({2:"FLIGHT",3:"COMBAT",4:"TURRET",5:"MISSILE",6:"SCANNING",7:"MINING",8:"QUANTUM",9:"REFUEL",11:"SALVAGE"})[v]||""; return String(v).replace("ACTOR_OPERATOR_MODE_",""); }
 function teleOp(){ return opMode() || (APEX.manual_mode||""); }
+// SC 5.0 can briefly report operatorMode MINING on seat enter/exit (often with NAV master mode -> "NAV MIN").
+// Mining only counts on a real mining ship, outside NAV master mode, while seated.
+var MINING_SHIP_KEYS=["prospector","mole","golem","roc","arrastra","orion","mining"];
+function shipNames(){ return ["name","className","class_name"].map(function(k){ return String(g(V+k)||""); }).join(" ").toLowerCase(); }
+function isMiningShip(){ var n=shipNames(); return MINING_SHIP_KEYS.some(function(k){ return n.indexOf(k)>=0; }); }
+function locoName(){ var v=g("actor.state.locomotion"); if(v===undefined||v===null) return ""; if(typeof v==="number") return ({1:"ON_FOOT",2:"EVA",3:"SEATED"})[v]||""; return String(v).toUpperCase().replace("ACTOR_LOCOMOTION_STATE_",""); }
+function miningReal(op){ op=String(op||"").toUpperCase().replace("ACTOR_OPERATOR_MODE_",""); if(op!=="MINING") return false;
+  if(en(V+"masterMode.mode").indexOf("NAV")>=0) return false;
+  var loco=locoName(); if(loco && loco.indexOf("SEATED")<0 && (loco.indexOf("ON_FOOT")>=0||loco.indexOf("EVA")>=0)) return false;
+  return isMiningShip(); }
+function saneOp(op){ return (String(op||"").toUpperCase()==="MINING" && !miningReal(op)) ? "FLIGHT" : op; }
 function layoutRight(){
-  var mining = view==="MINING" || (view!=="FPS" && teleOp()==="MINING");
+  var mining = view==="MINING" || (view!=="FPS" && (teleOp()==="MINING" && (!opMode() || miningReal(teleOp()))));
   var fps = view==="FPS";
   $("shipBank").style.display = (!mining && !fps) ? "flex" : "none";
   $("mineRight").style.display = mining ? "flex" : "none";
@@ -907,10 +928,6 @@ UTIL.forEach(function(u,i){ $("ub"+i).onclick=function(){
     var dr=en(V+"doors.openState");
     var da=dr.indexOf("OPENED")>=0?"v_close_all_doors":(dr.indexOf("CLOSED")>=0?"v_open_all_doors":"v_toggle_all_doors");
     act(da,"doors_toggle");
-  } else if(u[0]==="LOCK DOORS"){
-    var lk=en(V+"doors.lockState");
-    var a=(lk.indexOf("LOCKED")>=0 && lk.indexOf("UNLOCKED")<0)?"v_unlock_all_doors":(lk.indexOf("UNLOCKED")>=0?"v_lock_all_doors":"v_toggle_all_doorlocks");
-    act(a,"lock_doors");
   } else if(u[1]==="key") press(u[2]); else act(u[2],u[3]);
 }; });
 var TOG=[["VTOL","act","v_vtol_toggle"],["COUPLED","act","v_ifcs_vector_decoupling_toggle"],["G-SAFE","act","v_ifcs_toggle_gforce_safety"],["ESP","act","v_ifcs_toggle_esp"],
@@ -1194,6 +1211,7 @@ function connect(){
     if(m.type==="session") setSession(m.session);
     if(m.type==="demo") fetch("/api/combat",{cache:"no-store"}).then(function(r){return r.json();}).then(setCombat).catch(function(){});
     if((m.type==="hello" && m.demo) || m.type==="demo") if(typeof setDemo==="function") setDemo(m.demo);
+    if((m.type==="hello" || m.type==="combat_mode") && m.combat_mode) setCombatMode(m.combat_mode);
     if(m.type==="hello"){ if(m.emotes&&m.emotes.length) EMOTES=m.emotes; S=m.state||{}; KEYS=m.keybinds||KEYS; if(m.apex) APEX=m.apex; if(m.ore) ORE=m.ore; if(m.status) STATUS=m.status; }
     else if(m.type==="delta"){ for(var k in m.set) S[k]=m.set[k]; (m.del||[]).forEach(function(j){ delete S[j]; }); }
     else if(m.type==="apex") APEX=m;
@@ -1217,7 +1235,7 @@ var MASTER_SHORT={NAVIGATION:"NAV",SCM:"SCM",STEALTH:"STL"};
 var OP_SHORT={COMBAT:"GUN",MISSILE:"MSL",FLIGHT:"FLT",QUANTUM:"QT",QUANTUM_NAVIGATION:"QT",MINING:"MIN",SALVAGE:"SLV",TURRET:"TUR",REFUEL:"REF"};
 function masterMode(){ var mm=en(V+"masterMode.mode").replace("VEHICLE_MASTER_MODE_",""); if(mm==="NAVIGATION") return "NAV"; if(mm==="UNSPECIFIED") return "—"; return mm||"—"; }
 function modeLabel(){ var mm=MASTER_SHORT[masterMode()]||masterMode(); if(mm===""||mm==="—"||mm==="UNSPECIFIED") mm="";
-  var op=opMode(); if(op==="SCANNING") return "SCAN"; var sh=OP_SHORT[op]; if(!mm) return sh||"—"; if(!sh||op==="INACTIVE"||op==="UNSPECIFIED") return mm; if(mm==="NAV"&&op==="FLIGHT") return "NAV FLT"; return mm+" "+sh; }
+  var op=saneOp(opMode()); if(op==="SCANNING") return "SCAN"; var sh=OP_SHORT[op]; if(!mm) return sh||"—"; if(!sh||op==="INACTIVE"||op==="UNSPECIFIED") return mm; if(mm==="NAV"&&op==="FLIGHT") return "NAV FLT"; return mm+" "+sh; }
 function avail(p){ var a=g(p+".active"); if(a===undefined) a=g(p); return typeof a==="boolean"?a:null; }
 function fmtN(v,d){ return v===null||v===undefined?"—":(d?v.toFixed(d):String(Math.round(v))); }
 
@@ -1465,7 +1483,10 @@ function render(){
   if($("fpsVitals")){ var vh=vitCard(); if($("fpsVitals").innerHTML!==vh) $("fpsVitals").innerHTML=vh; }
   // flight ready overlay
   var pp=powerState("powerplants"), live=STATUS && STATUS.level==="live";
-  var show = (view==="ALL"||view==="CENTER") && (pp===false || !live || pp===null);
+  var seatName=String(g("actor.state.seatName")||g("actor.state.seat_name")||"").toLowerCase();
+  var vBlob=(seatName+" "+String(g(V+"name")||"")+" "+String(g(V+"className")||g(V+"class_name")||"")).toLowerCase();
+  var isGround=/seat_driver|_driver_|_driver$|spartan|ballista|centurion|ursa|nursa|lynx|cyclone|nova|storm|mule|\bptv\b|\bstv\b|\bmtc\b|tmbl_|grin_|greycat|hoverquad|dragonfly|mrai_pulse|aopoa_nox|orig_x1/.test(vBlob);
+  var show = (view==="ALL"||view==="CENTER") && !isGround && (pp===false || !live || pp===null);
   var fr=$("fr");
   if(show){ var c=$("center").getBoundingClientRect(), a=$("app").getBoundingClientRect(); var wpx=Math.min(440, c.width*0.8);
     fr.style.display="flex"; fr.style.width=wpx+"px"; fr.style.height="150px"; fr.style.left=(c.left-a.left+(c.width-wpx)/2)+"px"; fr.style.top=(c.top-a.top+c.height*0.42)+"px"; }
@@ -1493,6 +1514,13 @@ window.addEventListener("resize", function(){ dirty=true; });
 // ---------------- 5.0 batch: extras (AFK, decoy, voice, telemetry toggle, text focus)
 function mergeEx(a,b){ a=a||{}; for(var k in b){ if(k!=="type") a[k]=b[k]; } return a; }
 function api(path, body){ return fetch(path, body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json();}); }
+var COMBAT_MODE={enabled:false}, combatModeBusy=false;
+function setCombatMode(cm){ if(!cm||typeof cm!=="object") return; COMBAT_MODE=cm; var on=cm.enabled===true;
+  ["combatMode","combatModeRight"].forEach(function(id){ var b=$(id); if(!b) return; b.textContent=on?"COMBAT ON":"COMBAT MODE"; b.classList.toggle("on", on); }); }
+function tapCombatMode(){ if(combatModeBusy) return; combatModeBusy=true;
+  post("/api/flight/combat-mode",{}).then(function(j){ combatModeBusy=false; j=j||{}; if(j.combat_mode) setCombatMode(j.combat_mode); toast(j.text||j.error||j.message||"COMBAT MODE: bridge not reachable"); }); }
+if($("combatMode")) $("combatMode").onclick=tapCombatMode;
+if($("combatModeRight")) $("combatModeRight").onclick=tapCombatMode;
 function post(path, body){ return api(path, body||{}).catch(function(){ return {ok:false,message:"bridge not reachable"}; }); }
 var exEditing=false;
 function renderExtras(){
@@ -1654,7 +1682,14 @@ function vgNum(v){ if(typeof v==="string"&&v!=="") v=parseFloat(v); return (type
 function vgTarget(){ if(!VG) return null; var b=vgNum(VG.target_bearing_deg); if(b!==null) return ((b%360)+360)%360;
   var v=vgVals(); b=vgNum(v["guide.bearing_deg"]); if(b===null && v["route.active"]===true) b=vgNum(v["route.heading_deg"]); return b===null?null:((b%360)+360)%360; }
 function vgConnected(){ return !!(VG&&VG.link&&VG.link.connected); }
+function nav3dCue(){ var v=vgVals(), g=(VG&&VG.guide)||{};
+  if((g.mode||v["guide.mode"])!=="3d"||(g.state!=="steer"&&g.state!=="arrived")) return null;
+  var t=String(g.cue_text||g.instruction||"").replace(/^\s+|\s+$/g,""); if(!t) return null;
+  t=t.split(" \u00b7 ").map(function(q){ q=q.replace(/^\s+|\s+$/g,""); return q==="ARRIVED"?tr("nav.arrived","ARRIVED"):tr(q,q); }).join(" \u00b7 ");
+  var c=String(g.color||v["guide.color"]||""); if(!/^#[0-9a-fA-F]{6}$/.test(c)) c="#ffb62e";
+  return {t:t,c:c}; }
 function vgCue(){ var v=vgVals(); if(!vgConnected()) return null;
+  var c3=nav3dCue(); if(c3) return c3;
   if(v["guide.arrived"]===true||v["route.arrived"]===true) return {t:tr("nav.arrived","ARRIVED"),c:"#3dff9a"};
   if(v["guide.state"]!=="steer") return null; var ins=String(v["guide.instruction"]||"").replace(/^\s+|\s+$/g,""); if(!ins) return null;
   var d=v["guide.distance_text"]||v["route.distance_text"]; var c=String(v["guide.color"]||"");
@@ -1707,6 +1742,7 @@ function navZoomMode(){ if(NAVVIEW.zoom) return NAVVIEW.zoom; var v=vgVals(); re
 function navToolsSync(){
   var tb=$("navTools"); if(!tb) return; var m=navZoomMode();
   Array.prototype.forEach.call(tb.querySelectorAll("button[data-z]"), function(b){ b.className=b.getAttribute("data-z")===m?"on":""; });
+  if(window.NavGlobe) NavGlobe.syncButton(tb.querySelector('button[data-z="planet"]'));
   var o=$("navOrient"); if(o){ o.textContent=NAVVIEW.hdgUp?tr("nav.hdg_up","HDG-UP"):tr("nav.n_up","N-UP"); o.className=NAVVIEW.hdgUp?"on":""; }
   var a=$("navAuto"); if(a){ var s=(VG&&+VG.autoping_s)||0; a.textContent=s>0?tr("nav.auto_"+s,"AUTO: "+s+"s"):tr("nav.auto_off","AUTO: OFF"); a.className=s>0?"on":""; }
 }
@@ -1715,7 +1751,7 @@ function navLocalKm(lat, lon, clat, clon, R){ var dlon=((lon-clon+540)%360)-180,
   return [dlon*Math.cos(c*Math.PI/180)*k, (lat-clat)*k]; }
 function navPoisForMap(){
   var out=[], seen={}, aid=VG&&VG.active_poi_id;
-  ((VG&&VG.pois)||[]).forEach(function(q){ if(!q||!q.id||q.id===aid) return; var la=vgNum(q.lat), lo=vgNum(q.lon); if(la===null||lo===null) return;
+  ((VG&&VG.pois)||[]).forEach(function(q){ if(!q||!q.id||q.id===aid||q.deep_space) return; var la=vgNum(q.lat), lo=vgNum(q.lon); if(la===null||lo===null) return;
     out.push([la,lo,String(q.id),String(q.name||""),"saved"]); seen[String(q.id)]=1; });
   var near=(VG&&(VG.map_pois||VG.nearby))||[];
   near.forEach(function(q){ if(!q||!q.id||q.id===aid||seen[String(q.id)]) return; var la=vgNum(q.lat), lo=vgNum(q.lon); if(la===null||lo===null) return;
@@ -1779,9 +1815,11 @@ function drawNavMap(){
   var c=$("navMap"); if(!c) return; var f=fit(c); if(!f) return; var x=f.x,w=f.w,hh=f.h;
   x.fillStyle="#040a12"; x.fillRect(0,0,w,hh);
   NAVVIEW.hits=[];
+  if(window.NavGlobe) NavGlobe.frameStart();
   var v=vgVals();
   var slat=vgNum(v["spot.lat_deg"]), slon=vgNum(v["spot.lon_deg"]), dlat=vgNum(v["route.to.lat_deg"]), dlon=vgNum(v["route.to.lon_deg"]);
   var ship=slat!==null&&slon!==null, dest=dlat!==null&&dlon!==null;
+  var rto3=(VG&&VG.route&&VG.route.to)||{}; if(dest&&(rto3.deep_space||((VG&&VG.guide)||{}).mode==="3d"||((VG&&VG.spot)||{}).deep_space)) dest=false;
   x.textAlign="center"; x.textBaseline="middle";
   var top=40, bot=24, ax=8, ay=top, aw=Math.max(10,w-16), ah=Math.max(10,hh-top-bot);
   var mode=navZoomMode(); if(mode!=="planet"&&!ship) mode="planet";
@@ -1792,11 +1830,15 @@ function drawNavMap(){
     x.fillText(tr("nav.ready","READY · HIT PING LOC"), w/2, hh/2-10);
     x.fillStyle="#5d84a6"; x.font="13px 'Segoe UI', Arial, sans-serif";
     x.fillText(tr("nav.wait_fix_sub","Tap PING LOC to copy your position"), w/2, hh/2+14, w-16);
+  } else if(mode==="planet" && window.NavGlobe && NavGlobe.isOn()){
+    NavGlobe.draw(x, {box:[ax,ay,aw,ah], ship:ship, slat:slat, slon:slon, dest:dest, dlat:dlat, dlon:dlon, hdg:hdg, terr:terr,
+      destName:v["route.to.name"]||tr("nav.destination","DESTINATION"), body:String(v["spot.body_name"]||v["route.body_name"]||(VG&&VG.map_body)||""),
+      pois:navPoisForMap(), trail:(VG&&VG.trail)||[], drawPois:navDrawPois, drawMission:navDrawMission, drawTarget:navDrawTarget, drawShip:navDrawShip});
   } else if(mode==="planet"){
     var pw=Math.min(aw, ah*2), ph=pw/2, plx=ax+aw/2-pw/2, ply=ay+ah/2-ph/2;
     var xyP=function(lat, lon){ lon=((lon+540)%360)-180; return [plx+(lon+180)/360*pw, ply+(90-lat)/180*ph]; };
     x.save(); x.beginPath(); x.rect(ax,ay,aw,ah); x.clip();
-    if(terr){ navTerrainDraw(x, terr, -180, 180, -90, 90, function(L){ return xyP(0,L)[0]; }, function(La){ return xyP(La,0)[1]; });
+    if(terr){ navTerrainDraw(x, terr, -180, 180, -90, 90, function(L){ return plx+(L+180)/360*pw; }, function(La){ return ply+(90-La)/180*ph; });
       x.fillStyle="rgba(4,10,18,0.37)"; x.fillRect(plx,ply,pw,ph); }
     x.lineWidth=1;
     for(var g=-180; g<=180; g+=30){ var gx=g<180?xyP(0,g)[0]:plx+pw; x.strokeStyle=g===0?"#15324a":"#0f2c42"; x.beginPath(); x.moveTo(gx,ply); x.lineTo(gx,ply+ph); x.stroke(); }
@@ -1851,16 +1893,18 @@ function drawNavMap(){
   x.textAlign="right"; x.fillStyle="#28e0ff"; x.font="bold 12px 'Segoe UI', Arial, sans-serif";
   x.fillText(String(v["spot.body_name"]||v["route.body_name"]||tr("nav.map","NAV MAP")).toUpperCase(), ax+aw-4, hh-10);
   if(ship){ var alt=vgNum(v["spot.alt_m"]); x.textAlign="left"; x.fillStyle="#bfe6ff"; x.font="bold 11px Consolas, monospace";
-    var scarS=((VG&&VG.spot)||{}).scar;
-    x.fillText("LAT "+slat.toFixed(4)+"\u00b0   LON "+slon.toFixed(4)+"\u00b0"+(alt!==null?"   ALT "+Math.round(alt)+" m":"")+(scarS?"   SCAR "+scarS:"")+(v["spot.source"]==="estimate"?"   ~EST":""), 8, hh-10); }
+    var spotD=(VG&&VG.spot)||{}, scarS=spotD.scar;
+    if(spotD.deep_space&&spotD.xyz_text){ x.fillText(tr("nav.deep_space","DEEP SPACE")+"   "+spotD.xyz_text+(v["spot.source"]==="estimate"?"   ~EST":""), 8, hh-10); }
+    else x.fillText("LAT "+slat.toFixed(4)+"\u00b0   LON "+slon.toFixed(4)+"\u00b0"+(alt!==null?"   ALT "+Math.round(alt)+" m":"")+(scarS?"   SCAR "+scarS:"")+(v["spot.source"]==="estimate"?"   ~EST":""), 8, hh-10); }
 }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(ch){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]; }); }
 function renderNav(){
   if(!$("navView")) return;
   var v=vgVals(), link=(VG&&VG.link)||{};
   var dest=v["route.to.name"];
-  var tscar=dest&&VG&&VG.route&&VG.route.to?VG.route.to.scar:null;
-  setTxt("navDest", (dest?String(dest).toUpperCase():tr("nav.no_dest","NO DESTINATION"))+(dest&&v["route.body_name"]?"  \u00b7  "+v["route.body_name"]:"")+(tscar?"  \u00b7  SCAR "+tscar:""));
+  var rto=(dest&&VG&&VG.route&&VG.route.to)||{};
+  var tscar=rto.scar||null, tdeep=!!(dest&&(rto.deep_space||v["route.to.deep_space"]));
+  setTxt("navDest", (dest?String(dest).toUpperCase():tr("nav.no_dest","NO DESTINATION"))+(tdeep?"  \u00b7  "+tr("nav.space","SPACE"):"")+(dest&&v["route.body_name"]&&!tdeep?"  \u00b7  "+v["route.body_name"]:"")+(tscar&&!tdeep?"  \u00b7  SCAR "+tscar:""));
   var cue=vgCue(), ct, cc;
   if(cue){ ct=cue.t; cc=cue.c; }
   else if(v["guide.note"]){ ct=v["guide.note"]; cc="#ffb62e"; }
@@ -1878,7 +1922,7 @@ function renderNav(){
   var pois=(VG&&VG.pois)||[], aid=VG&&VG.active_poi_id;
   var hs=pois.length?"":'<div class="pe">'+esc(tr("nav.no_pois","No saved POIs yet"))+'</div>';
   for(var i=0;i<pois.length;i++){ var q=pois[i]; if(!q) continue; var on=q.id===aid;
-    hs+='<div class="pr"><button class="pb'+(on?" on":"")+'" data-id="'+esc(q.id)+'">'+(on?"\u25b6 ":"")+esc(q.name)+(q.scar?'   <span style="opacity:.6;font-weight:400">'+esc(q.scar)+'</span>':"")+(q.distance_text?"   "+esc(q.distance_text):"")+'</button><button class="px" data-del="'+esc(q.id)+'">\u00d7</button></div>'; }
+    hs+='<div class="pr"><button class="pb'+(on?" on":"")+'" data-id="'+esc(q.id)+'">'+(on?"\u25b6 ":"")+esc(q.name)+(q.deep_space?'   <span style="opacity:.7;font-weight:700;color:#7fd4ff">'+esc(tr("nav.space","SPACE"))+'</span>':(q.scar?'   <span style="opacity:.6;font-weight:400">'+esc(q.scar)+'</span>':""))+(q.distance_text?"   "+esc(q.distance_text):"")+'</button><button class="px" data-del="'+esc(q.id)+'">\u00d7</button></div>'; }
   var pe=$("navPois"); if(pe.innerHTML!==hs) pe.innerHTML=hs;
   if($("navNear")){
     var nb=(VG&&VG.nearby)||[], db=(VG&&VG.poi_db)||{}, nh="";
@@ -1903,16 +1947,18 @@ function renderNav(){
   if($("navAuto")) $("navAuto").onclick=function(){ var cur=(VG&&+VG.autoping_s)||0, nxt=cur===0?30:(cur===30?60:0); post("/api/nav/autoping",{interval_s:nxt}).then(navRes); };
   if($("navTools")) $("navTools").onclick=function(e){ var t=e.target; if(!t||t.tagName!=="BUTTON") return;
     var z=t.getAttribute("data-z");
-    if(z){ NAVVIEW.zoom=z; }
+    if(z){ if(z==="planet"&&navZoomMode()==="planet"&&window.NavGlobe) NavGlobe.toggle(); NAVVIEW.zoom=z; }
     else if(t.id==="navOrient"){ NAVVIEW.hdgUp=!NAVVIEW.hdgUp; }
     else if(t.id==="navTrk"){ post("/api/nav/trail/clear",{}).then(navRes); return; }
     navToolsSync(); drawNavMap(); };
+  if(window.NavGlobe) NavGlobe.init({canvas:$("navMap"), tr:tr, redraw:function(){ if(view==="NAV") drawNavMap(); }});
   if($("navMap")) $("navMap").addEventListener("click", function(e){
+    if(window.NavGlobe&&NavGlobe.eatClick()) return;
     var r=this.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top, best=null, bd=18, bh=null;
     (NAVVIEW.hits||[]).forEach(function(h){ var d=Math.hypot(h[0]-mx,h[1]-my); if(d<=bd){ best=h[2]; bd=d; bh=h; } });
     if(best==="mission_obj"&&bh&&bh[3]){ var mp=bh[3]; post("/api/nav/target",{lat:mp.lat,lon:mp.lon,name:"\u2605 "+(mp.name||"MISSION OBJ"),body:mp.body}).then(navRes); }
     else if(best) post("/api/nav/target",{id:best}).then(navRes); });
-  $("navPing").onclick=function(){ post("/api/showlocation",{}).then(function(j){ if(j&&!j.ok) toast(j.error||j.text||"not sent"); else if(j&&j.text) toast(j.text); }); };
+  $("navPing").onclick=function(){ post("/api/nav/pos-fix",{}).then(function(j){ if(j&&!j.ok) toast(j.error||j.text||"not sent"); else if(j&&j.text) toast(j.text); }); };
   $("navVg").onclick=vgOpen; if($("navChat")) $("navChat").onclick=function(){ post("/api/chat-toggle",{}).then(function(j){ if(j&&!j.ok) toast(j.error||j.text||"chat not toggled"); else if(j&&j.text) toast(j.text); }); }; if($("vgBtn")) $("vgBtn").onclick=vgOpen;
   $("navSave").onclick=function(){ var n=$("navName").value.trim(); post("/api/nav/poi",n?{name:n}:{}).then(function(j){ navRes(j); if(j&&j.ok) $("navName").value=""; }); };
   $("navAdd").onclick=function(){ var b=$("navPaste"); b.style.display=b.style.display==="none"?"flex":"none"; };
@@ -1971,7 +2017,7 @@ function avSignals(){
   if(!loco && role && role.indexOf("PILOT")<0 && !seat) foot=true;
   return {foot:foot, combat:hot(misl)||hot(hit)||(sh!==null&&sh!==undefined&&sh<0.35)||/COMBAT$/.test(op),
     quantum:/SPOOL|ALIGN|TRAVEL|CHARG|CALIBRAT/.test(qt)||(spool!==null&&spool>0.02&&qt.indexOf("OFF")<0)||/QUANTUM$/.test(op),
-    gear:gear.indexOf("DEPLOYED")>=0||/_DOWN$/.test(gear), mining:/MINING$/.test(op)};
+    gear:gear.indexOf("DEPLOYED")>=0||/_DOWN$/.test(gear), mining:miningReal(op)};
 }
 function pickAutoView(){ var f=avSignals();
   if(f.foot) return "FPS"; if(f.combat) return "CENTER"; if(f.quantum) return "NAV"; if(f.gear) return "RIGHT"; if(f.mining) return "MINING"; return "CENTER"; }
@@ -2122,6 +2168,7 @@ function renderCombat(){
   });
 }
 function trc(k,d){ try{ return (typeof window.apexTr==="function")?window.apexTr(k,d):d; }catch(e){ return d; } }
+function $(id){ return document.getElementById(id); }
 function updateHotPill(){
   var hp=$("hotPill"); if(!hp) return; var hg=(COMBAT&&COMBAT.hot_grid)||{};
   var active=!!hg.active && !(hg.last_ts && (Date.now()/1000 - (+hg.last_ts))>300);
@@ -2160,5 +2207,6 @@ Array.prototype.forEach.call(document.querySelectorAll(".clog .sync"),function(b
     <div id="sessBody" style="flex:1;overflow:auto;font-size:14px;line-height:150%"></div>
   </div></div>
 <div id="emoteModal"><div id="emoteBox"><div class="eh"><span data-i18n="sys.emotes">EMOTES</span><span style="display:flex;gap:8px;align-items:center"><button id="emoteChat" style="min-width:128px;padding:0 12px" data-i18n="nav.chat_toggle" title="Toggle in-game chat (F12)">CHAT (F12)</button><button id="emoteClose" data-i18n="act.close">CLOSE</button></span></div><div id="emoteGroups"></div></div></div>
+<script src="/static/czmaps.js"></script>
 </body>
 </html>

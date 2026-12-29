@@ -118,6 +118,7 @@ class SpeedWall:
             pass
         self.armed = False
         self._hist: list[tuple[float, float]] = []
+        self._intel_cache: dict = {}
 
     def save(self):
         try:
@@ -128,9 +129,47 @@ class SpeedWall:
     def ship(self, cls):
         return self.data["ships"].setdefault(cls or "unknown", {"learned": 0.0, "manual": None})
 
+    def intel_default(self, cls):
+        """Ship-intel SCM speed (m/s) used as the AUTO Speed Wall until this ship is calibrated / learned."""
+        if not cls or cls == "unknown":
+            return 0.0
+        k = str(cls)
+        if k in self._intel_cache:
+            return self._intel_cache[k]
+        val = 0.0
+        try:
+            import tactical_tools as tt
+            info = tt.ship_intel(k)
+            if info and info.get("scm"):
+                val = float(info["scm"])
+        except Exception:
+            val = 0.0
+        self._intel_cache[k] = val
+        return val
+
+    def source_for(self, cls):
+        """'manual' | 'learned' | 'auto' (ship intel) | '' (nothing known)."""
+        s = self.data["ships"].get(cls or "unknown") or {}
+        if s.get("manual"):
+            return "manual"
+        learned = float(s.get("learned") or 0.0)
+        intel = float(self.intel_default(cls) or 0.0)
+        if s.get("calibrated_at") and learned:
+            return "learned"
+        if intel and intel >= learned:
+            return "auto"
+        return "learned" if learned else ""
+
     def max_for(self, cls):
         s = self.data["ships"].get(cls or "unknown") or {}
-        return float(s.get("manual") or s.get("learned") or 0.0)
+        if s.get("manual"):
+            return float(s["manual"])
+        learned = float(s.get("learned") or 0.0)
+        if s.get("calibrated_at") and learned:
+            return learned
+        # not calibrated yet: ship-intel default (never written to speedwall.json), unless a boost
+        # already went faster than that default (then the observed speed is the better max)
+        return max(learned, float(self.intel_default(cls) or 0.0))
 
     def set_threshold(self, v):
         self.data["threshold"] = max(0.80, min(0.98, float(v)))
@@ -176,7 +215,10 @@ class SpeedWall:
     def snapshot(self, cls, speed):
         m = self.max_for(cls)
         thr = self.data["threshold"]
-        return {"ship": cls, "max": m, "learned": self.ship(cls)["learned"] if cls else 0,
+        src = self.source_for(cls)
+        return {"ship": cls, "max": m, "source": src, "auto": src == "auto",
+                "intel": self.intel_default(cls) if cls else 0,
+                "learned": self.ship(cls)["learned"] if cls else 0,
                 "manual": (self.data["ships"].get(cls) or {}).get("manual") if cls else None,
                 "threshold": thr, "armed": self.armed,
                 "frac": (speed / m) if (m and speed is not None) else None,
@@ -195,13 +237,13 @@ ALERTS = {
     "missile": ("Missile. Missile.", 5),   # toggle id only: gates missile_em/ir/cs countermeasure callouts, never spoken,
     "hit": ("Taking damage.", 10),
     "proximity": ("Proximity.", 10),
-    "radar": ("Radar warning.", 20),
-    "power": ("Power failure.", 20),
-    "weapons": ("Weapons fault.", 20),
-    "thrusters": ("Thruster fault.", 20),
-    "shield_fault": ("Shield fault.", 20),
-    "coolers": ("Overheat.", 20),
-    "quantum": ("Quantum drive fault.", 20),
+    "radar": ("Radar offline.", 20),
+    "power": ("Power offline.", 20),
+    "weapons": ("Weapons offline.", 20),
+    "thrusters": ("Thrusters offline.", 20),
+    "shield_fault": ("Shields offline.", 20),
+    "coolers": ("Coolers offline.", 20),
+    "quantum": ("Quantum drive offline.", 20),
     "over_g": ("Over G.", 6),
     "boost_critical": ("Boost critical.", 10),
     "hull_50": ("Hull fifty percent.", 60),
@@ -223,10 +265,10 @@ ANNUN = {"hit": "hit", "prox": "proximity", "radr": "radar", "pwr": "power",
 # Mode presets: the callouts each one KEEPS on (everything else in ALERTS goes into betty.json "disabled").
 PRESETS = {
     "all": None,     # every callout on
-    "combat": {      # combat + flight safety; drops housekeeping chatter (gear, doors, body temp, mining mode, QT fuel, speed wall)
+    "combat": {      # combat + flight safety; drops housekeeping chatter (gear, doors, body temp, mining mode, QT fuel); speed wall on
         "pull_up", "terrain", "sink_rate", "bingo_fuel", "missile", "hit", "proximity", "radar", "power", "weapons",
         "thrusters", "shield_fault", "coolers", "quantum", "over_g", "boost_critical", "hull_50", "hull_25",
-        "shields_down", "crimestat", "health_low", "calibrated", "interdiction"},
+        "shields_down", "crimestat", "health_low", "calibrated", "interdiction", "speed_wall"},
     "mining_quiet": {  # no combat chatter; keeps terrain / collision / fuel / hull / systems and the mining ones
         "pull_up", "terrain", "sink_rate", "gear_up", "bingo_fuel", "qt_fuel_low", "proximity", "power", "thrusters",
         "coolers", "quantum", "hull_50", "hull_25", "health_low", "mining_mode", "calibrated"},
@@ -718,10 +760,246 @@ def _wingman_speaking() -> bool:
         return False
 
 
+
+# --------------------------------------------------------------------------- RADR chime (1 whoop yellow, 3 whoops red)
+RADR_CHIME_COOLDOWN_S = 3.0
+RADR_WHOOP_GAP_S = 0.055
+
+
+def radr_level(v) -> int:
+    """vehicle.state.annunciators.radr -> 0 (nominal / off / unspecified / missing), 1 yellow (MINOR_ON /
+    MINOR_FLASHING, raw enum 3 / 4), 2 red (MAJOR_ON / MAJOR_FLASHING, raw enum 5 / 6)."""
+    if v is None or isinstance(v, bool):
+        return 0
+    if isinstance(v, (int, float)):
+        n = int(v)
+        return 2 if n in (5, 6) else 1 if n in (3, 4) else 0
+    s = str(v).strip().upper()
+    if s.isdigit():
+        n = int(s)
+        return 2 if n in (5, 6) else 1 if n in (3, 4) else 0
+    return 2 if "MAJOR" in s else 1 if "MINOR" in s else 0
+
+
+def radr_is_yellow(v) -> bool:
+    """True when radr is yellow (MINOR)."""
+    return radr_level(v) == 1
+
+
+RADR_CHIME_STYLES = ("f18_rwr", "whoop_rwr")          # D: Exact F-18 HQ (default), C: Whoop-RWR Hybrid
+RADR_CHIME_STYLE_DEFAULT = "f18_rwr"
+RADR_SR = 22050
+RADR_REFLECT_WET = 0.26
+
+
+def normalize_radr_style(v) -> str:
+    s = str(v or "").strip().lower().replace("-", "_").replace(" ", "_")
+    alias = {"d": "f18_rwr", "f18": "f18_rwr", "f_18_rwr": "f18_rwr", "exact_f18_hq": "f18_rwr",
+             "c": "whoop_rwr", "whoop": "whoop_rwr", "hybrid": "whoop_rwr", "whooprwr": "whoop_rwr"}
+    s = alias.get(s, s)
+    return s if s in RADR_CHIME_STYLES else RADR_CHIME_STYLE_DEFAULT
+
+
+def _fm_tone(freqs, sr, mod_ratio, mod_idx, sub_amp, bright, atk_ms, dec_ms):
+    """One FM-textured tone following the per-sample carrier frequency list `freqs`:
+    sin(ph + mod_idx*sin(mod_ratio*ph)) + sub_amp*sin(ph/2) + bright*sin(2*ph), raised-cosine attack / decay."""
+    import numpy as np
+    f = np.asarray(freqs, dtype=np.float64)
+    n = len(f)
+    ph = 2.0 * np.pi * np.cumsum(f) / sr
+    x = np.sin(ph + mod_idx * np.sin(mod_ratio * ph)) + sub_amp * np.sin(0.5 * ph) + bright * np.sin(2.0 * ph)
+    env = np.ones(n)
+    a_n = min(n, max(1, int(round(sr * atk_ms / 1000.0))))
+    d_n = min(n, max(1, int(round(sr * dec_ms / 1000.0))))
+    env[:a_n] = 0.5 - 0.5 * np.cos(np.pi * np.arange(a_n) / a_n)
+    env[n - d_n:] *= (0.5 - 0.5 * np.cos(np.pi * np.arange(d_n) / d_n))[::-1]
+    return x * env
+
+
+def _glide_steps(points, dur, sr, glide_s=0.018):
+    """Stepped/glided contour through `points`: hold each step, then glide (geometrically) to the next over glide_s."""
+    import numpy as np
+    n = int(round(sr * dur))
+    k = len(points)
+    seg = n / k
+    g = max(1, int(round(sr * glide_s)))
+    f = np.empty(n)
+    for i in range(n):
+        j = min(k - 1, int(i // seg))
+        end = (j + 1) * seg
+        if j < k - 1 and i > end - g:
+            u = (i - (end - g)) / g
+            f[i] = points[j] * (points[j + 1] / points[j]) ** u
+        else:
+            f[i] = points[j]
+    return f
+
+
+def _sweep(f0, f1, dur, sr):
+    """Geometric (exponential) rising sweep f0 -> f1."""
+    import numpy as np
+    n = int(round(sr * dur))
+    return f0 * (f1 / f0) ** (np.arange(n) / max(1, n - 1))
+
+
+def _early_reflections(x, sr, wet=RADR_REFLECT_WET):
+    """Subtle cockpit early reflections: short taps at 7 / 11 / 17 / 23 ms, band-limited, mixed at `wet`."""
+    import numpy as np
+    taps = ((7, 0.55), (11, 0.40), (17, 0.28), (23, 0.18))
+    tail = int(sr * 0.030)
+    xp = np.concatenate([x, np.zeros(tail)])
+    refl = np.zeros_like(xp)
+    for ms, g in taps:
+        d = int(round(sr * ms / 1000.0))
+        refl[d:] += g * xp[:len(xp) - d]
+    refl = _bandpass(refl, sr, 250.0, min(6000.0, sr * 0.45))
+    pk_r = float(np.max(np.abs(refl))) if len(refl) else 0.0
+    pk_x = float(np.max(np.abs(xp))) if len(xp) else 0.0
+    if pk_r > 1e-9:
+        refl *= pk_x / pk_r
+    return xp + wet * refl
+
+
+def _wav_bytes(samples, sr: int) -> bytes:
+    import array, io, wave
+    a = array.array("h", (int(round(max(-1.0, min(1.0, v)) * 32767)) for v in samples))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(a.tobytes())
+    return buf.getvalue()
+
+
+def synth_radr_chime(style: str = RADR_CHIME_STYLE_DEFAULT, kind: str = "yellow", sr: int = RADR_SR) -> bytes:
+    """Dry RADR chime WAV (16-bit mono) for style 'f18_rwr' (D) or 'whoop_rwr' (C), kind 'yellow' or 'red'.
+    Includes the style's cockpit early reflections (wet 0.26). Betty FX / timbre are applied afterwards."""
+    import numpy as np
+    style = normalize_radr_style(style)
+    red = str(kind).lower() == "red"
+    sil = lambda ms: np.zeros(int(round(sr * ms / 1000.0)))
+    parts = []
+    if style == "f18_rwr":
+        if not red:
+            f = _glide_steps([590.0, 569.0, 527.0, 484.0], 0.30, sr)
+            parts = [_fm_tone(f, sr, 2.0, 0.36, 0.28, 0.16, 6, 42)]
+        else:
+            for i in range(3):
+                if i:
+                    parts.append(sil(45))
+                parts.append(_fm_tone(np.full(int(round(sr * 0.070)), 560.0), sr, 2.0, 0.45, 0.26, 0.20, 4, 18))
+                parts.append(_fm_tone(np.full(int(round(sr * 0.070)), 427.0), sr, 2.0, 0.40, 0.28, 0.18, 4, 18))
+    else:
+        if not red:
+            parts = [_fm_tone(_sweep(460.0, 1120.0, 0.185, sr), sr, 2.0, 0.42, 0.28, 0.20, 6, 38)]
+        else:
+            for i in range(3):
+                if i:
+                    parts.append(sil(48))
+                parts.append(_fm_tone(_sweep(620.0, 1520.0, 0.145, sr), sr, 2.0, 0.52, 0.25, 0.24, 4, 26))
+    x = np.concatenate(parts)
+    x = _early_reflections(x, sr, RADR_REFLECT_WET)
+    pk = float(np.max(np.abs(x))) or 1.0
+    x = x * (0.62 / pk)
+    return _wav_bytes(x.tolist(), sr)
+
+
+def synth_radr_whoop(sr: int = RADR_SR, count: int = 1, style: str = RADR_CHIME_STYLE_DEFAULT, **_ignored) -> bytes:
+    """Back-compat wrapper: yellow (count=1) or red (count=3) RADR chime for the given style."""
+    return synth_radr_chime(style, "red" if int(count) == 3 else "yellow", sr)
+
+
+def play_wav_bytes(data: bytes, volume: int = 100) -> bool:
+    """Play WAV bytes on this PC at volume % via cached temp file + winsound SND_FILENAME | SND_ASYNC
+    (Windows Python forbids SND_MEMORY | SND_ASYNC). No-op off Windows. Never raises."""
+    try:
+        vol = max(0, min(100, int(volume)))
+    except (TypeError, ValueError):
+        vol = 100
+    if not data or vol <= 0:
+        return False
+    try:
+        import winsound
+    except ImportError:
+        return False
+    try:
+        import hashlib, tempfile
+        if vol < 100:
+            data = scale_wav(data, vol)
+        d = Path(tempfile.gettempdir()) / "apex_betty_fx"
+        d.mkdir(parents=True, exist_ok=True)
+        h = hashlib.sha1(data).hexdigest()[:16]
+        out = d / f"play_{h}.wav"
+        if not out.exists():
+            tmp = d / f"play_{h}_{threading.get_ident()}.tmp"
+            tmp.write_bytes(data)
+            try:
+                tmp.replace(out)
+            except OSError:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                if not out.exists():
+                    out.write_bytes(data)
+        winsound.PlaySound(str(out), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        return True
+    except Exception as e:
+        log.warning("radr chime: %s", e)
+        return False
+
+
+class RadrChime:
+    """Edge-triggered RADR detector: 1 whoop when radr goes INTO yellow (MINOR), 3 whoops when it goes INTO
+    red (MAJOR), nothing while it stays the same colour.
+
+    Yellow entries are rate-limited by cooldown_s (a re-entry inside the cooldown is skipped and consumed, so it
+    never fires late). Red entries have their own cooldown_s, and a yellow -> red escalation always plays the
+    3 whoops immediately, even inside the yellow cooldown. The first live sample only sets the baseline, so a
+    RADR that is already yellow / red at startup or reconnect never chimes by itself. While telemetry is not
+    live the baseline is dropped; while live but unseated / not in a ship / ship power off, transitions are
+    tracked silently."""
+
+    def __init__(self, cooldown_s: float = RADR_CHIME_COOLDOWN_S):
+        self.cooldown_s = float(cooldown_s)
+        self.prev: int | None = None
+        self.last_yellow = -1e9
+        self.last_red = -1e9
+        self.fires = 0
+
+    def update(self, value, allowed: bool = True, live: bool = True, now: float | None = None) -> int:
+        """Returns the number of whoops to play now: 0, 1 (yellow) or 3 (red)."""
+        now = time.monotonic() if now is None else now
+        if not live:
+            self.prev = None
+            return 0
+        if value is None:
+            return 0                          # field absent this frame: keep the baseline, no edge
+        lvl = radr_level(value)
+        prev = self.prev
+        self.prev = lvl
+        if prev is None or not allowed or lvl == prev:
+            return 0
+        if lvl == 2:
+            if prev != 1 and now - self.last_red < self.cooldown_s:
+                return 0
+            self.last_red = now
+            self.fires += 1
+            return 3
+        if lvl == 1:
+            if now - self.last_yellow < self.cooldown_s:
+                return 0
+            self.last_yellow = now
+            self.fires += 1
+            return 1
+        return 0
+
+
 class Betty:
     def __init__(self, player=None, cfg_path: Path = HERE / "betty.json"):
         # new keys (volume, preset) merge into an existing betty.json with these defaults; nothing else is touched
-        self.cfg = {"muted": False, "disabled": [], "cooldowns": {}, "volume": 100, "preset": "all", "pack": "standard", "voice": DEFAULT_VOICE, "fx": [], "pitch_st": 0}
+        self.cfg = {"muted": False, "disabled": [], "cooldowns": {}, "volume": 100, "preset": "all", "pack": "standard", "voice": DEFAULT_VOICE, "fx": [], "pitch_st": 0, "radr_chime": True, "radr_chime_style": RADR_CHIME_STYLE_DEFAULT}
         self.cfg_path = cfg_path
         loaded = {}
         try:
@@ -741,6 +1019,15 @@ class Betty:
             self.cfg["voice"] = DEFAULT_VOICE
         self.cfg["fx"] = normalize_fx(self.cfg.get("fx"))      # legacy "off"/"holo"/... strings migrate to a layer list
         self.cfg["pitch_st"] = normalize_pitch(self.cfg.get("pitch_st", 0))
+        self.cfg["radr_chime"] = self.cfg.get("radr_chime", True) is not False
+        self.cfg["radr_chime_style"] = normalize_radr_style(self.cfg.get("radr_chime_style"))
+        self.radr = RadrChime()
+        self._radr_wav: dict = {}          # (style, kind, fx tuple, pitch_st) -> processed WAV bytes
+        self._radr_lock = threading.Lock()
+        self._radr_dry: dict = {}          # (style, kind) -> dry WAV bytes
+        self._radr_red_now = False
+        self.chime_player = play_wav_bytes
+        self.warm_radr_cache()
         self.player = player or Player(volume=lambda: self.cfg["volume"],
                                        pick=lambda: (self.cfg["pack"], self.cfg["voice"], self.cfg["fx"],
                                                      self.cfg.get("pitch_st", 0)))
@@ -832,7 +1119,9 @@ class Betty:
         return self.cfg["pitch_st"]
 
     def snapshot(self) -> dict:
-        return {"disabled": list(self.cfg["disabled"]), "volume": self.cfg["volume"], "preset": self.cfg["preset"],
+        return {"radr_chime": self.cfg.get("radr_chime", True) is not False,
+                "radr_chime_style": normalize_radr_style(self.cfg.get("radr_chime_style")),
+                "disabled": list(self.cfg["disabled"]), "volume": self.cfg["volume"], "preset": self.cfg["preset"],
                 "pack": self.cfg["pack"], "voice": self.cfg["voice"], "fx": list(self.fx),
                 "pitch_st": normalize_pitch(self.cfg.get("pitch_st", 0))}
 
@@ -846,6 +1135,107 @@ class Betty:
     def set_muted(self, on):
         self.cfg["muted"] = bool(on)
         self.save()
+
+    def set_radr_chime(self, on) -> bool:
+        self.cfg["radr_chime"] = bool(on)
+        self.save()
+        return self.cfg["radr_chime"]
+
+    def set_radr_chime_style(self, style) -> bool:
+        s = str(style or "").strip().lower().replace("-", "_")
+        if s not in RADR_CHIME_STYLES:
+            return False
+        self.cfg["radr_chime_style"] = s
+        self.save()
+        self.warm_radr_cache()
+        return True
+
+    def radr_wav(self, whoops: int = 1, style: str | None = None) -> bytes:
+        """RADR chime bytes (whoops 1 = yellow, 3 = red) for the chosen style, run through Betty's TIMBRE shift and
+        stackable VOICE FX layers exactly like her voice clips. Cached per (style, kind, fx, timbre)."""
+        style = normalize_radr_style(style or self.cfg.get("radr_chime_style"))
+        kind = "red" if whoops == 3 else "yellow"
+        fx = tuple(self.fx)
+        pitch = normalize_pitch(self.cfg.get("pitch_st", 0))
+        key = (style, kind, fx, pitch)
+        with self._radr_lock:
+            hit = self._radr_wav.get(key)
+            if hit is not None:
+                return hit
+            dk = (style, kind)
+            if dk not in self._radr_dry:
+                self._radr_dry[dk] = synth_radr_chime(style, kind)
+            data = self._radr_dry[dk]
+            if fx or pitch:
+                try:
+                    import hashlib, tempfile
+                    h = hashlib.sha1(data).hexdigest()[:12]
+                    d = Path(tempfile.gettempdir()) / "apex_betty_fx"
+                    d.mkdir(parents=True, exist_ok=True)
+                    src = d / f"radr_{style}_{kind}_{h}.wav"
+                    if not src.exists():
+                        src.write_bytes(data)
+                    data = apply_voice_fx(src, list(fx), pitch_st=pitch).read_bytes()
+                except Exception as e:
+                    log.warning("radr chime fx: %s", e)
+            if len(self._radr_wav) > 64:
+                self._radr_wav.clear()
+            self._radr_wav[key] = data
+            return data
+
+    def warm_radr_cache(self):
+        """Pre-render yellow + red for the current style / FX / timbre off the alert path (zero lag on playback)."""
+        def run():
+            for w in (1, 3):
+                try:
+                    self.radr_wav(w)
+                except Exception as e:
+                    log.debug("radr warm: %s", e)
+        threading.Thread(target=run, daemon=True).start()
+
+    def play_radr_test(self, kind="yellow") -> bool:
+        """Audition the active RADR style with the current FX layers / timbre at the Betty volume (TEST button)."""
+        if self.cfg["volume"] <= 0:
+            return False
+        try:
+            self.chime_player(self.radr_wav(3 if str(kind).lower() == "red" else 1), self.cfg["volume"])
+            return True
+        except Exception as e:
+            log.warning("radr chime test: %s", e)
+            return False
+
+    def radr_chime_replaces_voice(self) -> bool:
+        """The 3-whoop red chime stands in for Betty's spoken 'radar' (MAJOR) callout while the chime is on and
+        Betty is not muted, so the two never collide on the sound device."""
+        return self.cfg.get("radr_chime", True) is not False and not self.cfg["muted"]
+
+    def check_radr_chime(self, t: T, live: bool = True, now=None) -> bool:
+        """Play one rising RADR whoop when RADR turns yellow, or three quick whoops when it turns red, while
+        seated in a powered ship with live telemetry. Respects the Betty mute, the Betty volume and betty.json "radr_chime" (default on)."""
+        P = "vehicle.state."
+        value = t.get(P + "annunciators.radr")
+        in_ship = any(t.get(P + k) not in (None, "") for k in ("name", "className", "class_name"))
+        loco = t.get("actor.state.locomotion")
+        if isinstance(loco, bool) or loco is None:
+            loco_name = ""
+        elif isinstance(loco, (int, float)):
+            loco_name = {1: "ON_FOOT", 2: "EVA", 3: "SEATED"}.get(int(loco), "")
+        else:
+            loco_name = str(loco).upper()
+        seated = not ("ON_FOOT" in loco_name or "EVA" in loco_name)
+        power_off = t.get(P + "power.powerplants") is False
+        allowed = bool(in_ship and seated and not power_off)
+        whoops = self.radr.update(value, allowed=allowed, live=bool(live), now=now)
+        self._radr_red_now = whoops == 3 and self.radr_chime_replaces_voice()
+        if not whoops:
+            return False
+        if self.cfg["muted"] or self.cfg.get("radr_chime", True) is False or self.cfg["volume"] <= 0:
+            return False
+        try:
+            self.chime_player(self.radr_wav(whoops), self.cfg["volume"])
+        except Exception as e:
+            log.warning("radr chime play: %s", e)
+        return True
 
     INTERDICT_FRESH_S = 15.0     # only call out an interdiction notice from the last 15 s
 
@@ -923,7 +1313,8 @@ class Betty:
             lvl = annun_level(t.get(P + "annunciators." + k))
             if lvl == 2 and self.prev.get(k, 0) < 2:
                 if not (gear_down and aid == "proximity"):
-                    act.append(aid)
+                    if not (k == "radr" and getattr(self, "_radr_red_now", False)):
+                        act.append(aid)     # red RADR: the 3-whoop chime replaces the spoken "radar" callout
             self.prev[k] = lvl
         g = t.num(P + "flight.instruments.gMeter")
         gmax = t.num(P + "flight.instruments.gMeter.max")
@@ -1023,6 +1414,12 @@ class Apex:
         self.wall = SpeedWall(say=self.betty.say)
         self.mining = MiningPower(getattr(hub, "keys", None), steps)
         self._op = None
+        # mining-callout guard: candidate MINING must hold steady, and never right after a seat change
+        self._mine_cand_since = None
+        self._mine_announced = False
+        self._loco = None
+        self._op_prev = None
+        self._seat_change_at = None
         try:
             import missile_detector as md
             self.missile = md.MissileDetector()
@@ -1042,6 +1439,46 @@ class Apex:
             return
         b.player.play("missile_" + str(seeker).lower())
 
+    MINING_STABLE_S = 2.0      # MINING must hold this long before Betty announces it
+    SEAT_GUARD_S = 10.0        # no mining callout this soon after sitting down / standing up
+
+    def _mining_callout(self, t, tel_op, op, now):
+        # Betty "mining mode online": SC 5.0 can report operatorMode MINING for several seconds while the
+        # pilot sits down or stands up (seen on Grey's Shiv, often together with NAV master mode, which the
+        # MODE readout shows as "NAV MIN"). Only announce a real mining state: telemetry MINING (not the
+        # manual FLIGHT/MINING toggle), a mining-capable ship, not NAV master mode, pilot seated, held steady,
+        # and not within a few seconds of a seat change.
+        import dashmodel as dm
+        now = time.monotonic() if now is None else now
+        P = 'vehicle.state.'
+        loco = dm._loco_name(t.get('actor.state.locomotion'))
+        if loco and self._loco is not None and loco != self._loco:
+            self._seat_change_at = now
+        if loco:
+            self._loco = loco
+        seated = not loco or 'SEATED' in loco
+        ship = ' '.join(str(t.get(P + k) or '') for k in ('name', 'className', 'class_name'))
+        master = t.get(P + 'masterMode.mode')
+        real = bool(tel_op) and op == 'MINING' and seated and dm.mining_is_real(tel_op, master, ship, loco)
+        if not tel_op and op == 'MINING' and self._op_prev != 'MINING':
+            self.betty.say('mining_mode', now)      # no operatorMode in telemetry: dash FLIGHT/MINING toggle
+        self._op_prev = op
+        if op != 'MINING':
+            self._mine_announced = False
+        if not real:
+            self._mine_cand_since = None
+            return
+        if self._mine_cand_since is None:
+            self._mine_cand_since = now
+        if self._mine_announced:
+            return
+        if now - self._mine_cand_since < self.MINING_STABLE_S:
+            return
+        if self._seat_change_at is not None and now - self._seat_change_at < self.SEAT_GUARD_S:
+            return
+        self._mine_announced = True
+        self.betty.say('mining_mode', now)
+
     def tick(self, now=None):
         t = T(self.hub.state)
         P = "vehicle.state."
@@ -1053,10 +1490,19 @@ class Apex:
         tel_op = operator_mode(t)
         manual = getattr(self.hub, "manual_mode", None)
         op = tel_op or manual                       # no operatorMode in telemetry -> the dash's FLIGHT/MINING toggle
-        if op == "MINING" and self._op != "MINING":
-            self.betty.say("mining_mode", now)
         self._op = op
+        self._mining_callout(t, tel_op, op, now)
+        live = (getattr(self.hub, "status", None) or {}).get("level") == "live"
+        radr_played = False
+        self.betty._radr_red_now = False
+        try:                                  # before evaluate(): a red RADR chime replaces the spoken "radar" callout
+            radr_played = self.betty.check_radr_chime(t, live=live, now=now)
+        except Exception as e:
+            log.warning("radr chime: %s", e)
         alerts = self.betty.evaluate(t, wall, now)
+        self.betty._radr_red_now = False
+        if radr_played:
+            alerts = list(alerts) + ["radr_chime"]
         try:                                  # backup poll (bridge also calls this the moment Game.log changes)
             gl = getattr(self.hub, "gamelog", None)
             if gl is not None:
@@ -1066,7 +1512,6 @@ class Apex:
                     alerts = list(alerts) + ["interdiction"]
         except Exception as e:
             log.debug("interdiction check: %s", type(e).__name__)
-        live = (getattr(self.hub, "status", None) or {}).get("level") == "live"
         seeker = {"missile_seeker": None, "missile_seeker_conf": 0.0, "missile_warning": False}
         if self.missile is not None:
             try:
@@ -1109,6 +1554,17 @@ class Apex:
         if cmd == "mute":
             self.betty.set_muted(bool(data.get("on")))
             return True, "Betty muted" if data.get("on") else "Betty on"
+        if cmd == "radr_chime":
+            on = self.betty.set_radr_chime(bool(data.get("on", True)))
+            return True, "RADR chime on" if on else "RADR chime off"
+        if cmd == "radr_chime_style":
+            ok = self.betty.set_radr_chime_style(data.get("name") or data.get("style"))
+            if ok and data.get("test"):
+                self.betty.play_radr_test(data.get("kind", "yellow"))
+            return ok, f"RADR chime style {self.betty.cfg['radr_chime_style']}" if ok else f"unknown RADR chime style {data.get('name')!r}"
+        if cmd == "radr_chime_test":
+            kind = "red" if str(data.get("kind", "yellow")).lower() == "red" else "yellow"
+            return self.betty.play_radr_test(kind), f"RADR chime test ({kind})"
         if cmd == "betty_toggle":
             aid, on = str(data.get("id") or ""), bool(data.get("on"))
             return (self.betty.set_enabled(aid, on), f"Betty {aid} {'on' if on else 'off'}") if aid in ALERTS else (False, f"unknown callout {aid!r}")

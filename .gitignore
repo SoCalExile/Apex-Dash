@@ -85,3 +85,24 @@ qrf.json.tmp
 # Dash extras settings (personal toggles, created on each PC)
 dash_extras.json
 dash_extras.tmp
+
+# Pop-out MFD overlay layout (personal, created on each PC)
+overlay_layout.json
+overlay_layout.json.tmp
+
+# Wave 1 local state: refinery job timers (created on each PC)
+refinery_jobs.json
+refinery_jobs.json.tmp
+native_dash.json.tmp
+
+# Wave 2 org relay local settings (callsign, friends, party code; created on each PC)
+org_relay.json
+org_relay.json.tmp
+
+# Tactical suite local settings (thresholds, optional UEX API key; created on each PC)
+tactical_config.json
+tactical_config.json.tmp
+
+# UEX Corp price cache (downloaded locally)
+uex_cache.json
+uex_cache.json.tmp

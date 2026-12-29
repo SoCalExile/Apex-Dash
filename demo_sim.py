@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import math
 
+import dashmodel as dm
+
 AUTO_VIEW_COOLDOWN = 15.0     # seconds auto-switching stays paused after a manual view tap
 SHIELD_LOW = 0.35             # shields below this fraction count as combat / emergency
 DEMO_CYCLE = 50.0             # one full demo loop (seconds)
@@ -64,10 +66,12 @@ def auto_view_signals(state: dict, manual_mode: str = "") -> dict:
                    or (isinstance(spool, (int, float)) and spool > 0.02 and "OFF" not in qt) or op.endswith("QUANTUM"),
         "gear_down": "DEPLOYED" in gear and "DEPLOYING" not in gear or gear.endswith("_DOWN"),
         "mining": (
-            (str(state.get("actor.state.operator_mode") or state.get("actor.state.operatorMode") or "").upper().endswith("MINING"))
-            and (not on_foot)
-            and any(k in str(state.get("vehicle.state.name") or state.get("vehicle.state.class_name") or "").lower()
-                    for k in ("prospector", "mole", "golem", "roc", "arrastra", "orion", "mining"))
+            (not on_foot)
+            and dm.mining_is_real(
+                state.get("actor.state.operator_mode") or state.get("actor.state.operatorMode") or "",
+                _get(s, "vehicle.state.master_mode.mode", "vehicle.state.masterMode.mode") or "",
+                " ".join(str(state.get(k) or "") for k in ("vehicle.state.name", "vehicle.state.class_name", "vehicle.state.className")),
+                loco)
         ),
         "has_actor": bool(loco or seat or role),
     }
@@ -97,14 +101,19 @@ def pick_auto_view(state: dict, target: str = "edge", manual_mode: str = "") -> 
 
 
 class AutoView:
-    """Tracks manual taps and applies the 15 s manual-override cooldown."""
+    """Tracks manual taps: holds a manual pick until the flight state actually changes
+    (with a cooldown so rapid transitions right after a tap don't fight the pilot)."""
 
     def __init__(self, cooldown: float = AUTO_VIEW_COOLDOWN):
         self.cooldown = cooldown
         self.manual_at: float | None = None
+        self._pinned: bool = False
+        self._pin_baseline: str | None = None
 
     def manual(self, now: float):
         self.manual_at = now
+        self._pinned = True
+        self._pin_baseline = None
 
     def paused(self, now: float) -> bool:
         return self.manual_at is not None and (now - self.manual_at) < self.cooldown
@@ -112,9 +121,21 @@ class AutoView:
     def choose(self, state: dict, current: str, now: float, enabled: bool, live: bool,
                target: str = "edge", manual_mode: str = ""):
         """Return the view to show (current if auto-view should not act)."""
-        if not enabled or not live or self.paused(now):
+        if not enabled or not live:
             return current
-        return pick_auto_view(state, target, manual_mode)
+        want = pick_auto_view(state, target, manual_mode)
+        if self._pinned:
+            if self._pin_baseline is None:
+                self._pin_baseline = want
+            if self.paused(now) or want == self._pin_baseline:
+                return current
+            # Flight state genuinely changed (e.g. stood up -> FPS, quantum -> NAV, combat -> FLIGHT)
+            self._pinned = False
+            self._pin_baseline = None
+            return want
+        if self.paused(now):
+            return current
+        return want
 
 
 # ---------------------------------------------------------------- demo simulator

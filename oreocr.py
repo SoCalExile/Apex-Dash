@@ -127,10 +127,20 @@ def game_window_rect(exe: str = "StarCitizen.exe"):
         return None
     import ctypes
     from ctypes import wintypes
-    u32 = ctypes.windll.user32
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
+    hwnd_t = wintypes.HWND
+    u32.IsWindowVisible.argtypes = (hwnd_t,)
+    u32.IsWindowVisible.restype = wintypes.BOOL
+    u32.GetWindowThreadProcessId.argtypes = (hwnd_t, ctypes.POINTER(wintypes.DWORD))
+    u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    u32.GetWindowRect.argtypes = (hwnd_t, ctypes.POINTER(wintypes.RECT))
+    u32.GetWindowRect.restype = wintypes.BOOL
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, hwnd_t, wintypes.LPARAM)
+    u32.EnumWindows.argtypes = (enum_proc, wintypes.LPARAM)
+    u32.EnumWindows.restype = wintypes.BOOL
     found = []
 
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    @enum_proc
     def cb(h, _):
         if not u32.IsWindowVisible(h):
             return True
@@ -157,7 +167,14 @@ def game_window_rect(exe: str = "StarCitizen.exe"):
 def _exe_name(pid: int) -> str:
     import ctypes
     from ctypes import wintypes
-    k32 = ctypes.windll.kernel32
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                               ctypes.POINTER(wintypes.DWORD))
+    k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    k32.CloseHandle.restype = wintypes.BOOL
     h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
         return ""
@@ -593,11 +610,11 @@ def ore_rows(scan: dict) -> list[tuple]:
 
 
 _MASS_LAB = re.compile(r"(?<![A-Z])MASS\W{0,4}(\d[\d\s,]{2,8})", re.I)
-_RES_LAB = re.compile(r"(?<![A-Z])RES(?:IST(?:ANCE)?)?\W{0,4}(\d{1,3}(?:[.,]\d+)?)\s*[%xX*]?", re.I)
-_INST_LAB = re.compile(r"(?<![A-Z])INST(?:AB(?:ILITY)?)?\W{0,4}(\d+[.,]\d{1,3}|\d{2,5})", re.I)
+_RES_LAB = re.compile(r"(?<![A-Z])RES(?:IST(?:ANCE)?)?\W{0,4}(?:[+-]?\d{1,3}\s*[%xX*]\s+)?(\d{1,3}(?:[.,]\d+)?)\s*[%xX*]?", re.I)
+_INST_LAB = re.compile(r"(?<![A-Z])INST(?:AB(?:ILITY)?)?\W{0,4}(?:[+-]?\d{1,3}\s*[%xX*]\s+)?(\d+[.,]\d{1,3}|\d{2,5})", re.I)
 _SCU_LAB = re.compile(r"(\d+[.,]\d{1,3})\s*SC[UV]\b|\bCOMP(?:OSITION)?\.?\W{0,6}(\d+[.,]\d{1,3})", re.I)
 _BARE_MASS = re.compile(r"\b(\d{5,6})\b")  # 4-digit only from a MASS label (40.25% must not become 4025 kg)
-_MASS_MIN, _MASS_MAX = 1500, 500000
+_MASS_MIN, _MASS_MAX = 50, 500000
 _ORE_ROW = re.compile(
     r"(\d{1,3}[.,]\d{1,2})\s*[%xX*]?(?:\s+(.+?))?\s+(\d{1,4})\s*$",
     re.I,
@@ -1765,6 +1782,8 @@ async def read_panel(engine, img, cfg: dict, debug_dir: Path | None = None) -> d
     if isinstance(gscan, dict) and (gscan.get("mass") is not None or gscan.get("res") is not None):
         gscan.setdefault("unsure", {})
         gscan.setdefault("source", "results")
+        _gp = [o.get("pct") for o in gscan.get("ores") or []]
+        gscan["_ores_add_up"] = bool(_gp) and None not in _gp and abs(sum(_gp) - 100) <= 1.5
         need_names = not gscan.get("rock") or not gscan.get("ores")
         if need_names and engine is not None and color_ocr_on(engine, cfg):
             try:
@@ -1783,8 +1802,10 @@ async def read_panel(engine, img, cfg: dict, debug_dir: Path | None = None) -> d
                     gscan["ocr"] = ((gscan.get("ocr") or "") + " | " + extra).strip(" |")
             except Exception:
                 pass
-        if scan_good_enough(gscan):
+        if scan_good_enough(gscan) and gscan.get("_ores_add_up"):
+            gscan.pop("_ores_add_up", None)
             return gscan
+        # glyphs misread rows / names (composition doesn't add up): let the OCR passes read it too
 
     ref_h = cfg.get("region_ref", {}).get("h", 292)
     k = int(cfg.get("upscale", 4)) * ref_h / max(1, img.height)       # text the same size at any resolution
@@ -1976,6 +1997,65 @@ def panels_from_words(words, W: int, H: int, origin=(0, 0)) -> dict:
     return out
 
 
+def spooner_prep(rgb_img, ch: int = 0, scale: float = 2.0, screen_h: int | None = None):
+    """Spooner Systems' SCAN RESULTS title prep (RockReader.Title): one colour channel (red: the title is
+    orange/tan; green: 5.0 draws Argo's title green), minus a wide local blur, divided by how far it could
+    stand out, cut at 0.38 -> black text on white. Bright rock / sky behind the panel drops out because only
+    what is brighter than its own surroundings survives."""
+    from PIL import Image, ImageFilter
+    np = _np()
+    y = np.asarray(rgb_img.convert("RGB")).astype(np.float32)[:, :, ch]
+    h = screen_h or rgb_img.height
+    rad = max(6, h // 70)
+    bg = np.asarray(Image.fromarray(y.astype(np.uint8)).filter(ImageFilter.BoxBlur(rad))).astype(np.float32)
+    d = (y - bg) / np.maximum(40.0, 255.0 - bg)
+    o = Image.fromarray(np.where(d > 0.38, 0, 255).astype(np.uint8))
+    if scale != 1:
+        o = o.resize((max(1, int(o.width * scale)), max(1, int(o.height * scale))), Image.BICUBIC)
+    return o.convert("RGB")
+
+
+def _spooner_title(t: str) -> bool:
+    """'RESULTS' as OCR reads it, incl. the Golem's letter-spaced title ('RESU}', 'RES**S')."""
+    w = re.sub(r"[^A-Z]", "", str(t).upper())
+    if len(w) < 4 or w.startswith("RESI"):
+        return False
+    if w.startswith("RESU") or w.startswith("SCANRES"):
+        return True
+    return bool(difflib.get_close_matches(w, ["RESULTS", "SCANRESULTS"], n=1, cutoff=0.75))
+
+
+async def spooner_find_results(engine, frame, cfg: dict):
+    """Find the RESULTS panel by its title the way Spooner does: search the right-hand HUD zone
+    (x 0.40-1.0, y 0.12-0.97 of the screen: Golem y~450-800 and Prospector/Hyun y~530-890 at 1440p),
+    red channel first then green, and anchor the panel on the title.
+    -> (x, y, w, h) or None."""
+    W, H = frame.size
+    a = cfg.get("search_area", [0.40, 0.12, 1.0, 0.97])
+    box = (int(a[0] * W), int(a[1] * H), int(a[2] * W), int(a[3] * H))
+    crop = frame.crop(box)
+    s = H / 1440.0
+    scale = 2.0
+    for ch in (0, 1, 2):
+        try:
+            words = await engine.words(spooner_prep(crop, ch, scale, H), sparse=True)
+        except Exception as e:
+            log.debug("spooner title prep failed: %s", e)
+            continue
+        for t, x, y, w, h, *_ in words:
+            if not _spooner_title(t):
+                continue
+            x, y, w, h = x / scale, y / scale, w / scale, h / scale
+            tx, ty = box[0] + x, box[1] + y
+            # title -> panel: RESULTS sits 16 px right and 12 px below the panel corner (1440p)
+            px0 = tx - 16 * s
+            py0 = ty - 12 * s
+            pw, ph = PANEL_SIZE["results"]
+            x0, y0 = max(0, int(round(px0 - 8 * s))), max(0, int(round(py0 - 6 * s)))
+            return (x0, y0, min(W - x0, int(round((pw + 24) * s))), min(H - y0, int(round((ph + 12) * s))))
+    return None
+
+
 async def find_panels(engine, frame, cfg: dict) -> dict:
     """Search the screen (signature.search_area) for the RESULTS and target INFO panels by their labels."""
     W, H = frame.size
@@ -1990,6 +2070,15 @@ async def find_panels(engine, frame, cfg: dict) -> dict:
     for thr in (190, 150, 110):
         words += await engine.words(prep(crop, thr, 1, blur=0.3), sparse=True)
     found = panels_from_words(words, W, H, origin=box[:2])
+    if not found.get("results") and cfg.get("spooner_title", True):
+        # Spooner Systems' title prep finds 'SCAN RESULTS' on bright sunlit rock where the plain
+        # masks read nothing (and bright_background() can say 'not bright' on a mixed frame)
+        sp = await spooner_find_results(engine, frame, cfg)
+        if sp:
+            found["results"] = sp
+            found["results_labels"] = ["RESULTS"]
+            found["via"] = "spooner-title"
+            return found
     bs = cfg.get("bright_search", "auto")      # auto: Tesseract only - Windows OCR read nothing from these masks (tested)
     bs = getattr(engine, "name", "") != "windows" if bs == "auto" else bool(bs)
     if not (found.get("results") or found.get("info")) and bs and bright_background(crop):
@@ -3709,6 +3798,7 @@ class PanelReader:
         self.engine, self.cfg = engine, cfg
         self.auto = str(cfg.get("anchor", "auto")).lower() != "fixed"
         self.boxes: dict = {"results": None, "info": None}
+        self.titled = False                # results box came from the SCAN RESULTS title (spooner_find_results)
         self.last_search = -1e9
         self.hash = {"results": None, "info": None}
         self.shown = None                  # source of what is shown ("results" / "info") or None
@@ -3748,6 +3838,8 @@ class PanelReader:
         self.last_search = now
         self.searches += 1
         found = await find_panels(self.engine, frame, self.cfg)
+        if found.get("results"):
+            self.titled = found.get("via") == "spooner-title"
         tol = 6 * frame.size[1] / 1440
         for k in ("results", "info"):
             if found.get(k):
@@ -3760,12 +3852,36 @@ class PanelReader:
                 self.boxes[k] = None
         return found
 
+    async def _spooner_fallback(self, frame, now):
+        if not self.cfg.get("spooner_reader", True):
+            return None
+        if now - getattr(self, "_last_spooner", -1e9) < float(self.cfg.get("spooner_cooldown_s", 4.0)):
+            return None
+        self._last_spooner = now
+        try:
+            import spooner5
+            title = await spooner5.spooner_title_lines(self.engine, frame, self.cfg)
+            if not title:
+                return None
+            scan = await asyncio.to_thread(spooner5.spooner_read5, frame, title)
+            if isinstance(scan, dict) and (scan.get("mass") is not None or scan.get("ores")):
+                scan.setdefault("unsure", {})
+                scan["source"] = "results"
+                scan["via"] = "spooner5"
+                self.last_results = (scan, now)
+                return scan
+        except Exception as e:
+            log.debug("spooner5 fallback failed: %s", e)
+        return None
+
     async def _results(self, frame, now):
         box = self.boxes["results"]
         if not box:
             return None, False
         img = self._crop(frame, box)
-        if not await asyncio.to_thread(has_text, img):
+        if not await asyncio.to_thread(has_text, img) and not self.titled:
+            # a crop anchored on the SCAN RESULTS title itself (Spooner-style find) is read anyway:
+            # on bright sunlit rock the ink test sees one blob, not separate text rows
             self.hash["results"] = None
             self.last_reject = "has_text failed (crop does not look like a RESULTS panel)"
             return None, False
@@ -3785,6 +3901,10 @@ class PanelReader:
                 self.hash["results"] = hsh
                 self.last_results = (scan, now)
                 return scan, True
+            sp_scan = await self._spooner_fallback(frame, now)
+            if sp_scan:
+                self.hash["results"] = hsh
+                return sp_scan, True
             self.hash["results"] = None
             return None, False
         self.hash["results"] = hsh
@@ -3800,6 +3920,9 @@ class PanelReader:
             scan["source"] = "results"
             self.last_results = (scan, now)
             return scan, True
+        sp_scan = await self._spooner_fallback(frame, now)
+        if sp_scan:
+            return sp_scan, True
         self.last_reject = "OCR ran but no mass and no ore rows"
         return None, True
 
