@@ -47,7 +47,7 @@ SCHEMA = "apex-dash-layout-v1"
 LAYOUT_VERSION = 1
 
 OPACITY_MIN, OPACITY_MAX, OPACITY_DEFAULT = 0.25, 1.00, 0.82
-KINDS = ("flight", "shields", "annunciator", "combat", "nav", "power", "target")
+KINDS = ("flight", "shields", "annunciator", "combat", "nav", "power", "target", "fpsmap")
 TITLES = {
     "flight": "FLIGHT HUD",
     "shields": "SHIELDS & HULL",
@@ -56,6 +56,7 @@ TITLES = {
     "nav": "NAV COMPASS",
     "power": "POWER",
     "target": "TARGET INTEL",
+    "fpsmap": "FPS MINIMAP",
 }
 DEFAULT_SIZE = {
     "flight": (380, 230),
@@ -65,6 +66,7 @@ DEFAULT_SIZE = {
     "nav": (440, 220),
     "power": (340, 230),
     "target": (420, 240),
+    "fpsmap": (380, 400),
 }
 MIN_SIZE = {
     "flight": (240, 150),
@@ -74,6 +76,7 @@ MIN_SIZE = {
     "nav": (280, 150),
     "power": (220, 150),
     "target": (260, 150),
+    "fpsmap": (240, 260),
 }
 MAX_SIDE = 4000
 
@@ -146,6 +149,17 @@ def default_geometry(kind: str, index: int | None = None, screen: QRect | None =
     w, h = DEFAULT_SIZE[kind]
     if screen is None:
         screen = QRect(0, 0, 1920, 1080)
+    if kind == "fpsmap":
+        # FPS minimap: right side of the main (game) monitor, upper area, clear of the centre reticle and
+        # the bottom HUD
+        try:
+            ps = QGuiApplication.primaryScreen()
+            if ps is not None:
+                screen = ps.availableGeometry()
+        except Exception:
+            pass
+        return {"x": int(screen.x() + screen.width() - w - 28), "y": int(screen.y() + screen.height() * 0.14),
+                "w": int(w), "h": int(h)}
     col, row = idx % 3, idx // 3
     x = screen.x() + 40 + col * 40
     y = screen.y() + 40 + row * 60 + (idx % 3) * 0
@@ -161,6 +175,7 @@ def default_layout(screen: QRect | None = None) -> dict:
         "version": LAYOUT_VERSION,
         "opacity": OPACITY_DEFAULT,
         "locked": False,
+        "fps_map_auto_foot": False,
         "overlays": {k: {"enabled": False, **default_geometry(k, i, screen)} for i, k in enumerate(KINDS)},
     }
 
@@ -252,6 +267,8 @@ def sanitize_layout(data, screens=None, clamp_pos: bool = True) -> dict:
                 v = _num(g.get(k))
                 cur[k] = int(cur[k] if v is None else v)
 
+    af = data.get("fps_map_auto_foot")
+    out["fps_map_auto_foot"] = bool(af) if isinstance(af, (bool, int)) else False
     main = data.get("main")
     if isinstance(main, dict):
         mode = main.get("mode")
@@ -264,6 +281,7 @@ def export_payload(layout: dict, main_mode: str | None = None) -> dict:
     """Shareable copy: only whitelisted overlay fields."""
     clean = sanitize_layout(layout, clamp_pos=False)
     out = {"schema": SCHEMA, "version": LAYOUT_VERSION, "opacity": clean["opacity"], "locked": clean["locked"],
+           "fps_map_auto_foot": bool(clean.get("fps_map_auto_foot", False)),
            "overlays": {k: {f: clean["overlays"][k][f] for f in ("enabled", "x", "y", "w", "h")} for k in KINDS}}
     mode = main_mode or (clean.get("main") or {}).get("mode")
     if isinstance(mode, str) and mode.upper() in ("FLIGHT", "MINING", "FPS", "NAV"):
@@ -1064,6 +1082,11 @@ class TargetIntelOverlay(OverlayWindow):
         _text(p, box, txt, col, rh * 0.6, Qt.AlignCenter, family=MONO_FONT, spacing=1.5)
 
 
+def _fpsmap_class():
+    import fps_panels
+    return fps_panels.FpsMapGameOverlay
+
+
 CLASSES = {"flight": FlightOverlay, "shields": ShieldsOverlay, "annunciator": AnnunciatorOverlay,
            "combat": CombatOverlay, "nav": NavOverlay, "power": PowerOverlay, "target": TargetIntelOverlay}
 
@@ -1203,6 +1226,8 @@ class OverlayManager(QObject):
     def window(self, kind: str) -> OverlayWindow:
         w = self.windows.get(kind)
         if w is None:
+            if kind == "fpsmap" and "fpsmap" not in CLASSES:
+                CLASSES["fpsmap"] = _fpsmap_class()
             w = CLASSES[kind](kind, self)
             g = self.layout["overlays"][kind]
             w.setGeometry(g["x"], g["y"], g["w"], g["h"])
@@ -1250,6 +1275,10 @@ class OverlayManager(QObject):
         self.layout["locked"] = bool(locked)
         for w in self.windows.values():
             w.set_locked(bool(locked))
+        self._changed()
+
+    def set_fps_map_auto_foot(self, on: bool):
+        self.layout["fps_map_auto_foot"] = bool(on)
         self._changed()
 
     def set_opacity(self, opacity):
@@ -1430,6 +1459,17 @@ class OverlayConfigPage(QWidget):
 
         h = QHBoxLayout()
         h.setSpacing(8)
+        self.autoFootBtn = _TBtn("FPS MINIMAP: AUTO-SHOW ON FOOT")
+        self.autoFootBtn.setMinimumHeight(48)
+        self.autoFootBtn.clicked.connect(self._auto_foot)
+        h.addWidget(self.autoFootBtn, 2)
+        self.autoFootStat = QLabel("")
+        self.autoFootStat.setStyleSheet("color:#dff6ff;font-weight:800;font-size:14px;")
+        h.addWidget(self.autoFootStat, 3)
+        v.addLayout(h, 1)
+
+        h = QHBoxLayout()
+        h.setSpacing(8)
         self.opLbl = QLabel(L("OPACITY"))
         self.opLbl.setStyleSheet("color:#7fb4d4;font-weight:800;font-size:14px;")
         h.addWidget(self.opLbl, 0)
@@ -1472,6 +1512,9 @@ class OverlayConfigPage(QWidget):
     def _lock(self):
         self.mgr.set_locked(not self.mgr.layout["locked"])
 
+    def _auto_foot(self):
+        self.mgr.set_fps_map_auto_foot(not bool(self.mgr.layout.get("fps_map_auto_foot")))
+
     def _opacity(self, val):
         self.mgr.set_opacity(val / 100.0)
         self.opVal.setText(f"{int(val)}%")
@@ -1506,6 +1549,9 @@ class OverlayConfigPage(QWidget):
             b.set_on(bool(lay["overlays"][k]["enabled"]))
         locked = bool(lay["locked"])
         self.lockBtn.set_on(locked)
+        af = bool(lay.get("fps_map_auto_foot"))
+        self.autoFootBtn.set_on(af)
+        self.autoFootStat.setText(L("ON — MINIMAP SHOWS WHILE ON FOOT") if af else L("OFF"))
         self.lockStat.setText(L("LOCKED — CLICKS PASS TO GAME") if locked else L("UNLOCKED — DRAG & RESIZE"))
         pct = int(round(lay["opacity"] * 100))
         if self.opSlider.value() != pct:

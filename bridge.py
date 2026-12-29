@@ -613,6 +613,7 @@ class Hub:
                 "shards": hub_shards_snapshot(self),
                 "bfs": getattr(self, "bfs", None),
                 "qrf_pins": getattr(self, "qrf_pins", None),
+                "fps_map_overlay": dict(getattr(self, "fps_map_overlay", None) or {"on": False}),
                 "combat": self.combat_snapshot() if hasattr(self, "combat_snapshot") else None,
                 "session": self.session_snapshot() if hasattr(self, "session_snapshot") else None,
                 "combat_mode": combat_mode_for(self).snapshot()}
@@ -1788,6 +1789,11 @@ def make_app(hub: Hub) -> web.Application:
                     ok, text = await hub.apex_ctl.handle(data)
                     await ws.send_str(json.dumps({"type": "action_result", "id": None, "bind": "apex", "ok": ok,
                                                   "text": text}))
+                elif data.get("type") == "fps_map_overlay_state":
+                    # Edge native dash reports whether the in-game FPS minimap overlay is showing
+                    hub.fps_map_overlay = {"on": bool(data.get("on")), "auto_foot": bool(data.get("auto_foot")),
+                                           "native": True}
+                    hub.broadcast({"type": "fps_map_overlay_state", **hub.fps_map_overlay})
                 elif data.get("type") == "client":
                     if data.get("native") and not native:
                         native = True
@@ -2379,7 +2385,8 @@ def make_app(hub: Hub) -> web.Application:
         body = await _body(request)
         res = await _qrf().send_alert(dict(hub.state), _vg_snap(), test=bool(body.get("test")),
                                       note=str(body.get("note") or "")[:300], combat=hub.combat_snapshot(),
-                                      shard=hub_shards_snapshot(hub))
+                                      shard=hub_shards_snapshot(hub),
+                                      status_hint=str(body.get("status") or ""))
         hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
         if res.get("ok") and not body.get("test"):
             # also drop a QRF pin on every orgmate's NAV / mini radar (Org Relay beacon, 15 min)
@@ -2399,6 +2406,29 @@ def make_app(hub: Hub) -> web.Application:
         res = await _qrf().update_threat(body.get("threat"))
         hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
         return web.json_response(res, status=200 if res.get("ok") else 409)
+
+    def _fps_map_state():
+        st = dict(getattr(hub, "fps_map_overlay", None) or {"on": False, "auto_foot": False})
+        st["native"] = bool(getattr(hub, "native_dash", 0))
+        return st
+
+    async def fps_map_overlay_get(request):
+        """FPS minimap game overlay state (as last reported by the Edge native dash)."""
+        return web.json_response({"ok": True, **_fps_map_state()})
+
+    async def fps_map_overlay_post(request):
+        """Toggle / set the in-game FPS minimap overlay. The overlay window belongs to the Edge native
+        dash, so the command is relayed to it over the dash websocket. Body: {"on": true|false} or {} = toggle."""
+        body = await _body(request)
+        if not getattr(hub, "native_dash", 0):
+            return web.json_response({"ok": False, "error": "Edge dash (nativedash.py) is not running",
+                                      **_fps_map_state()}, status=409)
+        if isinstance(body.get("on"), bool):
+            msg = {"type": "fps_map_overlay", "cmd": "set", "on": body["on"]}
+        else:
+            msg = {"type": "fps_map_overlay", "cmd": "toggle"}
+        hub.broadcast(msg)
+        return web.json_response({"ok": True, "cmd": msg["cmd"], **_fps_map_state()})
 
     async def qrf_minimize(request):
         """NB-76c: minimize / reopen the post-MAYDAY strip for the open MAYDAY."""
@@ -2569,6 +2599,8 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_post("/api/qrf/all-clear", qrf_all_clear)
     app.router.add_post("/api/qrf/threat", qrf_threat)
     app.router.add_post("/api/qrf/minimize", qrf_minimize)
+    app.router.add_get("/api/fps/map-overlay", fps_map_overlay_get)
+    app.router.add_post("/api/fps/map-overlay", fps_map_overlay_post)
     app.router.add_post("/api/qrf/login", qrf_login)
     app.router.add_get("/api/qrf/callback", qrf_callback)
     app.router.add_get("/pin", pin_drop)

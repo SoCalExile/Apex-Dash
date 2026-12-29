@@ -205,6 +205,9 @@ def make_mini_map(dash):
                 dx, dy = x - cx, y - cy
                 dd = math.hypot(dx, dy)
                 lim = R - 22.0
+                if getattr(self, "game_overlay", False) and dx > 0:
+                    # keep the "QRF: <callsign>" label (drawn to the right of the pin) inside the overlay
+                    lim = max(20.0, R - 22.0 - 70.0)
                 if dd > lim and dd > 0:
                     x, y = cx + dx / dd * lim, cy + dy / dd * lim
                 nd.draw_qrf_marker(p, x, y, str(q.get("label") or "QRF"), nd.qrf_flash_on(), big=False)
@@ -229,7 +232,7 @@ def make_mini_map(dash):
             # header (same as the radar view)
             p.setFont(QFont(nd.UI_FONT, 11, QFont.Bold))
             p.setPen(nd.C_CYAN)
-            p.drawText(QRectF(8, 2, W * 0.55, 20), Qt.AlignLeft | Qt.AlignVCenter, nd.L("MINI RADAR") + "  ›  " + nd.L("NAV"))
+            p.drawText(QRectF(8, 2, W * 0.55, 20), Qt.AlignLeft | Qt.AlignVCenter, (nd.L("MINIMAP") if getattr(self, "game_overlay", False) else nd.L("MINI RADAR") + "  ›  " + nd.L("NAV")))
             if hdg is not None:
                 p.setFont(QFont(nd.MONO_FONT, 10, QFont.Bold))
                 p.setPen(QColor("#bfe6ff"))
@@ -531,7 +534,7 @@ def make_mini_map(dash):
 
             p.setFont(QFont(nd.UI_FONT, 11, QFont.Bold))
             p.setPen(nd.C_CYAN)
-            p.drawText(QRectF(8, 2, W * 0.55, 20), Qt.AlignLeft | Qt.AlignVCenter, nd.L("MINI RADAR") + "  ›  " + nd.L("NAV"))
+            p.drawText(QRectF(8, 2, W * 0.55, 20), Qt.AlignLeft | Qt.AlignVCenter, (nd.L("MINIMAP") if getattr(self, "game_overlay", False) else nd.L("MINI RADAR") + "  ›  " + nd.L("NAV")))
             body = str(v.get("spot.body_name") or v.get("route.body_name") or "")
             right = body.upper()
             if hdg is not None:
@@ -553,7 +556,7 @@ def make_mini_map(dash):
             else:
                 p.setFont(QFont(nd.UI_FONT, 9, QFont.Bold))
                 p.setPen(nd.C_MUTED)
-                p.drawText(QRectF(6, fy, W - 12, foot_h - 2), Qt.AlignCenter, nd.L("Tap map to open NAV"))
+                p.drawText(QRectF(6, fy, W - 12, foot_h - 2), Qt.AlignCenter, (nd.L("Tap " + f"{self.range_km:g}" + " KM to change range") if getattr(self, "game_overlay", False) else nd.L("Tap map to open NAV")))
             p.setPen(QPen(QColor("#1b5c7d"), 1.0))
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(0.5, 0.5, W - 1, H - 1))

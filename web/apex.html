@@ -524,6 +524,84 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 }
 .clog .ch .cbtns{display:flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto}
 .clog .ch .cbtns .sync{margin-left:0}
+
+/* ---------- FPS upgrade: vitals ring, jurisdiction badge, squad QRF, NAV minimap, Apex mark ---------- */
+.fpsx-row{display:flex;gap:6px;min-height:0;flex:0 0 auto}
+#fpsView .fpsx-card{position:relative;background:linear-gradient(180deg,#0a1828,#050c16);border:1px solid rgba(40,200,240,.47);border-radius:4px;overflow:hidden}
+#fpsView .fpsx-card:before{content:"";position:absolute;left:0;top:0;width:14px;height:14px;border-top:2px solid #ff3cdc;border-left:2px solid #ff3cdc;pointer-events:none;z-index:2}
+#fpsView .fpsx-h{font-size:11px;font-weight:800;letter-spacing:.14em;color:#5ff0ff;padding:5px 10px 0}
+#fpsBrand{position:absolute;right:8px;bottom:4px;height:22px;opacity:.85;pointer-events:none;z-index:3}
+#fpsVitalsRing{flex:1 1 0;min-width:0;display:grid;grid-template-columns:minmax(0,0.9fr) minmax(0,1.1fr);grid-template-rows:auto minmax(0,1fr);padding-bottom:6px}
+#fpsVitalsRing .fpsx-h{grid-column:1 / span 2}
+#fpsVitalsRing .ringwrap{grid-column:1;grid-row:2;position:relative;display:flex;justify-content:center;align-items:center;min-height:110px}
+#fpsVitalsRing .vrside{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:4px;padding:4px 10px 4px 8px;border-left:1px solid #14354d;min-width:0}
+#fpsVitalsRing .vrpair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#fpsVitalsRing .vrpair .l{font-size:10px;font-weight:800;letter-spacing:.1em;color:#7fa8c6;white-space:nowrap}
+#fpsVitalsRing .vrpair .v{font:800 22px Consolas,monospace;color:#dff6ff}
+#fpsVitalsRing .vrpair .v.na{color:#5d84a6}
+#fpsEcg{width:100%;flex:1 1 auto;min-height:36px;background:rgba(2,8,14,.6);border:1px solid #14354d;border-radius:3px}
+#fpsVitalsRing svg{width:150px;height:150px;max-width:100%}
+#fpsVitalsRing .ringtxt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+#fpsVitalsRing .ringtxt b{font:800 34px Consolas,monospace;color:#dff6ff}
+#fpsVitalsRing .ringtxt span{font-size:12px;font-weight:800;letter-spacing:.14em;color:#7fa8c6}
+#fpsVitalsRing.low svg .arc{stroke:#ff3b4e;animation:fpsPulse .9s ease-in-out infinite}
+#fpsVitalsRing.low .ringtxt b,#fpsVitalsRing.low .ringtxt span{color:#ff3b4e}
+@keyframes fpsPulse{0%,100%{opacity:.45;stroke-width:9}50%{opacity:1;stroke-width:14}}
+#fpsSquad{flex:1 1 0;min-width:0;cursor:pointer;min-height:110px}
+#fpsSquad .sq{padding:4px 8px 8px;display:flex;flex-direction:column;gap:4px}
+#fpsSquad .sqrow{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px;padding:2px 10px;background:rgba(58,8,14,.8);border:1px solid rgba(255,59,78,.8);border-radius:4px}
+#fpsSquad .sqrow .cs{font-size:16px;font-weight:900;color:#ffd0d0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#fpsSquad .sqrow .db{font:800 14px Consolas,monospace;color:#ffe9e9;white-space:nowrap}
+#fpsSquad .sqnone{color:#5d84a6;font-weight:800;text-align:center;padding:18px 4px}
+#fpsJur{flex:0 0 42px;display:flex;align-items:center;gap:10px;padding:0 12px}
+#fpsJur .l{font-size:11px;font-weight:800;letter-spacing:.14em;color:#7fa8c6}
+#fpsJur .tag{font-size:18px;font-weight:900;letter-spacing:.1em;color:#28e0ff}
+#fpsJur .tag.arm{color:#2de88a}#fpsJur .tag.law{color:#ff3b4e}
+#fpsJur .cs{margin-left:auto;font:800 18px Consolas,monospace}
+#fpsStrip{display:flex;gap:6px;min-width:0;align-items:stretch}
+#fpsStrip #fpsJur{flex:1 1 auto;min-width:0}
+.fpschip{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 12px;min-height:40px}
+.fpschip .l{font-size:10px;font-weight:800;letter-spacing:.12em;color:#7fa8c6}
+.fpschip .v{font:800 17px Consolas,monospace;color:#28e0ff;white-space:nowrap}
+#fpsMapBtn{flex:0 0 64px;min-height:60px;font-size:22px;font-weight:900;letter-spacing:.14em;color:#e8fbff;background:#081a2c;border:2px solid #28e0ff;border-radius:6px;cursor:pointer}
+#fpsMapOv{display:none;position:absolute;left:6px;right:6px;bottom:6px;top:150px;z-index:20;background:rgba(3,9,16,.97);border:2px solid #28e0ff;border-radius:8px;flex-direction:column;padding:8px 10px 10px;box-sizing:border-box}
+#fpsMapOv.open{display:flex}
+#fpsMapOv .hd{display:flex;align-items:center;gap:10px;flex:0 0 56px}
+#fpsMapOv .hd b{flex:1;font-size:20px;letter-spacing:.14em;color:#dff6ff}
+#fpsMapOv .hd button{min-width:190px;height:52px;font-size:17px;font-weight:900;border-radius:6px;background:#081a2c;color:#e8fbff;border:2px solid #28e0ff;cursor:pointer}
+#fpsMapOv .hd button.close{border-color:#ff5a6e}
+#fpsMapOv canvas{flex:1 1 auto;min-height:0;width:100%}
+#fpsCombat{overflow:hidden}
+#fpsCombat .cb{overflow:hidden}
+#fpsCombat .cb div{line-height:1.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#fpsJur.flash{animation:fpsJurFlash .66s steps(1) infinite}
+@keyframes fpsJurFlash{0%,49%{background:var(--fc,#ffaa22);color:#04080f}50%,100%{}}
+#fpsMini{position:relative;flex:0 0 210px;cursor:pointer}
+#fpsMini canvas{position:absolute;inset:0;width:100%;height:100%}
+#fpsMini .lbl{position:absolute;left:8px;top:4px;font-size:11px;font-weight:800;letter-spacing:.12em;color:#5ff0ff;z-index:2;pointer-events:none}
+#fpsView .card,#fpsView .fpscompass{background:linear-gradient(180deg,#0a1828,#050c16);border-color:rgba(40,200,240,.47)}
+@media (min-width:761px){
+  #fpsView{display:none}
+  #app.V-FPS #fpsView{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:56px 44px 42px minmax(0,1.1fr) minmax(0,1fr);gap:6px}
+  #fpsView .fpsbar{grid-column:2;grid-row:1}
+  #fpsBanner{grid-column:2;grid-row:2}
+  #fpsStrip{grid-column:2;grid-row:3}
+  #fpsMapBtn{grid-column:3;grid-row:1}
+  #qrfBtnFps{grid-column:2;grid-row:4}
+  #fpsCombat{grid-column:2;grid-row:5;flex:none !important}
+  #fpsRingRow{grid-column:1;grid-row:1 / span 3}
+  #fpsVitals{grid-column:1;grid-row:4}
+  #fpsSquad{grid-column:1;grid-row:5}
+  #fpsTiles{grid-column:3;grid-row:2 / span 3}
+  #fpsLocCard{grid-column:3;grid-row:5}
+  #fpsView .fpsenvs{display:contents}
+  #fpsView #fpsVitals.vit,#fpsView #fpsTiles.envg{min-height:0}
+}
+@media (max-width:760px){
+  #fpsRingRow{flex-direction:column}
+  #fpsMapBtn{flex:0 0 64px}
+  #fpsVitalsRing .ringwrap{min-height:150px}
+}
 </style>
 </head>
 <body>
@@ -629,19 +707,29 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
     </div>
   </div>
 
-  <div class="fps" id="fpsView">
+  <div class="fps" id="fpsView" style="position:relative"><img id="fpsBrand" src="apex-a-180.png" alt="Apex Dynamics">
+    <div class="fpsx-row" id="fpsRingRow">
+      <div class="fpsx-card" id="fpsVitalsRing"><div class="fpsx-h">VITALS</div>
+        <div class="ringwrap"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" fill="none" stroke="#0d2236" stroke-width="11"/><circle class="arc" cx="60" cy="60" r="50" fill="none" stroke="#28e0ff" stroke-width="11" stroke-linecap="butt" transform="rotate(-90 60 60)" stroke-dasharray="314.16" stroke-dashoffset="314.16"/></svg>
+        <div class="ringtxt"><b id="fpsO2">--</b><span id="fpsO2Lbl">O&#8322;</span></div></div>
+        <div class="vrside"><div class="vrpair"><div><div class="l">BODY TEMP</div><div class="v na" id="fpsBody">--</div></div><div><div class="l">HEART RATE</div><div class="v na" id="fpsHr">--</div></div></div><canvas id="fpsEcg"></canvas></div>
+      </div>
+    </div>
+    <div id="fpsStrip"><div class="fpsx-card" id="fpsJur"><span class="l">JURISDICTION</span><span class="tag" id="fpsJurTag">--</span></div></div>
+    <div class="fpsx-card" id="fpsSquad" title="Squad QRF calls - tap to open the NAV map"><div class="fpsx-h">SQUAD &middot; QRF CALLS</div><div class="sq" id="fpsSquadList"><div class="sqnone">No active QRF calls</div></div></div>
+    <button id="fpsMapBtn" title="Show / hide the minimap overlay over the game on the PC (tap and hold to open the full NAV view)">MAP OVERLAY OFF</button>
     <div class="fpsbar">
       <div class="card compass fpscompass"><canvas id="fpsCompass"></canvas></div>
       <button class="tbtn fpsafk" id="fpsAfkBtn" title="AFK macro: step forward, step back, [" data-i18n="top.afk">AFK</button>
     </div>
     <div class="card banner" id="fpsBanner">—</div>
     <button class="qrfbtn" id="qrfBtnFps" title="QRF / MAYDAY: press and hold for 1.5 s to send your location to the org #qrf Discord channel"><i class="qrfFill"></i><span class="qrfLbl">HOLD FOR QRF / MAYDAY</span></button>
-    <div class="card clog" id="fpsCombat"><div class="ch"><span data-i18n="combat.log">COMBAT LOG</span><span class="cs"></span><span class="cbtns"><button class="sync" title="SYNC: read Game.log now and refresh the combat log">SYNC</button><button class="clr" data-i18n="combat.clear" title="Clear the combat log and session counters">CLR</button></span></div><div class="cb"></div></div>
+    <div class="card clog" id="fpsCombat"><div class="ch"><span>KILL FEED</span><span class="cs"></span><span class="cbtns"><button class="sync" title="SYNC: read Game.log now and refresh the combat log">SYNC</button><button class="clr" data-i18n="combat.clear" title="Clear the combat log and session counters">CLR</button></span></div><div class="cb"></div></div>
     <div class="fpsenvs" id="fpsEnvs">
     <div class="card vit" id="fpsVitals"></div>
     <div class="card tiles envg" id="fpsTiles"></div>
     </div>
-    <div class="card" style="flex:1;display:flex;flex-direction:column"><div class="h"><span data-i18n="hdr.location">LOCATION</span></div><div class="loc" style="padding:6px 12px"><span id="fpsLoc">—</span></div>
+    <div class="card" id="fpsLocCard" style="flex:1;display:flex;flex-direction:column"><div class="h"><span data-i18n="hdr.location">LOCATION</span></div><div class="loc" style="padding:6px 12px"><span id="fpsLoc">—</span></div>
       <div class="fpsgrid" id="fpsGrid2"></div>
 </div>
   </div>
@@ -1038,7 +1126,7 @@ var qrfRight=null;
 var qrfPh=null;
 function qrfBtns(){ return Array.prototype.slice.call(document.querySelectorAll(".qrfbtn")); }
 function qrfShown(){ return !!QRF.configured && QRF.enabled!==false; }
-function qrfLbl(t){ qrfBtns().forEach(function(b){ var l=b.querySelector(".qrfLbl"); if(l) l.textContent=t; else b.textContent=t; }); }
+function qrfLbl(t){ qrfBtns().forEach(function(b){ if(b.id==="qrfBtnFps" && t===qrfRestLbl() && !qrfMinimized()) t="HOLD MAYDAY \u00b7 ON FOOT"; var l=b.querySelector(".qrfLbl"); if(l) l.textContent=t; else b.textContent=t; }); }
 function qrfCls(extra){ var c="qrfbtn"+(qrfShown()?" qrfshow":"")+(extra?" "+extra:""); qrfBtns().forEach(function(b){ b.className=c; }); }
 function qrfFloat(on, w0){ return;   // QRF now sits in the SYSTEMS bank at full width: no floating needed var b=$("qrfBtn"); if(!b) return; var top=b.parentElement;
   if(!on){ if(qrfPh&&qrfPh.parentElement) qrfPh.parentElement.removeChild(qrfPh); b.style.position=""; b.style.right=""; b.style.top=""; b.style.zIndex=""; b.style.width=""; qrfRight=null; return; }
@@ -1061,6 +1149,7 @@ function qrfHoldTick(){ if(qrfTap!=="holding") return; var p=(performance.now()-
   if(p>=1){ qrfHoldRAF=null; qrfFill(1); qrfSend(); return; }
   qrfFill(p); qrfHoldRAF=requestAnimationFrame(qrfHoldTick); }
 function qrfHoldStart(e){ if(qrfTap==="sending"||qrfTap==="sent") return;
+  qrfFootSrc=!!(e.currentTarget && e.currentTarget.id==="qrfBtnFps");
   if(e.pointerType==="mouse" && e.button!==0) return;
   if(qrfTap==="holding") return;
   e.preventDefault();
@@ -1072,11 +1161,12 @@ function qrfHoldStart(e){ if(qrfTap==="sending"||qrfTap==="sent") return;
 }
 function qrfHoldEnd(e){ if(qrfHoldPid!==null && e && e.pointerId!==undefined && e.pointerId!==qrfHoldPid) return;
   qrfHoldCancel(!!(e && e.type==="pointerup")); }
+var qrfFootSrc=false;
 function qrfSend(){ if(qrfTap==="sending") return;
   if(qrfAlertOpen()){ qrfAllClearFromBar(); return; }
   if(qrfHoldRAF){ cancelAnimationFrame(qrfHoldRAF); qrfHoldRAF=null; } clearTimeout(qrfRestT);
   qrfTap="sending"; qrfHoldPid=null; qrfFill(0); qrfLbl(tr("qrf.sending","SENDING…")); qrfCls("armed");
-  post("/api/qrf/send",{test:false}).then(function(j){ j=j||{}; var ok=!!j.ok;
+  post("/api/qrf/send",qrfFootSrc?{test:false,status:"foot"}:{test:false}).then(function(j){ j=j||{}; var ok=!!j.ok;
     qrfLbl(ok?(tr("qrf.sent","QRF SENT")+" ✓"):tr("qrf.failed","QRF FAILED")); qrfCls(ok?"sent":"failed");
     toast(ok?tr("qrf.sent_toast","QRF alert sent to Discord"):(j.error||j.message||tr("qrf.failed","QRF FAILED")));
     qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); }, function(){ qrfLbl(tr("qrf.failed","QRF FAILED")); qrfCls("failed"); qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); });
@@ -1281,10 +1371,12 @@ function connect(){
   ws.onmessage=function(e){ var m=JSON.parse(e.data);
     if(m.type==="hello" && m.vg) vgSet(m.vg);
     if(m.type==="hello" && m.qrf_pins) setQrfPins(m.qrf_pins);
+    if(m.type==="hello" && m.fps_map_overlay) fpsMapOvState(m.fps_map_overlay);
     if(m.type==="qrf_pins") setQrfPins(m.qrf_pins);
     else if(m.type==="verseguide") vgSet(m.vg);
     if(m.type==="hello" && m.wingman) setWingman(m.wingman);
     if(m.type==="wingman") setWingman(m.wingman);
+    if(m.type==="fps_map_overlay_state") fpsMapOvState(m);
     if((m.type==="hello" || m.type==="qrf") && m.qrf) setQrf(m.qrf);
     if(m.type==="hello" && m.combat) setCombat(m.combat);
     if(m.type==="combat") setCombat(m.combat);
@@ -1428,23 +1520,19 @@ function vitRow(label, f, base){
   return '<div class="vr"><span class="l">'+label+'</span><div class="vbar">'+h+'</div><span class="v" style="color:'+(f===null?"#5d84a6":col)+'">'+(f===null?"—":Math.round(f*100)+"%")+'</span></div>';
 }
 function vitCard(){
-  var bt=num("actor.vitals.body_temperature.current"); if(bt===null) bt=num("actor.vitals.body_temperature");
-  var hr=num("actor.vitals.heart_rate"), ix=num("actor.vitals.intoxication_level");
-  var tcol=bt===null?"#5d84a6":((bt>=35.5&&bt<=38.5)?"#28e0ff":((bt>=34&&bt<=40)?"#ffaa22":"#ff3b4e"));
-  var zones=[[34,"#3f8cff"],[35.5,"#28e0ff"],[38.5,"#2de88a"],[40,"#ffaa22"],[1e9,"#ff3b4e"]], tb="";
-  for(var i=0;i<13;i++){ var mid=30+(i+0.5)/13*13, zc=zones[zones.length-1][1]; for(var k=0;k<zones.length;k++){ if(mid<zones[k][0]){ zc=zones[k][1]; break; } }
-    tb+='<i style="background:'+zc+(bt===null?';opacity:.28':'')+'"></i>'; }
-  if(bt!==null){ var pc=(Math.max(0,Math.min(1,(bt-30)/13))*100).toFixed(1); tb+='<span class="nd" style="left:'+pc+'%"></span><span class="pn" style="left:'+pc+'%"></span>'; }
-  var hcol=hr===null?"#5d84a6":((hr>150||hr<40)?"#ff3b4e":(hr>120?"#ffaa22":"#2de88a"));
-  var ecgc=hr===null?"#34506a":hcol;
-  var ecg='<svg class="ecg" viewBox="0 0 200 24" preserveAspectRatio="none"><polyline points="0,14 36,14 48,10 60,14 76,14 84,18 94,2 104,22 112,14 128,14 142,9 156,14 200,14" fill="none" stroke="'+ecgc+'" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>';
+  var ix=num("actor.vitals.intoxication_level");
+  // FPS revision 3: bottom band shows CRIMESTAT + aUEC (body temp / heart rate are in the VITALS card above)
+  var cs=num("actor.state.crimeStat"); if(cs===null) cs=num("actor.state.crime_stat");
+  var uec=num("actor.state.uec_balance");
+  var ccol=cs===null?"#5d84a6":(cs>0?"#ff3b4e":"#2de88a");
+  var ctxt=cs===null?"—":(Math.round(cs)+'<small>'+(cs>0?"WANTED":"CLEAN")+'</small>');
   var itxt, icol; if(ix!==null&&ix>0){ itxt="LVL "+Math.floor(ix); icol=ix<3?"#ffaa22":"#ff3b4e"; } else { itxt=ix!==null?"NONE":"—"; icol=ix!==null?"#2de88a":"#5d84a6"; }
   return '<div class="eh">PILOT VITALS</div>'+
     vitRow("HEALTH", frac("actor.vitals.health"), "#2de88a")+vitRow("OXYGEN", frac("actor.vitals.oxygen"), "#28e0ff")+
     vitRow("HUNGER", frac("actor.vitals.hunger"), "#ffaa22")+vitRow("THIRST", frac("actor.vitals.thirst"), "#28e0ff")+
-    '<div class="vbot"><div class="vb2"><span class="l">BODY TEMP</span><span class="v" style="color:'+tcol+'">'+(bt===null?"—":bt.toFixed(1)+"°C")+'</span><div class="tbar">'+tb+'</div></div>'+
-    '<div class="vb2"><span class="l">HEART RATE</span><span class="v" style="color:'+hcol+'">'+(hr===null?"—":Math.round(hr)+'<small>BPM</small>')+'</span>'+ecg+'</div>'+
-    '<div class="vb2"><span class="l">INTOXICATION</span><span class="v" style="color:'+icol+'">'+itxt+'</span></div></div>';
+    '<div class="vbot"><div class="vb2"><span class="l">CRIMESTAT</span><span class="v" style="color:'+ccol+'">'+ctxt+'</span></div>'+
+    '<div class="vb2"><span class="l">aUEC</span><span class="v" style="color:'+(uec===null?"#5d84a6":"#28e0ff")+'">'+(uec===null?"—":Math.round(uec).toLocaleString())+'</span></div>'+
+    '<div class="vb2"><span class="l">INTOX.</span><span class="v" style="color:'+icol+'">'+itxt+'</span></div></div>';
 }
 // FPS environment card: slanted segmented tick-bar gauges + white pointer
 var ENV_GAUGES={temp:[-60,120,[[0,"#3f8cff"],[35,"#28e0ff"],[60,"#ffaa22"],[1e9,"#ff3b4e"]]],
@@ -1476,7 +1564,157 @@ function envCard(t, pr, gv, rad, br){
       envCell("GRAVITY", gv===null?"—":gv.toFixed(2)+" G", gv===null?"muted":"", "gravity", gv)+'</div>'+
     envCell("AMBIENT RADIATION", rad===null?"—":rad.toFixed(1)+" RAD/S", rc, "radiation", rad, true);   /* full width: the duplicate inner BREATHABLE pill is gone (top atmosphere strip already shows it) */
 }
-function drawAll(){ drawCompass(); drawShields(); drawFuel(); if(view==="NAV") drawNavMap(); }
+
+// ---------------- FPS upgrade (vitals ring, jurisdiction badge, squad QRF, NAV minimap)
+function fpsPct(f){ return (typeof f==="number" && isFinite(f)) ? Math.round(f*100)+"%" : "--"; }
+function fpsGaugeFrac(p){ var c=num(p+".current"), m=num(p+".max"); if(c!==null&&m) return Math.max(0,Math.min(1,c/m)); if(c===null){ var v=num(p); if(v!==null) return Math.max(0,Math.min(1,v>1.5?v/100:v)); } return null; }
+var fpsJurPrev=null, fpsJurFlashUntil=0, fpsJurFlashTxt="", fpsJurFlashCol="#ffaa22";
+function fpsSquadRows(){
+  var now=Date.now()/1000, v=vgVals(), slat=vgNum(v["spot.lat_deg"]), slon=vgNum(v["spot.lon_deg"]), R=(typeof navRadiusM==="function")?navRadiusM():1000000;
+  var out=[];
+  (QRFPINS||[]).forEach(function(q){ if(!q) return; if(q.expires!=null && now>=+q.expires) return;
+    var la=vgNum(q.lat), lo=vgNum(q.lon); if(la===null||lo===null) return;
+    var e={cs:String(q.callsign||q.label||"Pilot"), dist:"", brg:""};
+    if(slat!==null&&slon!==null){ var o=navLocalKm(la,lo,slat,slon,R), d=Math.sqrt(o[0]*o[0]+o[1]*o[1]);
+      e.dist = d>=1 ? d.toFixed(1)+" km" : Math.round(d*1000)+" m";
+      var b=(Math.atan2(o[0],o[1])*180/Math.PI+360)%360, names=["N","NE","E","SE","S","SW","W","NW"];
+      e.brg = "BRG "+("00"+Math.round(b)%360).slice(-3)+"\u00b0 "+names[Math.floor((b+22.5)/45)%8]; }
+    out.push(e); });
+  return out;
+}
+function fpsEsc(t){ return String(t==null?"":t).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+function renderFpsUpgrade(){
+  if(!$("fpsVitalsRing")) return;
+  var o2=fpsGaugeFrac("actor.vitals.oxygen");
+  $("fpsO2").textContent=fpsPct(o2);
+  var low = (o2!==null && o2<=0.25);
+  $("fpsVitalsRing").className="fpsx-card"+(low?" low":"");
+  $("fpsO2Lbl").textContent = low ? "LOW O\u2082" : "O\u2082";
+  var arc=$("fpsVitalsRing").querySelector(".arc"), C=314.16;
+  arc.setAttribute("stroke-dashoffset", String(o2===null?C:C*(1-Math.max(0,Math.min(1,o2)))));
+  arc.style.stroke = o2===null?"#28e0ff":(o2<=0.25?"#ff3b4e":(o2<0.5?"#ffaa22":"#28e0ff"));
+  var bt=num("actor.vitals.body_temperature.current"); if(bt===null) bt=num("actor.vitals.body_temperature");
+  var hr=num("actor.vitals.heart_rate"); fpsEcgHr = (hr!==null && hr>0) ? hr : null;
+  var he=$("fpsHr"); if(he){ he.textContent = fpsEcgHr===null?"--":Math.round(fpsEcgHr)+" BPM"; he.className="v"+(fpsEcgHr===null?" na":""); he.style.color = fpsEcgHr===null?"":(fpsEcgHr>150||fpsEcgHr<40?"#ff3b4e":(fpsEcgHr>120?"#ffaa22":"#2de88a")); }
+  fpsEcgSync();
+  $("fpsBody").textContent = bt===null?"--":bt.toFixed(1)+"\u00b0C"; $("fpsBody").className="v"+(bt===null?" na":"");
+  // jurisdiction + armistice
+  var jur=String(g("actor.state.location.jurisdiction.displayName")||g("actor.state.location.jurisdiction.id")||"");
+  var arm=g("actor.state.location.armisticeZone")===true || g("actor.state.location.armistice_zone")===true;
+  var law = jur ? /lawless|unclaimed|no jurisdiction|^none$/i.test(jur) : null;
+  var now=Date.now();
+  if(fpsJurPrev){
+    if(arm!==fpsJurPrev.arm){ fpsJurFlashTxt=arm?"ENTERING ARMISTICE":"LEAVING ARMISTICE"; fpsJurFlashCol=arm?"#2de88a":"#ffaa22"; fpsJurFlashUntil=now+6000; }
+    else if(law===true && fpsJurPrev.law!==true){ fpsJurFlashTxt="ENTERING LAWLESS SPACE"; fpsJurFlashCol="#ff3b4e"; fpsJurFlashUntil=now+6000; }
+  }
+  fpsJurPrev={arm:arm, law:law};
+  var jb=$("fpsJur"), tag=$("fpsJurTag");
+  if(now<fpsJurFlashUntil){ jb.className="fpsx-card flash"; jb.style.setProperty("--fc", fpsJurFlashCol); tag.textContent=fpsJurFlashTxt; tag.className="tag";
+    if(!jb._t) jb._t=setTimeout(function(){ jb._t=null; renderFpsUpgrade(); }, 350); }
+  else { jb.className="fpsx-card";
+    if(arm){ tag.textContent="ARMISTICE"; tag.className="tag arm"; }
+    else if(law===true){ tag.textContent="LAWLESS"; tag.className="tag law"; }
+    else if(jur){ tag.textContent=jur.toUpperCase(); tag.className="tag"; }
+    else { tag.textContent="--"; tag.className="tag"; } }
+  // squad
+  var rows=fpsSquadRows(), h="";
+  if(!rows.length) h='<div class="sqnone">No active QRF calls</div>';
+  rows.slice(0,4).forEach(function(e){ h+='<div class="sqrow"><span class="cs">'+fpsEsc(e.cs)+'</span><span class="db">'+fpsEsc([e.dist,e.brg].filter(Boolean).join(" \u00b7 ")||"--")+'</span></div>'; });
+  if($("fpsSquadList").innerHTML!==h) $("fpsSquadList").innerHTML=h;
+}
+function drawFpsMini(){
+  var c=$("fpsMiniMap"); if(!c||view!=="FPS"||!fpsMapOpen) return; var f=fit(c); if(!f) return; var x=f.x,w=f.w,hh=f.h;
+  x.fillStyle="#040a12"; x.fillRect(0,0,w,hh);
+  var v=vgVals(), slat=vgNum(v["spot.lat_deg"]), slon=vgNum(v["spot.lon_deg"]);
+  x.textAlign="center"; x.textBaseline="middle";
+  if(slat===null||slon===null){ x.fillStyle="#7fb4d4"; x.font="bold 14px 'Segoe UI', Arial, sans-serif"; x.fillText(tr("nav.ready","READY \u00b7 HIT PING LOC"), w/2, hh/2); return; }
+  var hdg=vgNum(v["guide.heading_deg"]); if(hdg===null) hdg=num(I+"heading");
+  var rng=25, cx=w/2, cy=hh/2+6, ppk=(Math.min(w,hh)/2-14)/(rng*1.06), R=navRadiusM();
+  var rot=hdg!==null, th=rot?hdg*Math.PI/180:0, cs=Math.cos(th), sn=Math.sin(th);
+  var xy=function(lat, lon){ var o=navLocalKm(lat,lon,slat,slon,R), dx=o[0], dy=o[1];
+    if(rot){ var a=dx*cs-dy*sn, b=dx*sn+dy*cs; dx=a; dy=b; }
+    return [cx+dx*ppk, cy-dy*ppk]; };
+  x.save(); x.beginPath(); x.rect(0,0,w,hh); x.clip();
+  try{ var terr=(VG&&VG.map_available&&VG.map_body)?navMapImage(String(VG.map_body)):null;
+    if(terr){ var ext=Math.sqrt(w*w+hh*hh)/2/ppk*1.02, k=R/1000*Math.PI/180, cl=Math.max(-89,Math.min(89,slat));
+      var dla=ext/k, dlo=ext/(k*Math.max(0.05,Math.cos(cl*Math.PI/180)));
+      x.save(); x.translate(cx,cy); if(rot) x.rotate(-th);
+      var laHi=Math.min(90,slat+dla), laLo=Math.max(-90,slat-dla);
+      if(laHi>laLo){ navTerrainDraw(x, terr, slon-dlo, slon+dlo, laLo, laHi, function(L){ return (L-slon)*k*Math.cos(cl*Math.PI/180)*ppk; }, function(La){ return -(La-slat)*k*ppk; });
+        x.fillStyle="rgba(4,10,18,0.37)"; var big=Math.sqrt(w*w+hh*hh); x.fillRect(-big,-big,big*2,big*2); }
+      x.restore(); } }catch(e){}
+  [5,10,25].forEach(function(rr){ var rp=rr*ppk; x.strokeStyle="rgba(127,212,255,.47)"; x.lineWidth=1.2; if(x.setLineDash) x.setLineDash(rr!==rng?[6,5]:[]);
+    x.beginPath(); x.arc(cx,cy,rp,0,Math.PI*2); x.stroke(); if(x.setLineDash) x.setLineDash([]); });
+  if(rot){ var na=-hdg*Math.PI/180, rad=Math.min(w,hh)/2-14; x.fillStyle="#28e0ff"; x.font="bold 12px 'Segoe UI', Arial, sans-serif"; x.fillText("N", cx+Math.sin(na)*rad, cy-Math.cos(na)*rad); }
+  try{ navDrawPois(x, navPoisForMap(), xy, [0,0,w,hh]); }catch(e){}
+  try{ navDrawMission(x, xy, [0,0,w,hh]); }catch(e){}
+  try{ navDrawQrfPins(x, xy, [0,0,w,hh], false); }catch(e){}
+  navDrawShip(x, cx, cy, hdg, rot?0:(hdg||0), rng*ppk*0.62);
+  x.restore();
+  x.textAlign="right"; x.fillStyle="#7fb4d4"; x.font="bold 11px 'Segoe UI', Arial, sans-serif";
+  x.fillText(String(v["spot.body_name"]||"").toUpperCase()+" \u00b7 25 KM", w-6, hh-10);
+}
+(function(){
+  var m=$("fpsMapBtn"); if(m){
+    var holdT=null, held=false;
+    m.addEventListener("click", function(){ if(held){ held=false; return; } fpsToggleMap(); });
+    m.addEventListener("pointerdown", function(){ held=false; holdT=setTimeout(function(){ held=true; setView("NAV", true); }, 900); });
+    ["pointerup","pointerleave","pointercancel"].forEach(function(ev){ m.addEventListener(ev, function(){ if(holdT){ clearTimeout(holdT); holdT=null; } }); });
+    fpsMapBtnLabel();
+  }
+  var q=$("fpsSquad"); if(q) q.addEventListener("click", function(){ setView("NAV", true); });
+  var fb=$("qrfBtnFps"); if(fb){ var l=fb.querySelector(".qrfLbl"); if(l) l.textContent="HOLD MAYDAY \u00b7 ON FOOT"; }
+})();
+
+
+// FPS upgrade revision: animated ECG (speed follows heart rate) + big MAP overlay
+var fpsEcgHr=null, fpsEcgPhase=0, fpsEcgLast=0, fpsEcgTimer=null, fpsMapOpen=false;
+var FPS_ECG_SHAPE=[[0,0],[0.12,0],[0.18,0.18],[0.24,0],[0.34,0],[0.38,-0.12],[0.42,1],[0.46,-0.35],[0.5,0],[0.62,0],[0.70,0.28],[0.78,0],[1,0]];
+function fpsEcgVal(ph){ ph=ph%1; if(ph<0) ph+=1; for(var i=0;i<FPS_ECG_SHAPE.length-1;i++){ var a=FPS_ECG_SHAPE[i], b=FPS_ECG_SHAPE[i+1]; if(ph>=a[0]&&ph<=b[0]){ var t=b[0]===a[0]?0:(ph-a[0])/(b[0]-a[0]); return a[1]+(b[1]-a[1])*t; } } return 0; }
+function fpsEcgSync(){
+  var want = fpsEcgHr!==null && view==="FPS" && !document.hidden;
+  if(want && !fpsEcgTimer){ fpsEcgLast=performance.now(); fpsEcgTimer=setInterval(fpsEcgFrame, 33); }
+  else if(!want && fpsEcgTimer){ clearInterval(fpsEcgTimer); fpsEcgTimer=null; }
+  if(!fpsEcgTimer) fpsEcgDraw();
+}
+function fpsEcgFrame(){
+  if(view!=="FPS" || fpsEcgHr===null){ fpsEcgSync(); return; }
+  var now=performance.now(), dt=Math.max(0, Math.min(0.25, (now-fpsEcgLast)/1000)); fpsEcgLast=now;
+  fpsEcgPhase=(fpsEcgPhase + dt*fpsEcgHr/60)%1000;
+  fpsEcgDraw();
+}
+function fpsEcgDraw(){
+  var c=$("fpsEcg"); if(!c || typeof fit!=="function") return; var f=fit(c); if(!f) return; var x=f.x, w=f.w, h=f.h;
+  x.clearRect(0,0,w,h);
+  var mid=h/2;
+  x.strokeStyle="rgba(40,120,150,.25)"; x.lineWidth=1;
+  for(var gx=0; gx<w; gx+=16){ x.beginPath(); x.moveTo(gx,0); x.lineTo(gx,h); x.stroke(); }
+  var hr=fpsEcgHr;
+  var col = hr===null?"#34506a":((hr>150||hr<40)?"#ff3b4e":(hr>120?"#ffaa22":"#2de88a"));
+  x.strokeStyle=col; x.lineWidth=2; x.lineJoin="round"; x.beginPath();
+  if(hr===null){ x.moveTo(2, mid); x.lineTo(w-2, mid); x.stroke(); return; }
+  var beat=Math.max(40, 150*60/Math.max(30, Math.min(220, hr))), amp=h*0.38;
+  for(var i=0;i<=w;i++){ var y=mid - fpsEcgVal(fpsEcgPhase - (w-i)/beat)*amp; if(i===0) x.moveTo(i,y); else x.lineTo(i,y); }
+  x.stroke();
+}
+// FPS revision 3: the MAP button toggles the in-game minimap overlay on the PC (Edge native dash window
+// over Star Citizen) through the bridge; it no longer opens a map inside this page.
+var fpsMapOvOn=false;
+function fpsMapBtnLabel(){
+  var b=$("fpsMapBtn"); if(!b) return;
+  b.textContent = fpsMapOvOn ? "MAP OVERLAY ON" : "MAP OVERLAY OFF";
+  b.style.borderColor = fpsMapOvOn ? "#2de88a" : "#28e0ff";
+  b.style.color = fpsMapOvOn ? "#b8ffd9" : "#e8fbff";
+}
+function fpsMapOvState(st){ if(st && typeof st==="object"){ fpsMapOvOn=!!st.on; fpsMapBtnLabel(); } }
+function fpsToggleMap(){
+  fetch("/api/fps/map-overlay", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}).then(function(r){
+    return r.json().then(function(j){ if(!r.ok || !j.ok){ fpsMapBtnMsg(j && j.error ? "EDGE DASH OFFLINE" : "MAP OVERLAY ?"); } });
+  }).catch(function(){ fpsMapBtnMsg("MAP OVERLAY ?"); });
+}
+function fpsMapBtnMsg(t){ var b=$("fpsMapBtn"); if(!b) return; b.textContent=t; setTimeout(fpsMapBtnLabel, 1800); }
+
+function drawAll(){ try{ renderFpsUpgrade(); }catch(e){} drawCompass(); drawShields(); drawFuel(); if(view==="NAV") drawNavMap(); }
 
 // ---------------- render
 function setTxt(id,t){ var e=$(id); if(e.textContent!==t) e.textContent=t; }
@@ -2252,8 +2490,10 @@ function renderCombat(){
   var K={kill:["KILL","#2de88a"],death:["DEATH","#ff3b4e"],ship_kill:["SHIP","#ffaa22"],ship_loss:["SHIP","#ff8a3b"],nearby:["NEAR","#5d84a6"],missile_lock:["LOCK","#ffb62e"],shield_hit:["HIT","#ffb62e"],hull_hit:["HIT","#ffb62e"],injury:["HIT","#ffb62e"],interdicted:["SNARE","#ff5a3b"],breach:["BREACH","#ff2a3c"]};
   ["combatFlight","fpsCombat"].forEach(function(id){
     var box=document.getElementById(id); if(!box) return;
+    if(id==="fpsCombat"){ var kd=(st.kills_pvp||0)+(st.kills_npc||0); stats=stats+' · <span style="color:#fff">K/D '+kd+'/'+(st.deaths||0)+'</span>'; var tt=box.querySelector(".ch span"); if(tt && tt.textContent!=="KILL FEED") tt.textContent="KILL FEED"; }
     box.querySelector(".cs").innerHTML=stats;
     var max=id==="fpsCombat"?4:4, h="";
+    if(id==="fpsCombat" && (c.hot_grid||{}).active) max=3;
     if(!evs.length){ h='<div class="mut">'+combatEsc(c.log_found?trc("combat.none","No combat events yet"):trc("combat.waiting","Waiting for Game.log"))+'</div>'; }
     var hg=c.hot_grid||{}, me=c.player||"";
     if(hg.active){ h+='<div style="color:#ff8a2a;font-weight:900">\ud83d\udd25 '+combatEsc(trc("combat.hot_grid","HOT GRID"))+' \u00b7 '+(hg.count||0)+' '+combatEsc(trc("combat.pvp","PVP"))+'</div>'; }

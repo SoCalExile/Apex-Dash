@@ -343,7 +343,8 @@ class QrfManager:
         if not mid:
             return {"ok": False, "error": "This alert can't be edited.", "qrf": self.public_status()}
         payload = self.build_embed(a["model"], a["vg"], note=a.get("note", ""), combat=a["combat"],
-                                   shard=a.get("shard"), threat_override=chip, alert_id=a.get("alert_id", ""))
+                                   shard=a.get("shard"), threat_override=chip, alert_id=a.get("alert_id", ""),
+                                   status_hint=a.get("status_hint", ""))
         pin = payload.pop("pin", None)
         proto = payload.pop("_protocol", {}) or {}
         try:
@@ -381,16 +382,17 @@ class QrfManager:
         return pin_link(pin, relay_url=self.cfg.get("relay_url", ""), alert_id=alert_id, port=self.port)
 
     def build_embed(self, model_snapshot, vg_snapshot=None, *, test: bool = False, note: str = "",
-                    combat=None, shard=None, threat_override: str = "", alert_id: str = "") -> dict:
+                    combat=None, shard=None, threat_override: str = "", alert_id: str = "",
+                    status_hint: str = "") -> dict:
         pin = pin_info(model_snapshot, vg_snapshot, self.cfg.get("callsign", ""))
         return build_embed(model_snapshot, vg_snapshot, test=test, note=note,
                            role_id=self.cfg.get("role_id", ""), callsign=self.cfg.get("callsign", ""),
                            combat=combat, shard=shard, threat_override=threat_override,
-                           pin=pin, pin_link_url=self.pin_link_for(pin, alert_id))
+                           pin=pin, pin_link_url=self.pin_link_for(pin, alert_id), status_hint=status_hint)
 
     # -- send ----------------------------------------------------------------
     async def send_alert(self, model_snapshot, vg_snapshot=None, *, test: bool = False, note: str = "",
-                         combat=None, shard=None) -> dict:
+                         combat=None, shard=None, status_hint: str = "") -> dict:
         if not self.configured:
             return {"ok": False, "error": "QRF is not set up yet. Connect Discord (Org Relay) or paste a webhook URL in CONFIG > ADD-ONS.",
                     "qrf": self.public_status()}
@@ -404,8 +406,9 @@ class QrfManager:
         if not test:
             self._last_real = now
         alert_id = secrets.token_urlsafe(9) if self.cfg.get("relay_url") else ""
+        status_hint = "foot" if str(status_hint or "").lower() in ("foot", "on_foot", "on foot") else ""
         payload = self.build_embed(model_snapshot, vg_snapshot, test=test, note=note, combat=combat, shard=shard,
-                                   alert_id=alert_id)
+                                   alert_id=alert_id, status_hint=status_hint)
         proto = payload.pop("_protocol", {}) or {}
         pin = payload.pop("pin", None)
         relay = self.mode == "relay"
@@ -428,7 +431,7 @@ class QrfManager:
             if not test:
                 self.open_alert = {"at": now, "mode": self.mode, "message_id": _msg_id(text),
                                    "model": model_snapshot, "vg": vg_snapshot, "combat": combat, "shard": shard,
-                                   "note": note, "callsign": proto.get("pilot", ""),
+                                   "note": note, "callsign": proto.get("pilot", ""), "status_hint": status_hint,
                                    "location": proto.get("location", UNKNOWN_LOCATION), "override": "",
                                    "alert_id": alert_id}
             return {"ok": True, "test": bool(test), "message": "Test alert sent to Discord" if test else "QRF alert sent",
@@ -701,7 +704,8 @@ def combat_fields(combat, now: float | None = None) -> list[dict]:
 
 def build_embed(model_snapshot, vg_snapshot=None, *, test: bool = False, note: str = "",
                 role_id: str = "", callsign: str = "", combat=None, shard=None, threat_override: str = "",
-                now: float | None = None, pin_link_url: str = "", pin: dict | None = None) -> dict:
+                now: float | None = None, pin_link_url: str = "", pin: dict | None = None,
+                status_hint: str = "") -> dict:
     s = _snapshot_dict(model_snapshot)
     vg = vg_snapshot if isinstance(vg_snapshot, dict) else {}
 
@@ -764,7 +768,7 @@ def build_embed(model_snapshot, vg_snapshot=None, *, test: bool = False, note: s
 
     # NB-76: org QRF protocol - LOCATION / THREAT / STATUS first, then callsign + shard
     proto = build_protocol(model_snapshot, vg_snapshot, combat, callsign=callsign, shard=shard,
-                           override=threat_override, now=now)
+                           override=threat_override, now=now, status_hint=status_hint)
     fields = [{"name": "📍 LOCATION", "value": proto["location"][:1000], "inline": True},
               {"name": "⚔️ THREAT", "value": proto["threat"][:1000], "inline": True},
               {"name": "🧍 STATUS", "value": proto["status"]["field"][:1000], "inline": True},
@@ -991,7 +995,7 @@ def _shard_text(shard) -> str:
 
 
 def build_protocol(model_snapshot, vg_snapshot=None, combat=None, *, callsign: str = "", shard=None,
-                   override: str = "", now: float | None = None) -> dict:
+                   override: str = "", now: float | None = None, status_hint: str = "") -> dict:
     s = _snapshot_dict(model_snapshot)
     vg = vg_snapshot if isinstance(vg_snapshot, dict) else {}
     now = time.time() if now is None else now
@@ -999,6 +1003,13 @@ def build_protocol(model_snapshot, vg_snapshot=None, combat=None, *, callsign: s
     pilot = _txt(callsign) or _txt(_g(s, "actor.state.player_name")) or "Unknown Pilot"
     loc = protocol_location(s, vg)
     st = protocol_status(s, combat, now)
+    if status_hint == "foot" and not st.get("downed"):
+        # FPS screen MAYDAY: the caller is on foot, so STATUS reads ON FOOT even if telemetry still
+        # names the ship they just left. A recent death still reads as downed.
+        hp = _pct(s, "actor.vitals.health")
+        eva = st.get("clause") == "on EVA"
+        st = dict(st, in_vehicle=False, clause="on EVA" if eva else "on foot",
+                  field=("On EVA" if eva else "On foot") + (f" · Health {round(hp)}%" if hp is not None else ""))
     threat = summarize_threat(combat, now, override)
     lead = protocol_lead(st, combat, now, override)
     return {"pilot": pilot, "location": loc, "threat": threat, "status": st, "lead": lead,

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QSlid
 
 import dashmodel as dm
 import dash_theme as THM
+import fps_panels as FP
 import power_presets as pp
 import bfs as bfsm
 try:
@@ -4130,10 +4131,17 @@ class SegGauge(QWidget):
         p.end()
 
 
+def _fps_card_paint(w):
+    p = QPainter(w)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    THM.card(p, QRectF(w.rect()).adjusted(1, 1, -1, -1), w, 7.0)
+    p.end()
+
+
 class VitalsPanel(QWidget):
     """FPS PILOT VITALS card styled like the Environment card: slanted segmented mini-bars for
-    HEALTH / OXYGEN / HUNGER / THIRST, a BODY TEMP tick-bar with pointer, HEART RATE with an ECG accent,
-    and INTOXICATION. Same data & colour thresholds as the old gauges/tiles."""
+    HEALTH / OXYGEN / HUNGER / THIRST, and a bottom band with CRIMESTAT, aUEC balance and INTOXICATION
+    (body temp and heart rate are shown in the VITALS card above, so they are not repeated here)."""
 
     ROWS = (("health", "HEALTH", "#2de88a"), ("oxygen", "OXYGEN", "#28e0ff"),
             ("hunger", "HUNGER", "#ffaa22"), ("thirst", "THIRST", "#28e0ff"))
@@ -4145,8 +4153,16 @@ class VitalsPanel(QWidget):
         self.body_temp = None
         self.heart = None
         self.intox = None
+        self.crime = None
+        self.uec = None
         self.setFocusPolicy(Qt.NoFocus)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_law(self, crime, uec):
+        """FPS revision 3: the bottom band shows CRIMESTAT + aUEC (body temp / heart rate live in the
+        VITALS card above) plus INTOXICATION."""
+        self.crime, self.uec = crime, uec
+        self.update()
 
     def set_vitals(self, vt):
         for k, _, _ in self.ROWS:
@@ -4180,10 +4196,7 @@ class VitalsPanel(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.fillPath(chamfer_path(r, 7.0), QColor("#06111e"))
-        p.setPen(QPen(QColor("#153a54"), 1.1))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(chamfer_path(r, 7.0))
+        THM.card(p, r, self, 7.0)
         pad = 14.0
         L, R = r.left() + pad, r.right() - pad
         W = R - L
@@ -4215,7 +4228,8 @@ class VitalsPanel(QWidget):
             if f is not None and f > 0 and lit == 0:
                 lit = 1
             self._slant_bar(p, L, y + lh + 3, W - bh * 0.42, bh, 24, lit, col)
-        # bottom band: BODY TEMP (tick-bar + pointer) | HEART RATE (ECG) | INTOXICATION
+        # bottom band: CRIMESTAT | aUEC BALANCE | INTOXICATION
+        # (body temp + heart rate are shown once, in the VITALS card above)
         by = r.bottom() - 6 - bottom_h
         p.setPen(QPen(QColor("#14354d"), 1.0))
         p.drawLine(QPointF(L, by), QPointF(R, by))
@@ -4228,65 +4242,36 @@ class VitalsPanel(QWidget):
         for c in cells[1:]:
             p.setPen(QPen(QColor("#14354d"), 1.0))
             p.drawLine(QPointF(c.left() - gap / 2, c.top() + 2), QPointF(c.left() - gap / 2, c.bottom() - 2))
-        # body temp
+        big = max(16, min(30, int(bottom_h * 0.36)))
+        # crime stat
         c = cells[0]
-        bt = self.body_temp
-        tcol = "#28e0ff" if bt is None or 35.5 <= bt <= 38.5 else ("#ffaa22" if 34.0 <= bt <= 40.0 else "#ff3b4e")
-        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "BODY TEMP", 9)
-        p.setFont(QFont(MONO_FONT, max(12, min(22, int(c.height() * 0.24))), QFont.Bold))
-        p.setPen(QColor(tcol) if bt is not None else C_MUTED)
-        p.drawText(QRectF(c.left(), c.top() + 16, c.width(), c.height() * 0.42),
-                   Qt.AlignLeft | Qt.AlignVCenter, f"{bt:.1f}°C" if bt is not None else "—")
-        th = 10.0
-        ty = c.bottom() - th - 3
-        n = 13
-        zones = [(34.0, "#3f8cff"), (35.5, "#28e0ff"), (38.5, "#2de88a"), (40.0, "#ffaa22"), (1e9, "#ff3b4e")]
-        g = max(1.5, c.width() / n * 0.3)
-        tw = (c.width() - g * (n - 1)) / n
-        sl = th * 0.42
-        p.setPen(Qt.NoPen)
-        for i in range(n):
-            mid = self.TEMP_LO + (i + 0.5) / n * (self.TEMP_HI - self.TEMP_LO)
-            zc = next(zc for ze, zc in zones if mid < ze)
-            zq = QColor(zc)
-            if bt is None:
-                zq.setAlpha(70)
-            x0 = c.left() + i * (tw + g)
-            p.setBrush(zq)
-            p.drawPolygon(QPolygonF([QPointF(x0 + sl, ty), QPointF(min(x0 + tw + sl, c.right()), ty),
-                                     QPointF(min(x0 + tw, c.right() - sl), ty + th), QPointF(x0, ty + th)]))
-        if bt is not None:
-            fr = max(0.0, min(1.0, (bt - self.TEMP_LO) / (self.TEMP_HI - self.TEMP_LO)))
-            px = max(c.left() + 6, min(c.right() - 6, c.left() + sl * 0.5 + fr * (c.width() - sl)))
-            ph = 10.0
-            p.setPen(QPen(QColor("#02060c"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.drawLine(QPointF(px, ty - 2), QPointF(px, ty + th + 3))
-            p.setBrush(QColor("#ffffff"))
-            p.drawPolygon(QPolygonF([QPointF(px - 7, ty - ph - 2), QPointF(px + 7, ty - ph - 2), QPointF(px, ty - 1.5)]))
-            p.setPen(QPen(QColor("#ffffff"), 2.0))
-            p.drawLine(QPointF(px, ty - 1), QPointF(px, ty + th + 2))
-        # heart rate + ECG accent
-        c = cells[1]
-        hr = self.heart
-        hcol = "#ff3b4e" if (hr is not None and (hr > 150 or hr < 40)) else ("#ffaa22" if (hr is not None and hr > 120) else "#2de88a")
-        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "HEART RATE", 9)
-        p.setFont(QFont(MONO_FONT, max(12, min(22, int(c.height() * 0.24))), QFont.Bold))
-        p.setPen(QColor(hcol) if hr is not None else C_MUTED)
-        txt = f"{round(hr)}" if hr is not None else "—"
-        p.drawText(QRectF(c.left(), c.top() + 16, c.width(), c.height() * 0.42), Qt.AlignLeft | Qt.AlignVCenter, txt)
-        if hr is not None:
+        cs = self.crime
+        has_cs = isinstance(cs, (int, float)) and not isinstance(cs, bool)
+        wanted = has_cs and cs > 0
+        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "CRIMESTAT", 10)
+        p.setFont(QFont(MONO_FONT, big, QFont.Bold))
+        p.setPen(QColor("#ff3b4e") if wanted else (QColor("#2de88a") if has_cs else C_MUTED))
+        txt = str(int(cs)) if has_cs else "—"
+        vy = c.top() + 18
+        vh = c.bottom() - vy
+        p.drawText(QRectF(c.left(), vy, c.width(), vh), Qt.AlignLeft | Qt.AlignVCenter, txt)
+        if has_cs:
             adv = QFontMetrics(p.font()).horizontalAdvance(txt)
-            p.setFont(QFont(MONO_FONT, 10, QFont.Bold))
-            p.drawText(QRectF(c.left() + adv + 5, c.top() + 16, c.width() - adv - 5, c.height() * 0.42),
-                       Qt.AlignLeft | Qt.AlignVCenter, "BPM")
-        ey = c.bottom() - 14
-        ecg = QColor(hcol) if hr is not None else QColor("#34506a")
-        p.setPen(QPen(ecg, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        x0, x1 = c.left(), c.right()
-        span = x1 - x0
-        pts = [(0.00, 0), (0.18, 0), (0.24, -3), (0.30, 0), (0.38, 0), (0.42, 3), (0.47, -11), (0.52, 6),
-               (0.56, 0), (0.64, 0), (0.71, -4), (0.78, 0), (1.00, 0)]
-        p.drawPolyline(QPolygonF([QPointF(x0 + fx * span, ey + dy) for fx, dy in pts]))
+            p.setFont(QFont(UI_FONT, max(10, int(big * 0.5)), QFont.Black))
+            p.drawText(QRectF(c.left() + adv + 8, vy, c.width() - adv - 8, vh), Qt.AlignLeft | Qt.AlignVCenter,
+                       "WANTED" if wanted else "CLEAN")
+        # aUEC balance
+        c = cells[1]
+        uec = self.uec
+        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "aUEC", 10)
+        has_uec = isinstance(uec, (int, float)) and not isinstance(uec, bool)
+        utxt = f"{int(uec):,}" if has_uec else "—"
+        px = big
+        while px > 12 and QFontMetrics(QFont(MONO_FONT, px, QFont.Bold)).horizontalAdvance(utxt) > c.width():
+            px -= 1
+        p.setFont(QFont(MONO_FONT, px, QFont.Bold))
+        p.setPen(THM.col("accent") if (has_uec and THM.on()) else (QColor("#28e0ff") if has_uec else C_MUTED))
+        p.drawText(QRectF(c.left(), vy, c.width(), vh), Qt.AlignLeft | Qt.AlignVCenter, utxt)
         # intoxication
         c = cells[2]
         ix = self.intox
@@ -4393,10 +4378,7 @@ class EnvPanel(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.fillPath(chamfer_path(r, 7.0), QColor("#06111e"))
-        p.setPen(QPen(QColor("#153a54"), 1.1))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(chamfer_path(r, 7.0))
+        THM.card(p, r, self, 7.0)
         H = r.height()
         pad = 16.0
         L, R = r.left() + pad, r.right() - pad
@@ -4703,7 +4685,7 @@ class QrfHazardBtn(QPushButton):
             self.setText(self.MINI)
             self.set_mode("mini")
         else:
-            self.setText(self.REST)
+            self.setText(FP.FOOT_MAYDAY if getattr(self, "foot", False) else self.REST)
             self.set_mode("idle")
         if is_tap:
             self.tapped.emit()
@@ -5070,7 +5052,7 @@ class CombatLogPanel(QFrame):
     def __init__(self, on_clear=None, rows: int = 6, compact: bool = False, parent=None, on_sync=None):
         super().__init__(parent)
         self.setObjectName("combatlog")
-        self.setStyleSheet("#combatlog{background:#050e19;border:1px solid #1b5c7d;}")
+        self.setStyleSheet("#combatlog{background:transparent;border:none;}")
         self.rows = rows
         v = QVBoxLayout(self)
         v.setContentsMargins(8, 3, 8, 4)
@@ -5120,6 +5102,13 @@ class CombatLogPanel(QFrame):
         v.addWidget(self.body, 1)
         self.snap = None
         self.set_combat(None)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        THM.card(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self, 7.0)
+        p.end()
+        super().paintEvent(e)
 
     def flash_synced(self, ok: bool = True):
         self.sync.setText("SYNCED" if ok else "SYNC?")
@@ -5403,6 +5392,7 @@ class NativeDash(QWidget):
         if ov is not None and not probe:
             try:
                 self.overlays = ov.OverlayManager(ov.LAYOUT_FILE, self)
+                self.overlays.dash = self
                 _saved_op = load_prefs().get("overlay_opacity")
                 if _saved_op is not None:
                     self.overlays.set_opacity(_saved_op)
@@ -5762,7 +5752,17 @@ class NativeDash(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(7)
         self.vitalsPanel = VitalsPanel()
+        self.vitalsPanel.setMinimumHeight(240)
+        # FPS upgrade: O2 ring + body temp + animated heart-rate ECG on top, squad QRF calls at the bottom
+        self.vitalsRing = FP.VitalsRing()
+        self.vitalsRing.setObjectName("fpsVitalsRing")
+        v.addWidget(self.vitalsRing, 0)
         v.addWidget(self.vitalsPanel, 1)
+        self.squadPanel = FP.SquadPanel()
+        self.squadPanel.setObjectName("fpsSquad")
+        self.squadPanel.setFixedHeight(124)
+        self.squadPanel.tapped.connect(self.open_nav_from_mini)
+        v.addWidget(self.squadPanel, 0)
         return box
 
     # ---- CENTER COLUMN: Holographic Ship MFD Centerpiece (or Ping Signature Scanner in Mining Mode)
@@ -5972,20 +5972,53 @@ class NativeDash(QWidget):
         v.addWidget(self.fpsCompass, 0)
         self.atmoBanner = AtmoBanner()
         v.addWidget(self.atmoBanner, 0)
+        # FPS upgrade: jurisdiction badge (flashes on armistice and lawless changes)
+        jur_row = QHBoxLayout()
+        jur_row.setSpacing(7)
+        self.fpsJurBadge = FP.JurisdictionBadge()
+        self.fpsJurBadge.setObjectName("fpsJurBadge")
+        jur_row.addWidget(self.fpsJurBadge, 1)
+        v.addLayout(jur_row, 0)
         # NB-41: QRF + COMBAT LOG moved up into the center, above the Environment / location block
         self.qrfBtnFps = self._make_qrf_btn(44)
+        # FPS upgrade: the on-foot MAYDAY button uses the same hold-to-send flow, with STATUS prefilled ON FOOT
+        self.qrfBtnFps.holdDone.disconnect(self.qrf_hold_done)
+        self.qrfBtnFps.holdDone.connect(self.qrf_hold_done_foot)
+        self.qrfBtnFps.foot = True
+        self.qrfBtnFps.setText(FP.FOOT_MAYDAY)
         v.addWidget(self.qrfBtnFps, 0)
         self.combatFps = CombatLogPanel(self.clear_combat, rows=4, on_sync=self.sync_combat)
-        v.addWidget(self.combatFps, 3)
+        self.combatFps.title.setText(L("KILL FEED"))
+        self.combatFps.stats.setMinimumWidth(0)
+        # FPS upgrade: fixed-size kill feed - never grows with more / longer entries
+        self.combatFps.setFixedHeight(152)
+        self.combatFps.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.combatFps.body.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        _fps_combat_set = self.combatFps.set_combat
+
+        def _fps_set_combat(snap, _orig=_fps_combat_set, _panel=self.combatFps):
+            _orig(snap)
+            st = (snap or {}).get("stats") or {} if isinstance(snap, dict) else {}
+            k = int(st.get("kills_pvp") or 0) + int(st.get("kills_npc") or 0)
+            dd = int(st.get("deaths") or 0)
+            _panel.stats.setText(_panel.stats.text() + f" · <span style='color:#ffffff'>{L('K/D')} {k}/{dd}</span>")
+        def _fps_set_combat2(snap, _orig=_fps_set_combat, _panel=self.combatFps):
+            _orig(snap)
+            FP.render_kill_feed(_panel, snap)
+        self.combatFps.set_combat = _fps_set_combat2
+        v.addWidget(self.combatFps, 0)
         self.envPanel = EnvPanel()
         self.envTiles = self.envPanel.envTiles
-        v.addWidget(self.envPanel, 5)     # taller so each gauge row has room for label + pointer + bar
+        # FPS upgrade: environment and location share the bottom row, so the fixed kill feed above
+        # never squeezes them
         info = QHBoxLayout()
         info.setSpacing(7)
+        info.addWidget(self.envPanel, 5)
         # location / jurisdiction / armistice + contract
         lc = QFrame()
         lc.setObjectName("fpscard")
-        lc.setStyleSheet("#fpscard{background:#06111e;border:1px solid #153a54;}")
+        lc.setStyleSheet("#fpscard{background:transparent;border:none;}")
+        lc.paintEvent = lambda e, w=lc: _fps_card_paint(w)
         lv = QVBoxLayout(lc)
         lv.setContentsMargins(12, 8, 12, 8)
         lv.setSpacing(4)
@@ -6007,11 +6040,13 @@ class NativeDash(QWidget):
         self.fpsObjective.setWordWrap(True)
         lv.addWidget(self.fpsObjective)
         lv.addStretch(1)
-        info.addWidget(lc, 3)
-        self.fpsCs = StatTile("CRIMESTAT")
-        self.fpsUec = StatTile("aUEC BALANCE")
-        info.addWidget(self.fpsCs, 1)
-        info.addWidget(self.fpsUec, 1)
+        # CRIMESTAT / aUEC moved to compact chips in the jurisdiction strip; keep the tiles hidden so
+        # existing update code keeps working
+        self.fpsCs = StatTile("CRIMESTAT", lc)
+        self.fpsUec = StatTile("aUEC BALANCE", lc)
+        self.fpsCs.hide()
+        self.fpsUec.hide()
+        info.addWidget(lc, 4)
         v.addLayout(info, 3)
         return box
 
@@ -6438,6 +6473,16 @@ class NativeDash(QWidget):
         self.fpsAfkBtn.setToolTip("AFK macro: step forward, step back, [")
         self.fpsAfkBtn.clicked.connect(self.toggle_afk)
         fv.addWidget(self.fpsAfkBtn, 0)
+        # FPS upgrade: MAP button toggles the in-game FPS minimap overlay (floats over Star Citizen on the
+        # main monitor, like the pop-out MFD overlays)
+        self.fpsMiniMap = None
+        self.fpsMapBtn = Btn("MAP OVERLAY OFF", "cyan", cut=8.0)
+        self.fpsMapBtn.setObjectName("fpsMapBtn")
+        self.fpsMapBtn.setMinimumHeight(64)
+        self.fpsMapBtn.setToolTip("Show / hide the minimap overlay over the game (main monitor). "
+                                  "Unlock overlays in CONFIG > OVERLAYS to move or resize it.")
+        self.fpsMapBtn.clicked.connect(self.toggle_fps_map)
+        fv.addWidget(self.fpsMapBtn, 0)
         fg = QGridLayout()
         fg.setSpacing(8)
         self.fpsBtns = {}
@@ -7169,6 +7214,10 @@ class NativeDash(QWidget):
         mm = getattr(self, "miniMap", None)
         if mm is not None:
             mm.update()
+        self._refresh_fps_map_overlay()
+        sp = getattr(self, "squadPanel", None)
+        if sp is not None:
+            sp.set_pins(self.active_qrf_pins())
         t = getattr(self, "_qrfPinTimer", None)
         if self.active_qrf_pins():
             if t is None:
@@ -7323,6 +7372,138 @@ class NativeDash(QWidget):
         fn()
         self.dirty = True
         self._refresh_home_btn()
+
+    # ------------------------------------------------------------ FPS upgrade: in-game minimap overlay
+    def _fps_map_mgr(self):
+        mgr = getattr(self, "overlays", None)
+        if mgr is None or ov is None or "fpsmap" not in ov.KINDS:
+            return None
+        return mgr
+
+    def _fps_on_foot(self) -> bool:
+        try:
+            return self.m.locomotion() in ("ON_FOOT", "EVA")
+        except Exception:
+            return False
+
+    def fps_map_overlay_visible(self) -> bool:
+        mgr = self._fps_map_mgr()
+        if mgr is None:
+            return False
+        w = mgr.windows.get("fpsmap")
+        return bool(w is not None and w.isVisible())
+
+    def _fps_map_overlay_wanted(self) -> bool:
+        mgr = self._fps_map_mgr()
+        if mgr is None:
+            return False
+        foot = self._fps_on_foot()
+        if not foot:
+            self._fps_map_auto_off = False          # leaving on-foot clears a manual "off" of the auto overlay
+        if mgr.is_enabled("fpsmap"):
+            return True
+        auto = bool(mgr.layout.get("fps_map_auto_foot"))
+        return auto and foot and not getattr(self, "_fps_map_auto_off", False)
+
+    def _show_fps_map_overlay(self, on: bool):
+        mgr = self._fps_map_mgr()
+        if mgr is None:
+            return
+        if on:
+            w = mgr.window("fpsmap")
+            if not getattr(w, "_fps_wired", False):
+                w._fps_wired = True
+                try:
+                    w.closeRequested.disconnect()
+                except Exception:
+                    pass
+                w.closeRequested.connect(lambda _k: self.set_fps_map_overlay(False))
+                w.userClosed.connect(lambda: self.set_fps_map_overlay(False))
+            if not w.isVisible():
+                g = ov.clamp_geometry("fpsmap", mgr.layout["overlays"]["fpsmap"], mgr._screens)
+                mgr.layout["overlays"]["fpsmap"].update(g)
+                w.setGeometry(g["x"], g["y"], g["w"], g["h"])
+                w.set_opacity_level(mgr.layout["opacity"])
+                w.show()
+                w.raise_()
+                w.set_locked(mgr.layout["locked"])
+            self._refresh_fps_map_overlay()
+        else:
+            w = mgr.windows.get("fpsmap")
+            if w is not None and w.isVisible():
+                w.hide()
+
+    def sync_fps_map_overlay(self):
+        """Apply manual state + optional auto-show on foot, and keep the MAP button label in sync."""
+        mgr = self._fps_map_mgr()
+        if mgr is None:
+            return
+        try:
+            self._show_fps_map_overlay(self._fps_map_overlay_wanted())
+        except Exception as ex:
+            log(f"fps minimap overlay: {ex}")
+        self._fps_map_btn_state()
+
+    def set_fps_map_overlay(self, on: bool, report: bool = True):
+        mgr = self._fps_map_mgr()
+        if mgr is None:
+            return False
+        on = bool(on)
+        mgr.layout["overlays"]["fpsmap"]["enabled"] = on
+        if not on and bool(mgr.layout.get("fps_map_auto_foot")) and self._fps_on_foot():
+            self._fps_map_auto_off = True
+        if on:
+            self._fps_map_auto_off = False
+        mgr._changed()
+        self.sync_fps_map_overlay()
+        if report:
+            self._report_fps_map_overlay()
+        return self.fps_map_overlay_visible()
+
+    def toggle_fps_map(self):
+        self.set_fps_map_overlay(not self.fps_map_overlay_visible())
+
+    def _report_fps_map_overlay(self):
+        mgr = self._fps_map_mgr()
+        try:
+            self.send({"type": "fps_map_overlay_state", "on": self.fps_map_overlay_visible(),
+                       "auto_foot": bool(mgr.layout.get("fps_map_auto_foot")) if mgr is not None else False})
+        except Exception:
+            pass
+
+    def apply_fps_map_overlay_cmd(self, m: dict):
+        """Bridge command from the Kindle / browser MAP button (or a state sync)."""
+        cmd = str(m.get("cmd") or "")
+        if cmd == "toggle":
+            self.set_fps_map_overlay(not self.fps_map_overlay_visible())
+        elif cmd == "set":
+            self.set_fps_map_overlay(bool(m.get("on")))
+        else:
+            self._report_fps_map_overlay()
+        self._fps_map_btn_state()
+
+    def _fps_map_btn_state(self):
+        b = getattr(self, "fpsMapBtn", None)
+        if b is not None:
+            on = self.fps_map_overlay_visible()
+            txt = L("MAP OVERLAY ON") if on else L("MAP OVERLAY OFF")
+            if b.text() != txt:
+                b.setText(txt)
+            try:
+                b.set_st("on" if on else "cyan")
+            except Exception:
+                pass
+
+    def _refresh_fps_map_overlay(self):
+        mgr = self._fps_map_mgr()
+        if mgr is None:
+            return
+        w = mgr.windows.get("fpsmap")
+        if w is not None and w.isVisible():
+            try:
+                w.refresh(self.vg, self._hdg_now())
+            except Exception as ex:
+                log(f"fps minimap refresh: {ex}")
 
     def open_nav_from_mini(self):
         self.close_drawers()
@@ -7742,6 +7923,10 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self._raise_drawers()
         if getattr(self, "config", None) is not None:
             self.config.reposition()
+        try:
+            self.sync_fps_map_overlay()
+        except Exception:
+            pass
         if getattr(self, "presetPanel", None) is not None and not self.presetPanel.isHidden():
             self.presetPanel.reposition()
         if getattr(self, "txOverlay", None) is not None:
@@ -8044,7 +8229,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         mini = self._qrf_minimized()
         for b in self._qrf_buttons():
             b.reset_hold()
-            b.setText(QrfHazardBtn.MINI if mini else QrfHazardBtn.REST)
+            b.setText(QrfHazardBtn.MINI if mini else (FP.FOOT_MAYDAY if getattr(b, "foot", False) else QrfHazardBtn.REST))
             b.set_mode("mini" if mini else "idle")
         self.sync_qrf_followup()
 
@@ -8052,7 +8237,11 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         """Kept for compatibility: a plain tap never sends; only a completed 1.5 s hold does."""
         return
 
-    def qrf_hold_done(self):
+    def qrf_hold_done_foot(self):
+        """FPS MAYDAY: same flow as qrf_hold_done, STATUS prefilled ON FOOT."""
+        self.qrf_hold_done(status_hint="foot")
+
+    def qrf_hold_done(self, status_hint=""):
         st = getattr(self, "_qrf_state", "idle")
         if st == "sending":
             return
@@ -8076,7 +8265,10 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                 b.set_mode("sent" if ok else "failed")
             self.toast(L("QRF alert sent to Discord") if ok else str(res.get("error") or res.get("message") or L("QRF FAILED")))
             self._qrf_timer.start(2500)
-        self.extras_call("/api/qrf/send", {"test": False}, done=done)
+        body = {"test": False}
+        if status_hint == "foot":
+            body["status"] = "foot"
+        self.extras_call("/api/qrf/send", body, done=done)
 
     # ------------------------------------------------------------ NB-76: after a MAYDAY - threat chips + ALL CLEAR
     QRF_CHIPS = (("ships", "SHIPS"), ("mantis", "MANTIS SNARE"), ("bunker", "BUNKER"),
@@ -8176,7 +8368,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                     b.setText(QrfHazardBtn.MINI)
                     b.set_mode("mini")
                 elif getattr(b, "_mode", "") == "mini":
-                    b.setText(QrfHazardBtn.REST)
+                    b.setText(FP.FOOT_MAYDAY if getattr(b, "foot", False) else QrfHazardBtn.REST)
                     b.set_mode("idle")
         if show:
             can_edit = bool(a.get("can_edit"))
@@ -8634,6 +8826,11 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.session = m.get("session") if isinstance(m.get("session"), dict) else None
             if getattr(self, "sessionPanel", None) is not None and self.sessionPanel.isVisible():
                 self.sessionPanel.refresh()
+        elif m.get("type") == "fps_map_overlay":
+            try:
+                self.apply_fps_map_overlay_cmd(m)
+            except Exception as ex:
+                log(f"fps minimap overlay command: {ex}")
         elif m.get("type") == "power_preset_apply":
             try:
                 self.recall_preset(str(m.get("slot")))
@@ -8807,6 +9004,15 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                        "WANTED" if (cs or 0) > 0 else "CLEAN")
         uec = ai["uec"]
         self.fpsUec.set(f"{int(uec):,}" if uec is not None else "—", C_CYAN)
+        # FPS upgrade panels
+        try:
+            self.vitalsRing.set_data(FP.vitals_from_model(M))
+            self.fpsJurBadge.set_state(FP.jurisdiction_state(loc), cs)
+            self.squadPanel.set_pins(self.active_qrf_pins())
+            self.vitalsPanel.set_law(cs, uec)
+            self.sync_fps_map_overlay()
+        except Exception as ex:
+            log(f"fps panels: {ex}")
 
     def cm_alert_state(self) -> str:
         """Countermeasure launch buttons' visual state from annunciators.misl:
@@ -9097,6 +9303,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         self.fpsLeft.setVisible(fps_mode)
         self.fpsCenter.setVisible(fps_mode)
         self.fpsRight.setVisible(fps_mode)
+        self.sync_fps_map_overlay()
         self.sync_qrf_buttons()
         if getattr(self, "navPanel", None) is not None:
             was = self.navPanel.isVisible()
