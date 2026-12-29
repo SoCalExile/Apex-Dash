@@ -2378,13 +2378,97 @@ def make_app(hub: Hub) -> web.Application:
     async def qrf_send(request):
         body = await _body(request)
         res = await _qrf().send_alert(dict(hub.state), _vg_snap(), test=bool(body.get("test")),
-                                      note=str(body.get("note") or "")[:300], combat=hub.combat_snapshot())
+                                      note=str(body.get("note") or "")[:300], combat=hub.combat_snapshot(),
+                                      shard=hub_shards_snapshot(hub))
         hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
         if res.get("ok") and not body.get("test"):
             # also drop a QRF pin on every orgmate's NAV / mini radar (Org Relay beacon, 15 min)
             pin = await _publish_qrf_pin()
             res = {**res, "nav_pin": pin}
         return web.json_response(res, status=200 if res.get("ok") else (429 if res.get("cooldown") else 409))
+
+    async def qrf_all_clear(request):
+        """NB-76: post 'All clear' (no role ping) for the open MAYDAY."""
+        res = await _qrf().send_all_clear()
+        hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
+        return web.json_response(res, status=200 if res.get("ok") else 409)
+
+    async def qrf_threat(request):
+        """NB-76: edit the open MAYDAY with a tapped THREAT chip."""
+        body = await _body(request)
+        res = await _qrf().update_threat(body.get("threat"))
+        hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
+        return web.json_response(res, status=200 if res.get("ok") else 409)
+
+    async def qrf_minimize(request):
+        """NB-76c: minimize / reopen the post-MAYDAY strip for the open MAYDAY."""
+        body = await _body(request)
+        res = _qrf().set_minimized(body.get("minimized", True))
+        hub.broadcast({"type": "qrf", "qrf": _qrf().compact()})
+        return web.json_response(res, status=200 if res.get("ok") else 409)
+
+    def _pin_page(title, msg, status=200, close=True):
+        import html as _html
+        t, m = _html.escape(title), _html.escape(msg)
+        try:
+            import i18n as _i18n
+            _close_txt = _i18n.tr("qrf.pin_close", "You can close this tab.")
+            _lang = _i18n.current_lang()
+        except Exception:
+            _close_txt, _lang = "You can close this tab.", "en"
+        col = "#3dff9a" if status < 400 else "#ff6b6b"
+        script = ("<script>setTimeout(function(){try{window.close();}catch(e){}},"
+                  "1500);<" + "/script>") if close else ""
+        doc = (f'<!doctype html><html lang="{_html.escape(str(_lang))}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+               f'<title>{t}</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+               f'background:#070d14;color:#d6e6f5;font:18px system-ui,Segoe UI,sans-serif"><div style="max-width:560px;padding:32px;'
+               f'border:1px solid #1e3a52;border-radius:10px;background:#0b1622;text-align:center">'
+               f'<h2 style="color:{col}">{t}</h2><p>{m}</p>'
+               f'<p style="color:#7fb4d4;font-size:15px">{_html.escape(_close_txt)}</p></div>{script}</body></html>')
+        return web.Response(text=doc, content_type="text/html", status=status,
+                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                     "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+                                     "Referrer-Policy": "no-referrer"})
+
+    def _ptr(key, default):
+        try:
+            import i18n as _i18n
+            return str(_i18n.tr(key, default) or default)
+        except Exception:
+            return default
+
+    async def pin_drop(request):
+        """NB-77: GET /pin?... from the MAYDAY embed link. Drops a QRF pin on this Dash's NAV. Pins only."""
+        import qrf as _qm
+        peer = request.remote or ""
+        if peer not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            return _pin_page(_ptr("qrf.pin_not_dropped", "QRF pin not dropped"), _ptr("qrf.pin_pc_only", "This link only works in a browser on the Dash PC."), 403, close=False)
+        q = _qrf()
+        if not q.pin_rate_ok():
+            return _pin_page(_ptr("qrf.pin_not_dropped", "QRF pin not dropped"), _ptr("qrf.pin_rate", "Too many pin links opened - wait a minute and try again."), 429, close=False)
+        pin, err = _qm.clean_pin_params(request.query)
+        if pin is None and err:
+            err = {"Bad coordinates.": _ptr("qrf.pin_bad_coords", "Bad coordinates."),
+                   "This link has no position.": _ptr("qrf.pin_no_pos", "This link has no position.")}.get(err, err)
+        if pin is None:
+            return _pin_page(_ptr("qrf.pin_not_dropped", "QRF pin not dropped"), err or _ptr("qrf.pin_bad", "Bad pin link."), 400, close=False)
+        q.add_local_pin(pin, "link")
+        hub._qrf_pins_at = 0.0
+        _refresh_qrf_pins_now()
+        where = pin.get("poi") or pin.get("body") or f"{pin['lat']:.4f}, {pin['lon']:.4f}"
+        return _pin_page(_ptr("qrf.pin_dropped_title", "QRF pin dropped"), _ptr("qrf.pin_dropped", "QRF pin dropped on your NAV: {cs} at {where}").replace("{cs}", str(pin["cs"])).replace("{where}", str(where)))
+
+    def _refresh_qrf_pins_now():
+        try:
+            import org_relay as _orgm
+            now = time.time()
+            pins = list(_orgm.qrf_pins_from_beacons(getattr(hub, "_qrf_pins_raw", []) or [], now, []))
+            pins += _qrf().active_local_pins(now)
+            snap = {"pins": pins, "demo": False}
+            hub.qrf_pins = snap
+            hub.broadcast({"type": "qrf_pins", "qrf_pins": snap})
+        except Exception as e:
+            log.debug("pin refresh failed: %s", type(e).__name__)
 
     async def _publish_qrf_pin():
         import org_relay as _orgm
@@ -2482,8 +2566,12 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_get("/api/qrf/status", qrf_status)
     app.router.add_post("/api/qrf/config", qrf_config)
     app.router.add_post("/api/qrf/send", qrf_send)
+    app.router.add_post("/api/qrf/all-clear", qrf_all_clear)
+    app.router.add_post("/api/qrf/threat", qrf_threat)
+    app.router.add_post("/api/qrf/minimize", qrf_minimize)
     app.router.add_post("/api/qrf/login", qrf_login)
     app.router.add_get("/api/qrf/callback", qrf_callback)
+    app.router.add_get("/pin", pin_drop)
     app.router.add_post("/api/wingman/install-skill", wingman_install_skill)
     app.router.add_post("/api/open-folder/maps", open_maps_folder)
     app.router.add_post("/api/launch/config", launch_config)
@@ -2887,6 +2975,10 @@ async def main_async(args):
     try:
         import qrf as qrfm
         hub.qrf = qrfm.QrfManager()
+        try:
+            hub.qrf.port = int(getattr(args, "port", 8765) or 8765)
+        except Exception:
+            hub.qrf.port = 8765
     except Exception as e:
         log.warning("QRF not loaded: %s", type(e).__name__)
     # Read-only Game.log combat / kill feed (gamelog.py)
@@ -3247,6 +3339,11 @@ async def main_async(args):
         tasks.append(asyncio.create_task(_queue_shard_loop()))
     tasks.append(asyncio.create_task(_bfs_loop()))
 
+    def _qrfm_clean(rp):
+        import qrf as _qm
+        return _qm.clean_pin_params({k: rp.get(k) for k in ("lat", "lon", "body", "poi", "cs", "ship", "ts", "x", "y", "z")
+                                     if rp.get(k) is not None})
+
     async def _qrf_pin_loop():
         """Poll Org Relay beacons (~5 s) for orgmates' QRF / MAYDAY pins; expire them after 15 min."""
         import org_relay as _orgm
@@ -3269,6 +3366,19 @@ async def main_async(args):
                             hub._qrf_pins_raw = res.get("beacons") or []
                     members = ((hub.bfs or {}).get("members") or []) if isinstance(hub.bfs, dict) else []
                     pins = _orgm.qrf_pins_from_beacons(hub._qrf_pins_raw, now, members)
+                # NB-77: pins dropped from MAYDAY links + pins queued for this member on the relay
+                try:
+                    _q = getattr(hub, "qrf", None)
+                    if _q is not None and not demo:
+                        if _q.cfg.get("relay_url") and _q.cfg.get("relay_token") and now - getattr(hub, "_pin_inbox_at", 0.0) >= 5.0:
+                            hub._pin_inbox_at = now
+                            for rp in await asyncio.to_thread(_q.fetch_relay_pins):
+                                cp, _err = _qrfm_clean(rp)
+                                if cp is not None:
+                                    _q.add_local_pin(cp, "relay", pid="relay:" + str(rp.get("id") or "")[:40])
+                        pins = list(pins) + _q.active_local_pins(now)
+                except Exception as e:
+                    log.debug("link pins: %s", type(e).__name__)
                 snap = {"pins": pins, "demo": bool(demo)}
                 if snap != hub.qrf_pins and (pins or (hub.qrf_pins or {}).get("pins")):
                     hub.qrf_pins = snap

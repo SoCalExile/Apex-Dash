@@ -4641,8 +4641,11 @@ class QrfHazardBtn(QPushButton):
     mode: idle | armed (amber) | sending | sent (green) | failed. Painted with QPainter only."""
 
     REST = "HOLD FOR QRF / MAYDAY"
+    MINI = "MAYDAY SENT \u00b7 TAP TO OPEN"
     HOLD_MS = 1500
     holdDone = Signal()
+    tapped = Signal()          # NB-76c: released before 1.5 s (only acted on while the strip is minimized)
+    TAP_MAX_S = 0.6
 
     def __init__(self, parent=None):
         super().__init__(self.REST, parent)
@@ -4691,12 +4694,19 @@ class QrfHazardBtn(QPushButton):
             return
         self.update()
 
-    def _cancel_hold(self):
+    def _cancel_hold(self, tap_ok=False):
         if not self._holding:
             return
+        is_tap = tap_ok and (time.monotonic() - self._hold_t0) <= self.TAP_MAX_S
         self.reset_hold()
-        self.setText(self.REST)
-        self.set_mode("idle")
+        if getattr(self, "_mode_rest", "idle") == "mini":
+            self.setText(self.MINI)
+            self.set_mode("mini")
+        else:
+            self.setText(self.REST)
+            self.set_mode("idle")
+        if is_tap:
+            self.tapped.emit()
 
     # ---- mouse
     def mousePressEvent(self, e):
@@ -4716,7 +4726,7 @@ class QrfHazardBtn(QPushButton):
         if self._touch:
             e.accept()
             return
-        self._cancel_hold()          # released before 1.5 s: nothing sent
+        self._cancel_hold(tap_ok=True)   # released before 1.5 s: nothing sent (tap only reopens a minimized strip)
         e.accept()
 
     def _clear_touch(self):
@@ -4733,8 +4743,10 @@ class QrfHazardBtn(QPushButton):
                 pts = e.points()
                 if self._holding and pts and not self.rect().adjusted(-12, -12, 12, 12).contains(pts[0].position().toPoint()):
                     self._cancel_hold()
+            elif t == QEvent.Type.TouchEnd:
+                self._cancel_hold(tap_ok=True)
             else:
-                self._cancel_hold()      # lifted early or cancelled
+                self._cancel_hold()      # cancelled
                 QTimer.singleShot(150, self._clear_touch)
             e.accept()
             return True
@@ -4745,6 +4757,8 @@ class QrfHazardBtn(QPushButton):
         self.update()
 
     def set_mode(self, mode):
+        if mode in ("idle", "mini"):
+            self._mode_rest = mode
         if mode != self._mode:
             self._mode = mode
             self.update()
@@ -4758,10 +4772,10 @@ class QrfHazardBtn(QPushButton):
             return
         path = chamfer_path(r, 8.0)
         mode = self._mode
-        if mode == "idle" and self.progress <= 0.0:
+        if mode in ("idle", "mini") and self.progress <= 0.0:
             # at rest: dark button with a thin red outline (stripes appear only while held / armed)
-            p.fillPath(path, QColor("#14070b"))
-            p.setPen(QPen(QColor("#d4283f"), 1.4))
+            p.fillPath(path, QColor("#2a1c04") if mode == "mini" else QColor("#14070b"))
+            p.setPen(QPen(QColor("#ffb62e") if mode == "mini" else QColor("#d4283f"), 1.4))
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
             f = QFont(self.font())
@@ -4769,7 +4783,7 @@ class QrfHazardBtn(QPushButton):
             f.setPixelSize(max(14, min(22, int(r.height() * 0.42))))
             f.setLetterSpacing(QFont.AbsoluteSpacing, 1.5)
             p.setFont(f)
-            p.setPen(QColor("#ff8d9a"))
+            p.setPen(QColor("#ffd98a") if mode == "mini" else QColor("#ff8d9a"))
             p.drawText(r, Qt.AlignCenter, self.text())
             p.end()
             return
@@ -7717,6 +7731,11 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         self.action("v_flightready", fallback_bind="flight_ready")
 
     def resizeEvent(self, e):
+        try:
+            if getattr(self, "qrfFollow", None) is not None and self.qrfFollow.isVisible():
+                self._place_qrf_followup()
+        except Exception:
+            pass
         super().resizeEvent(e)
         if hasattr(self, "configTab"):
             self._place_drawers()
@@ -7982,6 +8001,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         b.setToolTip("QRF / MAYDAY: press and hold for 1.5 s to send your location to the org #qrf Discord channel")
         b.holdDone.connect(self.qrf_hold_done)
+        b.tapped.connect(self.qrf_bar_tap)
         b.hide()
         return b
 
@@ -8016,14 +8036,17 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         cfg = getattr(self, "config", None)
         if cfg is not None and hasattr(cfg, "refresh_qrf"):
             cfg.refresh_qrf()
+        self.sync_qrf_followup()
 
     def _qrf_reset(self):
         self._qrf_state = "idle"
         self._qrf_timer.stop()
+        mini = self._qrf_minimized()
         for b in self._qrf_buttons():
             b.reset_hold()
-            b.setText(QrfHazardBtn.REST)
-            b.set_mode("idle")
+            b.setText(QrfHazardBtn.MINI if mini else QrfHazardBtn.REST)
+            b.set_mode("mini" if mini else "idle")
+        self.sync_qrf_followup()
 
     def qrf_tap(self):
         """Kept for compatibility: a plain tap never sends; only a completed 1.5 s hold does."""
@@ -8032,6 +8055,11 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
     def qrf_hold_done(self):
         st = getattr(self, "_qrf_state", "idle")
         if st == "sending":
+            return
+        if self._qrf_alert_open():
+            # an open MAYDAY: holding the bar posts ALL CLEAR (works minimized or with the strip open)
+            self._qrf_timer.stop()
+            self.qrf_all_clear_from_bar()
             return
         self._qrf_timer.stop()
         self._qrf_state = "sending"
@@ -8049,6 +8077,216 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.toast(L("QRF alert sent to Discord") if ok else str(res.get("error") or res.get("message") or L("QRF FAILED")))
             self._qrf_timer.start(2500)
         self.extras_call("/api/qrf/send", {"test": False}, done=done)
+
+    # ------------------------------------------------------------ NB-76: after a MAYDAY - threat chips + ALL CLEAR
+    QRF_CHIPS = (("ships", "SHIPS"), ("mantis", "MANTIS SNARE"), ("bunker", "BUNKER"),
+                 ("foot", "ON FOOT HOSTILES"), ("recovery", "RECOVERY"))
+
+    def _build_qrf_followup(self):
+        f = QFrame(self)
+        f.setObjectName("qrfFollow")
+        f.setStyleSheet("QFrame#qrfFollow{background:rgba(6,14,24,242);border:2px solid #ff5a6e;border-radius:8px;}"
+                        "QLabel{color:#ffd0d0;font-size:15px;font-weight:800;background:transparent;border:none;}"
+                        "QPushButton{min-height:52px;font-size:16px;font-weight:800;color:#ffe9e9;"
+                        "background:#3a0d14;border:2px solid #ff5a6e;border-radius:6px;padding:4px 8px;}"
+                        "QPushButton:checked{background:#8a1c2a;border-color:#ffd0d0;}"
+                        "QPushButton#qrfAllClear{min-height:60px;font-size:20px;color:#eafff2;"
+                        "background:#0f5a30;border:2px solid #3dff9a;}")
+        v = QVBoxLayout(f)
+        v.setContentsMargins(12, 10, 12, 12)
+        v.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        spacer = QWidget()
+        spacer.setFixedWidth(190)
+        spacer.setStyleSheet("background:transparent;border:none;")
+        head.addWidget(spacer)
+        self.qrfFollowTitle = QLabel(L("MAYDAY SENT") + " \u2713")
+        self.qrfFollowTitle.setAlignment(Qt.AlignCenter)
+        head.addWidget(self.qrfFollowTitle, 1)
+        self.qrfMinBtn = QPushButton("\u2581 " + L("MINIMIZE"))
+        self.qrfMinBtn.setObjectName("qrfMin")
+        self.qrfMinBtn.setFocusPolicy(Qt.NoFocus)
+        self.qrfMinBtn.setFixedSize(190, 46)
+        self.qrfMinBtn.setStyleSheet("QPushButton#qrfMin{min-height:42px;font-size:16px;font-weight:800;color:#eaf4ff;"
+                                     "background:#12304a;border:2px solid #6fb6e8;border-radius:6px;}")
+        self.qrfMinBtn.clicked.connect(lambda _=False: self.qrf_set_minimized(True))
+        head.addWidget(self.qrfMinBtn)
+        v.addLayout(head)
+        self.qrfThreatLbl = QLabel(L("THREAT (optional tap)"))
+        self.qrfThreatLbl.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.qrfThreatLbl)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.qrfChips = {}
+        for key, lbl in self.QRF_CHIPS:
+            b = QPushButton(L(lbl))
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.clicked.connect(lambda _=False, k=key: self.qrf_threat_tap(k))
+            row.addWidget(b, 1)
+            self.qrfChips[key] = b
+        v.addLayout(row)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(8)
+        self.qrfAllClearBtn = QPushButton("\u2705 " + L("ALL CLEAR"))
+        self.qrfAllClearBtn.setObjectName("qrfAllClear")
+        self.qrfAllClearBtn.setFocusPolicy(Qt.NoFocus)
+        self.qrfAllClearBtn.clicked.connect(self.qrf_all_clear)
+        bottom.addWidget(self.qrfAllClearBtn, 1)
+        v.addLayout(bottom)
+        self.qrfFollowStat = QLabel("")
+        self.qrfFollowStat.setAlignment(Qt.AlignCenter)
+        self.qrfFollowStat.setWordWrap(True)
+        v.addWidget(self.qrfFollowStat)
+        f.hide()
+        self.qrfFollow = f
+
+    def _place_qrf_followup(self):
+        f = self.qrfFollow
+        w = min(max(520, int(self.width() * 0.62)), max(320, self.width() - 20))
+        f.setFixedWidth(w)
+        f.adjustSize()
+        # top strip: keeps the middle of the dash (shields, combat log, NAV) visible
+        tb = getattr(self, "topBar", None)
+        top = (tb.height() + 4) if tb is not None else 40      # below the server / perf info bar
+        f.move(max(0, (self.width() - f.width()) // 2), top)
+        f.raise_()
+
+    def sync_qrf_followup(self):
+        if getattr(self, "qrfFollow", None) is None:
+            try:
+                self._build_qrf_followup()
+            except Exception:
+                return
+        a = (getattr(self, "qrf", None) or {}).get("alert") or {}
+        is_open = bool(a.get("open"))
+        mini = is_open and bool(a.get("minimized"))
+        show = is_open and not mini
+        if not is_open:
+            self._qrf_threat_pending = None
+            t = getattr(self, "_qrf_threat_timer", None)
+            if t is not None:
+                t.stop()
+        st = getattr(self, "_qrf_state", "idle")
+        if st == "idle":
+            for b in self._qrf_buttons():
+                if mini:
+                    b.setText(QrfHazardBtn.MINI)
+                    b.set_mode("mini")
+                elif getattr(b, "_mode", "") == "mini":
+                    b.setText(QrfHazardBtn.REST)
+                    b.set_mode("idle")
+        if show:
+            can_edit = bool(a.get("can_edit"))
+            self.qrfThreatLbl.setVisible(can_edit)
+            for k, b in self.qrfChips.items():
+                b.setVisible(can_edit)
+                pend = getattr(self, "_qrf_threat_pending", None)
+                b.setChecked(k == (pend if pend is not None else a.get("threat")))
+            self._place_qrf_followup()
+        if self.qrfFollow.isVisible() != show:
+            self.qrfFollow.setVisible(show)
+
+    QRF_THREAT_DEBOUNCE_MS = 2000
+
+    def _qrf_alert(self):
+        return (getattr(self, "qrf", None) or {}).get("alert") or {}
+
+    def _qrf_alert_open(self):
+        return bool(self._qrf_alert().get("open"))
+
+    def _qrf_minimized(self):
+        a = self._qrf_alert()
+        return bool(a.get("open")) and bool(a.get("minimized"))
+
+    def qrf_bar_tap(self):
+        """A plain tap does nothing, except reopening a minimized post-MAYDAY strip."""
+        if self._qrf_minimized():
+            self.qrf_set_minimized(False)
+
+    def qrf_set_minimized(self, on):
+        def done(res):
+            res = res or {}
+            if isinstance(res.get("qrf"), dict):
+                self.apply_qrf(res["qrf"])
+        self.extras_call("/api/qrf/minimize", {"minimized": bool(on)}, done=done)
+
+    def qrf_all_clear_from_bar(self):
+        self._qrf_state = "sending"
+        for b in self._qrf_buttons():
+            b.reset_hold()
+            b.setText(L("SENDING…"))
+            b.set_mode("sending")
+
+        def done(res):
+            res = res or {}
+            ok = bool(res.get("ok"))
+            for b in self._qrf_buttons():
+                b.setText((L("ALL CLEAR POSTED") + " \u2713") if ok else L("QRF FAILED"))
+                b.set_mode("sent" if ok else "failed")
+            self.toast(L("ALL CLEAR POSTED") if ok else str(res.get("error") or L("QRF FAILED")))
+            if isinstance(res.get("qrf"), dict):
+                self.qrf = {**self.qrf, **res["qrf"]}
+            self._qrf_timer.start(2500)
+        self.extras_call("/api/qrf/all-clear", {}, done=done)
+
+    def qrf_threat_tap(self, key):
+        """Select a threat chip; the edit is sent ~2 s after the last tap (debounced)."""
+        if not self._qrf_alert_open():
+            return
+        if not hasattr(self, "_qrf_threat_timer"):
+            self._qrf_threat_timer = QTimer(self)
+            self._qrf_threat_timer.setSingleShot(True)
+            self._qrf_threat_timer.timeout.connect(self._qrf_threat_flush)
+        cur = self._qrf_alert().get("threat") or ""
+        pend = getattr(self, "_qrf_threat_pending", None)
+        # tapping the chip that is already selected (and nothing pending) returns to AUTO
+        if pend is None and key == cur:
+            key = "auto"
+        elif pend == key:
+            return
+        self._qrf_threat_pending = key
+        self._qrf_threat_timer.start(self.QRF_THREAT_DEBOUNCE_MS)
+        self.qrfFollowStat.setText(L("UPDATING..."))
+        self.sync_qrf_followup()
+
+    def _qrf_threat_flush(self):
+        want = getattr(self, "_qrf_threat_pending", None)
+        if want is None:
+            return
+        if not self._qrf_alert_open():
+            self._qrf_threat_pending = None
+            return
+
+        def done(res):
+            res = res or {}
+            if getattr(self, "_qrf_threat_pending", None) == want:
+                self._qrf_threat_pending = None
+            self.qrfFollowStat.setText(L("THREAT UPDATED") + " \u2713" if res.get("ok")
+                                       else str(res.get("error") or L("QRF FAILED")))
+            if isinstance(res.get("qrf"), dict):
+                self.apply_qrf(res["qrf"])
+        self.extras_call("/api/qrf/threat", {"threat": want}, done=done)
+
+    def qrf_all_clear(self):
+        self.qrfAllClearBtn.setEnabled(False)
+        self.qrfFollowStat.setText(L("SENDING…"))
+
+        def done(res):
+            res = res or {}
+            self.qrfAllClearBtn.setEnabled(True)
+            if res.get("ok"):
+                self.toast(L("ALL CLEAR POSTED"))
+                self.qrfFollowStat.setText("")
+                if isinstance(res.get("qrf"), dict):
+                    self.apply_qrf(res["qrf"])
+                else:
+                    self.qrfFollow.hide()
+            else:
+                self.qrfFollowStat.setText(str(res.get("error") or L("QRF FAILED")))
+        self.extras_call("/api/qrf/all-clear", {}, done=done)
 
     def toggle_afk(self):
         self.extras_call("/api/afk", {"on": not self._afk_on})
@@ -9902,6 +10140,7 @@ class NavMap(QWidget):
         self._draw_qt_link(p, vg_all, xy, area, dest, dlat, dlon)
         self._draw_pois(p, self._pois_for_map(vg_all), xy, area)
         self._draw_mission(p, vg_all, xy, area)
+        self._draw_qrf_pins(p, xy, area)   # NB-77: QRF pins (incl. pins dropped from MAYDAY links) on the 3D globe too
         if dest and xy(dlat, dlon)[0] > -1e5:
             self._draw_target(p, xy, dlat, dlon, str(v.get("route.to.name") or L("DESTINATION")))
         if ship:

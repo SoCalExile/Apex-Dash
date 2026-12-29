@@ -95,6 +95,11 @@ class QrfManager:
         self._last_real = None
         self._login = None            # pending Connect Discord nonce: {"state", "exp"}
         self.relay_poster = None      # tests may inject; None -> _post_relay
+        self.sender = None            # tests may inject; None -> _send_json (edits, relay all clear)
+        self.open_alert = None        # NB-76: last real MAYDAY still waiting for ALL CLEAR
+        self.port = 8765              # NB-77: local bridge port for the 127.0.0.1 pin link
+        self.local_pins = []          # NB-77: pins dropped from links on this Dash
+        self._pin_hits = []           # NB-77: /pin request times (rate limit)
         self.load()
 
     # -- config ------------------------------------------------------------
@@ -223,28 +228,169 @@ class QrfManager:
 
     def public_status(self) -> dict:
         ru, tok = self.cfg.get("relay_url", ""), self.cfg.get("relay_token", "")
-        return {"configured": self.configured, "enabled": bool(self.cfg.get("enabled", True)),
+        return {"alert": self.alert_state(), "configured": self.configured, "enabled": bool(self.cfg.get("enabled", True)),
                 "mode": self.mode, "relay_url": ru, "discord_user": self.cfg.get("discord_user", ""),
                 "relay_connected": bool(ru and tok), "token_masked": mask_token(tok),
                 "role_id": self.cfg.get("role_id", ""), "callsign": self.cfg.get("callsign", ""),
                 "webhook_masked": mask_webhook(self.cfg.get("webhook_url", "")),
                 "last_sent": self.last_sent, "last_error": self.last_error}
 
+    # -- NB-76: open alert (ALL CLEAR + threat chips) -------------------------
+    # -- NB-77: pins dropped from links ---------------------------------------
+    def pin_rate_ok(self, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        self._pin_hits = [t for t in self._pin_hits if now - t < PIN_RATE_WINDOW_S]
+        if len(self._pin_hits) >= PIN_RATE_MAX:
+            return False
+        self._pin_hits.append(now)
+        return True
+
+    def add_local_pin(self, pin: dict, source: str = "link", pid: str = "") -> dict:
+        """Store a QRF pin dropped from a link (or received from the relay queue). Same shape as org QRF pins."""
+        now = time.time()
+        cs = str(pin.get("cs") or "Pilot")[:40]
+        pid = pid or ("link:%d:%s" % (int(now * 1000), secrets.token_hex(3)))
+        self.local_pins = [q for q in self.local_pins if q.get("id") != pid]
+        q = {"id": pid, "callsign": cs, "label": f"QRF: {cs}", "lat": float(pin["lat"]), "lon": float(pin["lon"]),
+             "body": str(pin.get("body") or "")[:60], "ship": str(pin.get("ship") or "")[:40],
+             "poi": str(pin.get("poi") or "")[:60], "created": now, "expires": now + LINK_PIN_TTL_S,
+             "age_s": 0.0, "pos_source": source}
+        self.local_pins.append(q)
+        self.local_pins = self.local_pins[-20:]
+        return q
+
+    def active_local_pins(self, now: float | None = None) -> list:
+        now = time.time() if now is None else now
+        self.local_pins = [q for q in self.local_pins if now < float(q.get("expires") or 0)]
+        return [dict(q, age_s=round(max(0.0, now - float(q["created"])), 1)) for q in self.local_pins]
+
+    def fetch_relay_pins(self) -> list:
+        """Poll the relay for pins queued for this member (GET /org/pin-inbox). Never raises."""
+        ru, tok = self.cfg.get("relay_url", ""), self.cfg.get("relay_token", "")
+        if not ru or not tok:
+            return []
+        req = urllib.request.Request(ru.rstrip("/") + "/org/pin-inbox", method="GET",
+                                     headers={"Authorization": "Bearer " + tok, "User-Agent": "ApexDash-QRF/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+                d = json.loads(r.read(262144).decode("utf-8", "replace") or "{}")
+        except Exception:
+            return []
+        pins = d.get("pins") if isinstance(d, dict) else None
+        return [p for p in (pins or []) if isinstance(p, dict)]
+
+    def alert_state(self) -> dict:
+        a = self.open_alert
+        if a and self.clock() - a["at"] > ALERT_OPEN_S:
+            self.open_alert = a = None
+        return {"open": bool(a), "minimized": bool(a and a.get("minimized")),
+                "can_edit": bool(a and a.get("message_id")),
+                "threat": (a or {}).get("override", ""), "chips": list(THREAT_CHIPS)}
+
+    def set_minimized(self, on) -> dict:
+        """NB-76c: collapse / reopen the post-MAYDAY strip (shared by Edge + Kindle through the bridge status)."""
+        a = self.open_alert
+        if a and self.clock() - a["at"] > ALERT_OPEN_S:
+            self.open_alert = a = None
+        if not a:
+            return {"ok": False, "error": "No open MAYDAY.", "qrf": self.public_status()}
+        a["minimized"] = bool(on)
+        return {"ok": True, "qrf": self.public_status()}
+
+    async def _deliver(self, payload: dict, kind: str) -> tuple[int, str]:
+        """Send a follow-up (all clear) on whichever path MAYDAY used."""
+        if self.mode == "relay":
+            fn = self.sender or _send_json
+            body = {"kind": kind, "content": payload["content"], "embed": (payload.get("embeds") or [None])[0]}
+            if kind == "threat_update":
+                body["message_id"] = (self.open_alert or {}).get("message_id", "")
+            return await asyncio.to_thread(fn, self.cfg["relay_url"] + "/alert", body, "POST",
+                                           self.cfg["relay_token"])
+        return await asyncio.to_thread(self.poster, self.cfg["webhook_url"], payload)
+
+    async def send_all_clear(self) -> dict:
+        a = self.open_alert
+        if not a or self.clock() - a["at"] > ALERT_OPEN_S:
+            self.open_alert = None
+            return {"ok": False, "error": "No open MAYDAY to clear.", "qrf": self.public_status()}
+        if not self.configured:
+            return {"ok": False, "error": "QRF is not set up.", "qrf": self.public_status()}
+        payload = build_all_clear(a.get("callsign", ""), a.get("location", ""))
+        try:
+            status, _ = await self._deliver(payload, "all_clear")
+        except Exception as e:
+            status = 0
+        status = int(status or 0)
+        if 200 <= status < 300:
+            self.open_alert = None
+            self.last_error = ""
+            return {"ok": True, "message": "All clear posted to Discord", "qrf": self.public_status()}
+        err = "Could not post All clear - try again" if status == 0 else f"All clear failed (HTTP {status})"
+        self.last_error = err
+        return {"ok": False, "error": err, "qrf": self.public_status()}
+
+    async def update_threat(self, chip: str) -> dict:
+        """Edit the open MAYDAY so THREAT shows the tapped chip."""
+        chip = str(chip or "").strip().lower()
+        a = self.open_alert
+        if not a or self.clock() - a["at"] > ALERT_OPEN_S:
+            return {"ok": False, "error": "No open MAYDAY to update.", "qrf": self.public_status()}
+        if chip == "auto":
+            chip = ""
+        elif chip not in THREAT_CHIPS:
+            return {"ok": False, "error": "Unknown threat option.", "qrf": self.public_status()}
+        mid = a.get("message_id")
+        if not mid:
+            return {"ok": False, "error": "This alert can't be edited.", "qrf": self.public_status()}
+        payload = self.build_embed(a["model"], a["vg"], note=a.get("note", ""), combat=a["combat"],
+                                   shard=a.get("shard"), threat_override=chip, alert_id=a.get("alert_id", ""))
+        pin = payload.pop("pin", None)
+        proto = payload.pop("_protocol", {}) or {}
+        try:
+            if a.get("mode") == "relay" and self.mode == "relay":
+                fn = self.sender or _send_json
+                status, _ = await asyncio.to_thread(fn, self.cfg["relay_url"] + "/alert",
+                                                    {"kind": "threat_update", "message_id": mid,
+                                                     "content": proto.get("sentence", ""),
+                                                     "embed": payload["embeds"][0],
+                                                     "alert_id": a.get("alert_id", ""), "pin": pin},
+                                                    "POST", self.cfg["relay_token"])
+            elif a.get("mode") == "webhook" and self.mode == "webhook":
+                # keep the mention text but never ping again on an edit
+                payload["allowed_mentions"] = {"parse": [], "roles": [], "users": []}
+                fn = self.sender or _send_json
+                status, _ = await asyncio.to_thread(fn, _webhook_msg_url(self.cfg["webhook_url"], mid),
+                                                    payload, "PATCH", "")
+            else:
+                return {"ok": False, "error": "QRF setup changed since the MAYDAY.", "qrf": self.public_status()}
+        except Exception:
+            status = 0
+        status = int(status or 0)
+        if 200 <= status < 300:
+            a["override"] = chip
+            return {"ok": True, "message": "Threat updated: " + THREAT_CHIPS.get(chip, "AUTO"), "qrf": self.public_status()}
+        return {"ok": False, "error": "Could not update the alert.", "qrf": self.public_status()}
+
     def compact(self) -> dict:
-        return {"configured": self.configured, "enabled": bool(self.cfg.get("enabled", True)),
+        return {"alert": self.alert_state(), "configured": self.configured, "enabled": bool(self.cfg.get("enabled", True)),
                 "mode": self.mode, "relay_connected": self.mode == "relay",
                 "discord_user": self.cfg.get("discord_user", ""), "last_sent": self.last_sent}
 
     # -- payload -------------------------------------------------------------
+    def pin_link_for(self, pin, alert_id: str = "") -> str:
+        return pin_link(pin, relay_url=self.cfg.get("relay_url", ""), alert_id=alert_id, port=self.port)
+
     def build_embed(self, model_snapshot, vg_snapshot=None, *, test: bool = False, note: str = "",
-                    combat=None) -> dict:
+                    combat=None, shard=None, threat_override: str = "", alert_id: str = "") -> dict:
+        pin = pin_info(model_snapshot, vg_snapshot, self.cfg.get("callsign", ""))
         return build_embed(model_snapshot, vg_snapshot, test=test, note=note,
                            role_id=self.cfg.get("role_id", ""), callsign=self.cfg.get("callsign", ""),
-                           combat=combat)
+                           combat=combat, shard=shard, threat_override=threat_override,
+                           pin=pin, pin_link_url=self.pin_link_for(pin, alert_id))
 
     # -- send ----------------------------------------------------------------
     async def send_alert(self, model_snapshot, vg_snapshot=None, *, test: bool = False, note: str = "",
-                         combat=None) -> dict:
+                         combat=None, shard=None) -> dict:
         if not self.configured:
             return {"ok": False, "error": "QRF is not set up yet. Connect Discord (Org Relay) or paste a webhook URL in CONFIG > ADD-ONS.",
                     "qrf": self.public_status()}
@@ -257,12 +403,18 @@ class QrfManager:
                     "qrf": self.public_status()}
         if not test:
             self._last_real = now
-        payload = self.build_embed(model_snapshot, vg_snapshot, test=test, note=note, combat=combat)
+        alert_id = secrets.token_urlsafe(9) if self.cfg.get("relay_url") else ""
+        payload = self.build_embed(model_snapshot, vg_snapshot, test=test, note=note, combat=combat, shard=shard,
+                                   alert_id=alert_id)
+        proto = payload.pop("_protocol", {}) or {}
+        pin = payload.pop("pin", None)
         relay = self.mode == "relay"
+        text = ""
         try:
             if relay:
                 fn = self.relay_poster or _post_relay
-                body = {"test": bool(test), "embed": payload["embeds"][0]}
+                body = {"test": bool(test), "embed": payload["embeds"][0], "kind": "mayday",
+                        "content": proto.get("sentence", ""), "alert_id": alert_id, "pin": pin}
                 status, text = await asyncio.to_thread(fn, self.cfg["relay_url"] + "/alert",
                                                        body, self.cfg["relay_token"])
             else:
@@ -273,6 +425,12 @@ class QrfManager:
         if 200 <= status < 300:
             self.last_sent = datetime.now(timezone.utc).isoformat(timespec="seconds")
             self.last_error = ""
+            if not test:
+                self.open_alert = {"at": now, "mode": self.mode, "message_id": _msg_id(text),
+                                   "model": model_snapshot, "vg": vg_snapshot, "combat": combat, "shard": shard,
+                                   "note": note, "callsign": proto.get("pilot", ""),
+                                   "location": proto.get("location", UNKNOWN_LOCATION), "override": "",
+                                   "alert_id": alert_id}
             return {"ok": True, "test": bool(test), "message": "Test alert sent to Discord" if test else "QRF alert sent",
                     "qrf": self.public_status()}
         if relay:
@@ -298,11 +456,18 @@ def _post_relay(url: str, payload: dict, token: str) -> tuple[int, str]:
                                           "Authorization": "Bearer " + token})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-            return r.status, ""
+            return r.status, _read_body(r)
     except urllib.error.HTTPError as e:
         return e.code, ""
     except Exception as e:
         return 0, type(e).__name__
+
+
+def _read_body(r) -> str:
+    try:
+        return r.read(65536).decode("utf-8", "replace")
+    except Exception:
+        return ""
 
 
 def _post_json(url: str, payload: dict) -> tuple[int, str]:
@@ -311,7 +476,7 @@ def _post_json(url: str, payload: dict) -> tuple[int, str]:
                                  headers={"Content-Type": "application/json", "User-Agent": "ApexDash-QRF/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-            return r.status, ""
+            return r.status, _read_body(r)
     except urllib.error.HTTPError as e:
         return e.code, ""
     except Exception as e:
@@ -535,7 +700,8 @@ def combat_fields(combat, now: float | None = None) -> list[dict]:
 
 
 def build_embed(model_snapshot, vg_snapshot=None, *, test: bool = False, note: str = "",
-                role_id: str = "", callsign: str = "", combat=None) -> dict:
+                role_id: str = "", callsign: str = "", combat=None, shard=None, threat_override: str = "",
+                now: float | None = None, pin_link_url: str = "", pin: dict | None = None) -> dict:
     s = _snapshot_dict(model_snapshot)
     vg = vg_snapshot if isinstance(vg_snapshot, dict) else {}
 
@@ -596,9 +762,20 @@ def build_embed(model_snapshot, vg_snapshot=None, *, test: bool = False, note: s
         loc.append(f"Nearest POI: {q['name']}" + (f" · {d}" if d else ""))
     location = "\n".join(loc)
 
-    fields = [{"name": "Pilot", "value": pilot[:200], "inline": True},
-              {"name": "Status", "value": status[:1000], "inline": True},
-              {"name": "Location", "value": location[:1000], "inline": False}]
+    # NB-76: org QRF protocol - LOCATION / THREAT / STATUS first, then callsign + shard
+    proto = build_protocol(model_snapshot, vg_snapshot, combat, callsign=callsign, shard=shard,
+                           override=threat_override, now=now)
+    fields = [{"name": "📍 LOCATION", "value": proto["location"][:1000], "inline": True},
+              {"name": "⚔️ THREAT", "value": proto["threat"][:1000], "inline": True},
+              {"name": "🧍 STATUS", "value": proto["status"]["field"][:1000], "inline": True},
+              {"name": "Callsign", "value": proto["pilot"][:200], "inline": True}]
+    if proto["shard"]:
+        fields.append({"name": "Shard", "value": proto["shard"][:200], "inline": True})
+    fields += [{"name": "Details", "value": status[:1000], "inline": True},
+               {"name": "Position", "value": location[:1000], "inline": False}]
+    _pf = pin_field(pin, pin_link_url)
+    if _pf:
+        fields.append(_pf)
     it_field = interdiction_field(combat)
     if it_field:
         fields.append(it_field)
@@ -615,10 +792,375 @@ def build_embed(model_snapshot, vg_snapshot=None, *, test: bool = False, note: s
              "color": COLOR_TEST if test else COLOR_ALERT,
              "fields": fields,
              "timestamp": now.isoformat(timespec="seconds"),
-             "footer": {"text": "Apex Dynamics Flight Dash"}}
+             "footer": {"text": "Apex Dynamics Flight Dash" if test
+                        else FOOTER_RESPOND + " · Apex Dynamics Flight Dash"}}
     rid = _clean_role(role_id)
-    header = "✅ **APEX DASH QRF TEST**" if test else "🚨 **QRF / MAYDAY ALERT**"
-    content = (f"<@&{rid}> " if rid and not test else "") + header
-    payload = {"content": content, "embeds": [embed],
-               "allowed_mentions": {"parse": [], "roles": [rid] if rid and not test else []}}
+    if test:
+        content = "✅ **APEX DASH QRF TEST** · " + proto["sentence"]
+    else:
+        content = (f"<@&{rid}> — " if rid else "") + proto["sentence"]
+    payload = {"content": content[:2000], "embeds": [embed], "pin": pin,
+               "allowed_mentions": {"parse": [], "roles": [rid] if rid and not test else []},
+               "_protocol": proto}
     return payload
+
+
+# ---------------------------------------------------------------- NB-76: org QRF protocol
+# "@QRF — Under fire at Shubin SM0-22. 1 Cutlass Black. I'm in a Prospector, shields at 50%!"
+THREAT_WINDOW_S = 180.0        # combat events from the last 3 minutes count toward THREAT
+DOWNED_WINDOW_S = 300.0        # a death / incapacitation this recent still reads as "downed"
+NEAR_POI_M = 25000.0           # nearest POI counts as "where you are" within 25 km
+ALERT_OPEN_S = 3600.0         # ALL CLEAR stays available for 1 hour after a MAYDAY
+COLOR_CLEAR = 0x2E7D32
+FOOTER_RESPOND = "Responders: join Scramble/QRF voice"
+UNKNOWN_LOCATION = "Unknown location"
+UNKNOWN_THREAT = "Unknown hostiles"
+
+THREAT_CHIPS = {
+    "ships": "Hostile ships",
+    "mantis": "Mantis snare",
+    "bunker": "Red bunker",
+    "foot": "On-foot hostiles",
+    "recovery": "Recovery needed",
+}
+_MANUFACTURERS = ("Aegis", "Anvil", "Argo", "Banu", "CNOU", "Consolidated Outland", "Crusader", "Drake", "Esperia",
+                  "Gatac", "Greycat", "Kruger", "MISC", "Mirai", "Origin", "RSI", "Tumbril", "Vanduul", "Aopoa", "Xian")
+_BAD = ("", "none", "null", "unknown", "unknown pilot", "?")
+
+
+def _txt(v) -> str:
+    s = str(v).strip() if v is not None else ""
+    return "" if s.lower() in _BAD else s
+
+
+def _article(word: str) -> str:
+    return "an" if word[:1].lower() in "aeiou" else "a"
+
+
+def short_ship_name(name) -> str:
+    """'Drake_Cutlass_Black_4471203985' -> 'Cutlass Black' (manufacturer prefix dropped)."""
+    n = _clean_ship(name)
+    n = re.sub(r"(\s+\d+)+$", "", n).strip() or n      # variant numbers, e.g. "Arrow 1"
+    for m in _MANUFACTURERS:
+        if n.lower().startswith(m.lower() + " ") and len(n) > len(m) + 1:
+            return n[len(m) + 1:].strip()
+    return n
+
+
+def _plural(name: str, n: int) -> str:
+    if n == 1 or name.endswith("s"):
+        return name
+    return name + "es" if name.endswith(("x", "ch", "sh")) else name + "s"
+
+
+def _recent(e, now, window) -> bool:
+    try:
+        age = now - float(e.get("ts_unix"))
+    except (TypeError, ValueError):
+        return False
+    return -60 <= age <= window
+
+
+def protocol_location(s: dict, vg: dict) -> str:
+    """Short 'where are you': nearest POI (<= 25 km), else body / telemetry location, else Unknown location."""
+    near = [q for q in (vg.get("nearby") or []) if isinstance(q, dict) and _txt(q.get("name"))]
+    if near:
+        q = near[0]
+        d = _num(q.get("dist_m"))
+        if d is None or d <= NEAR_POI_M:
+            return _txt(q.get("name"))
+    spot = vg.get("spot") or {}
+    body = _txt(spot.get("body_name")) or _txt(vg.get("body"))
+    if body:
+        return body
+    lt = _location_text(s)
+    if lt:
+        return lt.split(" › ")[-1].strip() or UNKNOWN_LOCATION
+    return UNKNOWN_LOCATION
+
+
+def protocol_downed(s: dict, combat, now: float) -> bool:
+    if not isinstance(combat, dict):
+        return False
+    hp = _pct(s, "actor.vitals.health")
+    for e in combat.get("events") or []:
+        if isinstance(e, dict) and e.get("kind") == "death" and _recent(e, now, DOWNED_WINDOW_S):
+            # respawned / revived: health is back up and the death is not brand new
+            if hp is not None and hp > 5 and now - float(e["ts_unix"]) > 60:
+                return False
+            return True
+    dl = combat.get("death_location")
+    if isinstance(dl, dict) and dl.get("kind") == "death" and _recent(dl, now, DOWNED_WINDOW_S):
+        return not (hp is not None and hp > 5 and now - float(dl["ts_unix"]) > 60)
+    return False
+
+
+def protocol_status(s: dict, combat, now: float) -> dict:
+    """{'downed', 'in_vehicle', 'ship', 'shields', 'eva', 'clause', 'field'}"""
+    loco = _enum(_g(s, "actor.state.locomotion"))
+    ship = short_ship_name(_g(s, "vehicle.state.name") or _g(s, "vehicle.state.class_name") or "")
+    in_vehicle = bool(ship) and loco not in ("ON_FOOT", "EVA")
+    sh = _pct(s, "vehicle.state.shields.level") if in_vehicle else None
+    downed = protocol_downed(s, combat, now)
+    if downed:
+        clause, field = "downed", "Downed"
+        if in_vehicle:
+            field += f" (in {ship})"
+    elif in_vehicle:
+        clause = f"in {_article(ship)} {ship}" + (f", shields at {round(sh)}%" if sh is not None else "")
+        hull = _pct(s, "vehicle.state.health")
+        field = f"In ship: {ship}" + (f" · Shields {round(sh)}%" if sh is not None else "") \
+            + (f" · Hull {round(hull)}%" if hull is not None else "")
+    else:
+        eva = loco == "EVA"
+        clause = "on EVA" if eva else "on foot"
+        hp = _pct(s, "actor.vitals.health")
+        field = ("On EVA" if eva else "On foot") + (f" · Health {round(hp)}%" if hp is not None else "")
+    return {"downed": downed, "in_vehicle": in_vehicle, "ship": ship, "shields": sh,
+            "clause": clause, "field": field}
+
+
+def summarize_threat(combat, now: float | None = None, override: str = "") -> str:
+    """THREAT text from recent combat events, e.g. '2 Arrows, 1 Cutlass Black'. Never blank."""
+    if override in THREAT_CHIPS:
+        return THREAT_CHIPS[override]
+    now = time.time() if now is None else now
+    if not isinstance(combat, dict):
+        return UNKNOWN_THREAT
+    parts = []
+    it = combat.get("interdicted")
+    if isinstance(it, dict) and it.get("ts_unix") and _recent(it, now, INTERDICT_WINDOW_S):
+        parts.append("Mantis snare (quantum interdiction)")
+    counts: dict[str, int] = {}
+    hit = False
+    attackers = []
+    for e in combat.get("events") or []:
+        if not isinstance(e, dict) or not _recent(e, now, THREAT_WINDOW_S):
+            continue
+        k = e.get("kind")
+        if k == "ship_kill":
+            nm = short_ship_name(e.get("vehicle") or "")
+            if nm:
+                counts[nm] = counts.get(nm, 0) + 1
+        elif k in ("missile_lock", "shield_hit", "hull_hit", "injury", "breach"):
+            hit = True
+        elif k in ("death", "ship_loss"):
+            who = _txt(e.get("killer"))
+            if who and not e.get("suicide"):
+                attackers.append(who)
+    if counts:
+        ships = ", ".join(f"{n} {_plural(nm, n)}" for nm, n in counts.items())
+        parts.append(ships)
+    if not parts:
+        la = combat.get("last_attacker")
+        if isinstance(la, dict) and _recent(la, now, THREAT_WINDOW_S) and _txt(la.get("killer")):
+            attackers.append(_txt(la.get("killer")))
+        if attackers:
+            parts.append("Attacked by " + attackers[0])
+        elif hit:
+            parts.append("Under fire from unknown hostiles")
+    return "; ".join(parts) if parts else UNKNOWN_THREAT
+
+
+def protocol_lead(status: dict, combat, now: float, override: str = "") -> str:
+    if status.get("downed"):
+        return "Downed"
+    if override == "recovery":
+        return "Need recovery"
+    if isinstance(combat, dict):
+        for e in combat.get("events") or []:
+            if isinstance(e, dict) and e.get("kind") == "ship_loss" and _recent(e, now, DOWNED_WINDOW_S) \
+                    and not status.get("in_vehicle"):
+                return "Need recovery"
+    return "Under fire"
+
+
+def protocol_sentence(lead: str, location: str, threat: str, clause: str) -> str:
+    t = threat.rstrip(".!")
+    return f"{lead} at {location}. {t}. I'm {clause}!"
+
+
+def _shard_text(shard) -> str:
+    if isinstance(shard, dict):
+        shard = shard.get("current") if isinstance(shard.get("current"), dict) else shard
+        if isinstance(shard, dict):
+            fn = _txt(shard.get("friendly_name"))
+            sid = _txt(shard.get("shard_id")) or _txt(shard.get("short"))
+            return f"{fn} ({sid})" if fn and sid and fn != sid else (fn or sid)
+    return _txt(shard)
+
+
+def build_protocol(model_snapshot, vg_snapshot=None, combat=None, *, callsign: str = "", shard=None,
+                   override: str = "", now: float | None = None) -> dict:
+    s = _snapshot_dict(model_snapshot)
+    vg = vg_snapshot if isinstance(vg_snapshot, dict) else {}
+    now = time.time() if now is None else now
+    override = override if override in THREAT_CHIPS else ""
+    pilot = _txt(callsign) or _txt(_g(s, "actor.state.player_name")) or "Unknown Pilot"
+    loc = protocol_location(s, vg)
+    st = protocol_status(s, combat, now)
+    threat = summarize_threat(combat, now, override)
+    lead = protocol_lead(st, combat, now, override)
+    return {"pilot": pilot, "location": loc, "threat": threat, "status": st, "lead": lead,
+            "sentence": protocol_sentence(lead, loc, threat, st["clause"]),
+            "shard": _shard_text(shard), "override": override}
+
+
+def all_clear_text(callsign: str, location: str) -> str:
+    return f"✅ All clear — {callsign or 'Unknown Pilot'} at {location or UNKNOWN_LOCATION}. Stand down."
+
+
+def _send_json(url: str, payload: dict, method: str = "POST", token: str = "") -> tuple[int, str]:
+    """POST / PATCH JSON; returns (status, response text). Never raises."""
+    data = json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json", "User-Agent": "ApexDash-QRF/1.0"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            return r.status, _read_body(r)
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+    except Exception as e:
+        return 0, type(e).__name__
+
+
+def _msg_id(text) -> str:
+    try:
+        d = json.loads(text or "{}")
+    except Exception:
+        return ""
+    mid = str((d or {}).get("id") or (d or {}).get("message_id") or "") if isinstance(d, dict) else ""
+    return mid if re.fullmatch(r"\d{5,25}", mid) else ""
+
+
+def _webhook_msg_url(webhook: str, mid: str) -> str:
+    base, _, q = webhook.partition("?")
+    return base.rstrip("/") + "/messages/" + mid + (("?" + q) if q else "")
+
+
+def build_all_clear(callsign: str, location: str) -> dict:
+    """ALL CLEAR follow-up: no role mention anywhere, and allowed_mentions blocks every ping."""
+    text = all_clear_text(callsign, location)
+    return {"content": text, "allowed_mentions": {"parse": [], "roles": [], "users": []}}
+
+
+# ---------------------------------------------------------------- NB-77: clickable pin link in the MAYDAY embed
+LINK_PIN_TTL_S = 30 * 60.0       # pins dropped from a link last 30 min
+PIN_LINK_LABEL = "\U0001F4CC PIN ON MY DASH"
+
+
+def _md_safe(v, n=60) -> str:
+    s = re.sub(r"[\[\]\(\)<>\x60*_~|\\]", "", str(v or "")).strip()
+    return s[:n]
+
+
+def pin_info(model_snapshot, vg_snapshot=None, callsign: str = "", now: float | None = None) -> dict | None:
+    """Position a responder can pin: lat/lon + body (+ xyz in deep space). None when there is no fix."""
+    s = _snapshot_dict(model_snapshot)
+    vg = vg_snapshot if isinstance(vg_snapshot, dict) else {}
+    spot = vg.get("spot") if isinstance(vg.get("spot"), dict) else {}
+    lat, lon = _num(spot.get("lat_deg")), _num(spot.get("lon_deg"))
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    body = _txt(spot.get("body_name")) or _txt(vg.get("body"))
+    near = [q for q in (vg.get("nearby") or []) if isinstance(q, dict) and _txt(q.get("name"))]
+    poi = _txt(near[0].get("name")) if near else ""
+    ship = short_ship_name(_g(s, "vehicle.state.name") or _g(s, "vehicle.state.class_name") or "")
+    loco = _enum(_g(s, "actor.state.locomotion"))
+    if loco in ("ON_FOOT", "EVA"):
+        ship = ""
+    pilot = _txt(callsign) or _txt(_g(s, "actor.state.player_name")) or "Unknown Pilot"
+    out = {"body": body[:60], "lat": round(lat, 6), "lon": round(lon, 6), "poi": poi[:60],
+           "cs": pilot[:40], "ship": ship[:40], "ts": int(time.time() if now is None else now)}
+    xyz = spot.get("xyz")
+    if spot.get("deep_space") and isinstance(xyz, (list, tuple)) and len(xyz) == 3:
+        try:
+            out["x"], out["y"], out["z"] = (round(float(q), 2) for q in xyz)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def pin_query(pin: dict) -> str:
+    from urllib.parse import urlencode
+    keys = ("body", "lat", "lon", "poi", "cs", "ship", "ts", "x", "y", "z")
+    return urlencode([(k, pin[k]) for k in keys if pin.get(k) not in (None, "")])
+
+
+def pin_link(pin: dict | None, *, relay_url: str = "", alert_id: str = "", port: int = 8765) -> str:
+    """Relay link when an Org Relay URL is configured, else the local Dash link. '' when no position."""
+    if not isinstance(pin, dict):
+        return ""
+    if relay_url and alert_id:
+        return relay_url.rstrip("/") + "/pin/" + alert_id
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        port = 8765
+    return f"http://127.0.0.1:{port}/pin?" + pin_query(pin)
+
+
+def _pin_tr(key: str, default: str) -> str:
+    """NB-77: translate a pin-link string with the Dash language (English if i18n is unavailable)."""
+    try:
+        import i18n
+        return str(i18n.tr(key, default) or default)
+    except Exception:
+        return default
+
+
+def pin_field(pin: dict | None, link: str) -> dict | None:
+    if not pin or not link:
+        return None
+    where = pin.get("poi") or pin.get("body") or ""
+    coords = f"{pin['lat']:.4f}, {pin['lon']:.4f}"
+    txt = (f"{where} · " if where else "") + coords
+    local = not ("/pin/" in link and not link.startswith("http://127."))
+    note = "\n" + _pin_tr("qrf.pin_local_note", "Opens on the PC running Dash.") if local else ""
+    return {"name": _pin_tr("qrf.pin_label", PIN_LINK_LABEL), "value": (f"[{_md_safe(txt, 120) or 'Drop pin'}]({link})" + note)[:1000],
+            "inline": False}
+
+
+PIN_RATE_MAX = 10          # /pin requests per minute
+PIN_RATE_WINDOW_S = 60.0
+_PIN_TEXT_RE = re.compile(r"[^\w \-'.,:/()#+&]", re.UNICODE)
+
+
+def clean_pin_params(q) -> tuple[dict | None, str]:
+    """Validate /pin query params. Returns (pin, error). Unknown params are ignored."""
+    def txt(k, n):
+        v = q.get(k)
+        if v is None:
+            return ""
+        v = str(v)[:200]
+        return _PIN_TEXT_RE.sub("", v).strip()[:n]
+
+    def num(k, lo, hi):
+        v = q.get(k)
+        if v is None or str(v).strip() == "":
+            return None, True
+        try:
+            f = float(str(v).strip())
+        except ValueError:
+            return None, False
+        if f != f or f in (float("inf"), float("-inf")) or not (lo <= f <= hi):
+            return None, False
+        return f, True
+
+    lat, ok1 = num("lat", -90.0, 90.0)
+    lon, ok2 = num("lon", -180.0, 180.0)
+    if not ok1 or not ok2:
+        return None, "Bad coordinates."
+    if lat is None or lon is None:
+        return None, "This link has no position."
+    pin = {"lat": round(lat, 6), "lon": round(lon, 6), "body": txt("body", 60), "poi": txt("poi", 60),
+           "cs": txt("cs", 40) or "Pilot", "ship": txt("ship", 40)}
+    ts, ok = num("ts", 0, 4_102_444_800)
+    pin["ts"] = int(ts) if ok and ts is not None else int(time.time())
+    for k in ("x", "y", "z"):
+        v, ok = num(k, -1e12, 1e12)
+        if ok and v is not None:
+            pin[k] = v
+    return pin, ""

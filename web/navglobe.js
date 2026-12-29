@@ -278,6 +278,7 @@ function draw(x, o){
   }
   if(o.drawPois) o.drawPois(x, o.pois||[], XY, [ax,ay,ax+aw,ay+ah]);
   if(o.drawMission) o.drawMission(x, XY, [ax,ay,ax+aw,ay+ah]);
+  if(o.drawQrf) o.drawQrf(x, function(lat,lon){ var p=P(lat,lon); return [p[0],p[1],p[2]]; }, [ax,ay,ax+aw,ay+ah]);   // NB-77 QRF pins
   if(o.dest&&o.drawTarget){ var dpp=P(o.dlat,o.dlon); if(dpp[2]>0.02) o.drawTarget(x, XY, o.dlat, o.dlon, o.destName); }
   if(o.ship){
     var sp=P(o.slat,o.slon);

@@ -78,6 +78,7 @@ async function login(url, env) {
 
 async function callback(url, env) {
   const st = await verify(url.searchParams.get("state") || "", env.TOKEN_SECRET);
+  if (st && st.web === 1 && st.pin) return await pinCallback(url, env, st);
   const now = Math.floor(Date.now() / 1000);
   if (!st || typeof st.iat !== "number" || now - st.iat > STATE_TTL_S || st.iat - now > 60)
     return page("Login expired", "This Discord login took too long or was not started by Dash. Tap CONNECT DISCORD again.", 400);
@@ -107,7 +108,7 @@ async function callback(url, env) {
 function cleanEmbed(e) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return null;
   const out = {};
-  for (const k of ["title", "description", "url", "color", "timestamp", "fields"]) if (e[k] !== undefined) out[k] = e[k];
+  for (const k of ["title", "description", "url", "color", "timestamp", "fields", "footer"]) if (e[k] !== undefined) out[k] = e[k];
   if (typeof out.title === "string") out.title = out.title.slice(0, 256);
   if (typeof out.description === "string") out.description = out.description.slice(0, 4000);
   if (Array.isArray(out.fields))
@@ -126,23 +127,59 @@ async function alert(req, env) {
   let body;
   try { body = await req.json(); } catch { body = null; }
   const test = !!(body && body.test === true);
-  const embed = cleanEmbed(body && (body.embed || (Array.isArray(body.embeds) ? body.embeds[0] : null)));
-  if (!embed) return json({ ok: false, error: "Bad alert body (embed required)" }, 400);
+  const kind = String((body && body.kind) || "mayday");
+  const allClear = kind === "all_clear";
+  const threatUpdate = kind === "threat_update";
+  // NB-76: a line written by the Dash (org QRF protocol). Mentions inside it are stripped; only the
+  // worker itself may add the @QRF role ping, and never for a test, an ALL CLEAR or an edit.
+  const line = cleanLine(body && body.content);
+  let embed = cleanEmbed(body && (body.embed || (Array.isArray(body.embeds) ? body.embeds[0] : null)));
+  if (!embed && !allClear) return json({ ok: false, error: "Bad alert body (embed required)" }, 400);
 
   const who = String(tok.user || tok.uid).slice(0, 64);
-  embed.author = { name: ("Sent by " + who + " (verified Discord)").slice(0, 256) };
-  embed.footer = { text: org(env) + " Flight Dash" };
+  if (embed) {
+    embed.author = { name: ("Sent by " + who + " (verified Discord)").slice(0, 256) };
+    const foot = embed.footer && typeof embed.footer.text === "string" ? embed.footer.text : "";
+    embed.footer = { text: (foot.indexOf("Scramble/QRF") >= 0 ? foot : org(env) + " Flight Dash").slice(0, 2048) };
+  }
   const role = String(env.QRF_ROLE_ID || "").trim();
-  const ping = !test && /^\d{5,25}$/.test(role);
+  const ping = !test && !allClear && !threatUpdate && /^\d{5,25}$/.test(role);
+  let text;
+  if (allClear) text = line || "\u2705 All clear. Stand down.";
+  else if (line) text = (test ? "\u2705 **APEX DASH QRF TEST** \u00b7 " : "") + line;
+  else text = test ? "\u2705 **APEX DASH QRF TEST**" : "\ud83d\udea8 **QRF / MAYDAY ALERT**";
   const payload = {
-    content: (ping ? `<@&${role}> ` : "") + (test ? "\u2705 **APEX DASH QRF TEST**" : "\ud83d\udea8 **QRF / MAYDAY ALERT**"),
-    embeds: [embed],
-    allowed_mentions: { parse: [], roles: ping ? [role] : [] },
+    content: ((ping ? "<@&" + role + ">" + (line ? " \u2014 " : " ") : "") + text).slice(0, 2000),
+    embeds: embed ? [embed] : [],
+    allowed_mentions: { parse: [], roles: ping ? [role] : [], users: [] },
   };
-  const r = await fetch(env.DISCORD_WEBHOOK_URL, { method: "POST", headers: { "content-type": "application/json" },
+  let url = env.DISCORD_WEBHOOK_URL;
+  let method = "POST";
+  if (threatUpdate) {
+    const mid = String((body && body.message_id) || "");
+    if (!/^\d{5,25}$/.test(mid)) return json({ ok: false, error: "Bad message id" }, 400);
+    url = url.replace(/\/+$/, "") + "/messages/" + mid;
+    method = "PATCH";
+  } else {
+    url = url + (url.indexOf("?") >= 0 ? "&" : "?") + "wait=true";
+  }
+  const r = await fetch(url, { method, headers: { "content-type": "application/json" },
     body: JSON.stringify(payload) });
   if (!r.ok) return json({ ok: false, error: "Discord did not accept the alert (HTTP " + r.status + ")" }, 502);
-  return json({ ok: true, test });
+  let id = "";
+  try { const m = await r.json(); id = m && m.id ? String(m.id) : ""; } catch (e) { id = ""; }
+  // NB-77: remember the alert position so /pin/<alertId> can drop it on a responder's Dash
+  const aid = String((body && body.alert_id) || "");
+  if (!allClear && PIN_ID_RE.test(aid)) {
+    const pin = cleanPin(body && body.pin);
+    if (pin) { pin.owner = String(tok.uid); await pinStore(env, "put", { id: aid, pin }); }
+  }
+  return json({ ok: true, test, message_id: id });
+}
+
+function cleanLine(v) {
+  if (typeof v !== "string") return "";
+  return v.replace(/<@[!&]?\d+>/g, "").replace(/@(everyone|here)/gi, "(everyone)").replace(/\s+/g, " ").trim().slice(0, 1500);
 }
 
 export default {
@@ -153,6 +190,7 @@ export default {
       if (req.method === "GET" && url.pathname === "/login") return await login(url, env);
       if (req.method === "GET" && url.pathname === "/callback") return await callback(url, env);
       if (req.method === "POST" && url.pathname === "/alert") return await alert(req, env);
+      if (req.method === "GET" && url.pathname.startsWith("/pin/")) return await pinLink(req, env, url);
       if (url.pathname === "/org" || url.pathname.startsWith("/org/")) return await orgRoute(req, env, url);
       return json({ ok: false, error: "Not found" }, 404);
     } catch (e) {
@@ -687,6 +725,21 @@ export class OrgRelay {
   async fetch(req) {
     if (!this.state) this.state = OrgState.from(await this.ctx.storage.get("org"));
     const url = new URL(req.url);
+    const purl = new URL(req.url);
+    if (purl.pathname === "/pin-store" && req.method === "POST") {
+      // NB-77 pin links (internal calls from this Worker only; the DO is not publicly reachable)
+      const op = req.headers.get("x-pin-op") || "";
+      const d = await req.json().catch(() => ({}));
+      const store = { alerts: (await this.ctx.storage.get("pinAlerts")) || {}, queue: (await this.ctx.storage.get("pinQueue")) || {},
+                      seen: (await this.ctx.storage.get("pinSeen")) || {} };
+      const out = pinMemHandle(store, op, d || {}, Date.now() / 1000);
+      if (op !== "get") {
+        await this.ctx.storage.put("pinAlerts", store.alerts);
+        await this.ctx.storage.put("pinQueue", store.queue);
+        await this.ctx.storage.put("pinSeen", store.seen);
+      }
+      return orgJson(out);
+    }
     const me = { uid: req.headers.get("x-org-uid") || "", callsign: req.headers.get("x-org-user") || "Pilot" };
     if (!me.uid) return orgJson({ ok: false, error: "Not signed in" }, 401);
     const body = await orgReadBody(req);
@@ -721,6 +774,11 @@ async function orgRoute(req, env, url) {
   if (!tok || !tok.uid) return orgJson({ ok: false, error: "Not signed in - tap CONNECT DISCORD in CONFIG > ADD-ONS" }, 401);
   if (!(await orgMemberOk(env, tok.uid))) return orgJson({ ok: false, error: "Not an active org member", revoked: true }, 403);
   const me = { uid: String(tok.uid), callsign: oStr(tok.user || tok.uid, 40) };
+  if (req.method === "GET" && url.pathname === "/org/pin-inbox") {
+    const out = await pinStore(env, "inbox", { uid: me.uid });
+    return orgJson({ ok: true, pins: out.pins || [] });
+  }
+  await pinStore(env, "seen", { uid: me.uid });   // NB-77: any Dash relay poll counts as "Dash connected"
   if (env.ORG_RELAY) {
     const stub = env.ORG_RELAY.get(env.ORG_RELAY.idFromName("apex-org"));
     const h = new Headers(req.headers);
@@ -732,4 +790,135 @@ async function orgRoute(req, env, url) {
   if (body === null) return orgJson({ ok: false, error: "Request too large" }, 413);
   const [status, out] = orgMemory.handle(me, req.method, url.pathname, body, url.searchParams, Date.now() / 1000);
   return orgJson(out, status);
+}
+
+
+// ============================================================================================
+// NB-77 - QRF pin links: https://<relay>/pin/<alertId>
+// Opening the link signs the clicker in with Discord (same OAuth app + /callback redirect URI as
+// CONNECT DISCORD, web-session variant), checks org membership, and queues the alert position for
+// that Discord user. Their Dash collects queued pins with GET /org/pin-inbox (Bearer token).
+// Stored in the ORG_RELAY Durable Object (or per-isolate memory without the binding), kept 2 h.
+// ============================================================================================
+const PIN_ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
+const PIN_TTL_S = 2 * 3600;
+const PIN_SESSION_S = 15 * 60;
+const PIN_QUEUE_TTL_S = 30 * 60;
+const PIN_DASH_SEEN_S = 10 * 60;
+const pinMemory = { alerts: {}, queue: {}, seen: {} };
+
+function pinNum(v, lo, hi) {
+  if (v === null || v === undefined || v === "") return null;
+  const f = Number(v);
+  return Number.isFinite(f) && f >= lo && f <= hi ? f : NaN;
+}
+function pinTxt(v, n) {
+  return String(v ?? "").slice(0, 200).replace(/[^\p{L}\p{N} \-'.,:/()#+&]/gu, "").trim().slice(0, n);
+}
+function cleanPin(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+  const lat = pinNum(p.lat, -90, 90), lon = pinNum(p.lon, -180, 180);
+  if (lat === null || lon === null || Number.isNaN(lat) || Number.isNaN(lon)) return null;
+  const out = { lat, lon, body: pinTxt(p.body, 60), poi: pinTxt(p.poi, 60), cs: pinTxt(p.cs, 40) || "Pilot",
+                ship: pinTxt(p.ship, 40), ts: Math.floor(pinNum(p.ts, 0, 4102444800) || Date.now() / 1000) };
+  for (const k of ["x", "y", "z"]) { const v = pinNum(p[k], -1e12, 1e12); if (v !== null && !Number.isNaN(v)) out[k] = v; }
+  return out;
+}
+
+function pinMemHandle(st, op, d, now) {
+  for (const [k, a] of Object.entries(st.alerts)) if (now - a.at > PIN_TTL_S) delete st.alerts[k];
+  for (const uid of Object.keys(st.queue)) {
+    st.queue[uid] = st.queue[uid].filter((q) => now - q.at <= PIN_QUEUE_TTL_S);
+    if (!st.queue[uid].length) delete st.queue[uid];
+  }
+  if (op === "put") { st.alerts[d.id] = { pin: d.pin, at: now }; return { ok: true }; }
+  if (op === "get") { const a = st.alerts[d.id]; return { ok: !!a, pin: a ? a.pin : null }; }
+  if (op === "queue") {
+    const a = st.alerts[d.id];
+    if (!a) return { ok: false, missing: true };
+    const list = st.queue[d.uid] || (st.queue[d.uid] = []);
+    const qid = d.id + "-" + Math.floor(now);
+    if (!list.some((q) => q.alert === d.id)) list.push({ ...a.pin, id: qid, alert: d.id, at: now });
+    const seen = st.seen[d.uid] || 0;
+    return { ok: true, pin: a.pin, dash_connected: now - seen <= PIN_DASH_SEEN_S };
+  }
+  if (op === "inbox") {
+    st.seen[d.uid] = now;
+    const list = st.queue[d.uid] || [];
+    delete st.queue[d.uid];
+    return { ok: true, pins: list };
+  }
+  if (op === "seen") { st.seen[d.uid] = now; return { ok: true }; }
+  return { ok: false };
+}
+
+async function pinStore(env, op, d) {
+  if (env.ORG_RELAY) {
+    const stub = env.ORG_RELAY.get(env.ORG_RELAY.idFromName("apex-org"));
+    const r = await stub.fetch(new Request("https://org.internal/pin-store", { method: "POST",
+      headers: { "content-type": "application/json", "x-pin-op": op }, body: JSON.stringify(d || {}) }));
+    return await r.json().catch(() => ({ ok: false }));
+  }
+  return pinMemHandle(pinMemory, op, d || {}, Date.now() / 1000);
+}
+
+function cookieVal(req, name) {
+  const c = req.headers.get("cookie") || "";
+  for (const part of c.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return "";
+}
+
+function pinResultPage(res) {
+  const p = res.pin || {};
+  const who = esc(p.cs || "Pilot");
+  const where = esc(p.poi || p.body || (Number(p.lat).toFixed(4) + ", " + Number(p.lon).toFixed(4)));
+  if (res.dash_connected)
+    return page("Pin sent to your Dash", "QRF pin for <b>" + who + "</b> at <b>" + where + "</b> is on its way to your Dash NAV (within a few seconds). You can close this tab.");
+  return page("No Dash connected", "No Dash is connected for your Discord account right now. The pin is saved for 30 minutes: start Apex Dash and make sure it is signed in with Connect Discord.", 200);
+}
+
+async function pinLink(req, env, url) {
+  const id = decodeURIComponent(url.pathname.slice("/pin/".length));
+  if (!PIN_ID_RE.test(id)) return page("Bad pin link", "This pin link is not valid.", 400);
+  const sess = await verify(cookieVal(req, "apex_pin"), env.TOKEN_SECRET);
+  const now = Math.floor(Date.now() / 1000);
+  if (sess && sess.pin === 1 && sess.uid && typeof sess.iat === "number" && now - sess.iat <= PIN_SESSION_S) {
+    if (!(await isActiveMember(env, sess.uid)))
+      return page("Not an org member", "You must be an active member of " + esc(org(env)) + " on Discord to use QRF pin links.", 403);
+    const res = await pinStore(env, "queue", { id, uid: String(sess.uid) });
+    if (!res.ok) return page("Pin link expired", "This MAYDAY pin is no longer available (links last 2 hours).", 404);
+    return pinResultPage(res);
+  }
+  const state = await sign({ pin: id, web: 1, iat: now }, env.TOKEN_SECRET);
+  const q = new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", scope: "identify",
+    redirect_uri: url.origin + "/callback", state });
+  return Response.redirect("https://discord.com/oauth2/authorize?" + q, 302);
+}
+
+async function pinCallback(url, env, st) {
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof st.iat !== "number" || now - st.iat > STATE_TTL_S || st.iat - now > 60)
+    return page("Login expired", "This Discord login took too long. Open the pin link again.", 400);
+  const id = String(st.pin || "");
+  if (!PIN_ID_RE.test(id)) return page("Bad pin link", "This pin link is not valid.", 400);
+  const code = url.searchParams.get("code");
+  if (!code) return page("Login cancelled", "Discord did not return a login code. You can close this tab.", 400);
+  const tr = await fetch(DISCORD_API + "/oauth2/token", { method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET,
+      grant_type: "authorization_code", code, redirect_uri: url.origin + "/callback" }) });
+  const tok = tr.ok ? await tr.json().catch(() => null) : null;
+  if (!tok || !tok.access_token) return page("Discord login failed", "Could not finish the Discord login.", 502);
+  const ur = await fetch(DISCORD_API + "/users/@me", { headers: { Authorization: "Bearer " + tok.access_token } });
+  const me = ur.ok ? await ur.json().catch(() => null) : null;
+  if (!me || !me.id) return page("Discord login failed", "Could not read your Discord profile.", 502);
+  if (!(await isActiveMember(env, me.id)))
+    return page("Not an org member", "You must be an active member of " + esc(org(env)) + " on Discord to use QRF pin links.", 403);
+  const cookie = await sign({ pin: 1, uid: String(me.id), iat: now }, env.TOKEN_SECRET);
+  return new Response(null, { status: 302, headers: { location: "/pin/" + id,
+    "set-cookie": "apex_pin=" + cookie + "; Max-Age=" + PIN_SESSION_S + "; Path=/; HttpOnly; Secure; SameSite=Lax",
+    "cache-control": "no-store" } });
 }

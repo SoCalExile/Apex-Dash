@@ -382,6 +382,8 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 .qrfbtn.sent{border-color:#3dff9a;background:repeating-linear-gradient(-45deg,#0f7a3c 0 14px,#d8ffe9 14px 28px)}
 .qrfbtn.sent .qrfLbl{background:rgba(6,44,24,.95);color:#d8ffe9}
 .qrfbtn.failed .qrfLbl{background:#4a1010;color:#ffd9d9}
+.qrfbtn.qrfmini{border-color:#ffb62e;background:#2a1c04}
+.qrfbtn.qrfmini .qrfLbl{background:rgba(48,30,2,.95);color:#ffd98a;border-color:#ffb62e}
 #sysWpn{flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;margin:6px 8px 2px;min-height:0}
 #sysWpn .mslsub{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:4px 6px}
 #sysWpn .mslsub button{height:56px;font-size:22px;font-weight:900}
@@ -1017,6 +1019,7 @@ var QRF={configured:false,enabled:true}, ADDONS={skill:false, scAuto:false}, qrf
 function dot(id, ok, text){ var d=$(id); if(!d) return; d.textContent=(ok?"● ":"○ ")+text; d.className="addonDot"+(ok?" ok":""); }
 function setWingmanSkill(on){ ADDONS.skill=!!on; var b=$("wmSkill"); if(b){ b.textContent=on?tr("wingman.installed","SKILL INSTALLED ✓"):tr("wingman.install","INSTALL SKILL"); b.className=on?"on":"cyan"; } }
 function setQrf(q){ if(!q||typeof q!=="object") return; for(var k in q) QRF[k]=q[k];
+  qrfFollowSync();
   var show=!!QRF.configured && QRF.enabled!==false;
   qrfBtns().forEach(function(b){ b.classList.toggle("qrfshow", show); }); if(!show && qrfTap!=="idle") qrfReset();
   var ok=show; dot("qrfDot", ok, ok?tr("addons.ready","READY"):tr("addons.not_setup","NOT SET UP"));
@@ -1045,11 +1048,15 @@ function qrfFloat(on, w0){ return;   // QRF now sits in the SYSTEMS bank at full
   top.style.position="relative"; b.style.position="absolute"; b.style.right=qrfRight; b.style.top="50%"; b.style.transform="translateY(-50%)"; b.style.zIndex="6"; b.style.width="170px"; b.style.height=b.offsetHeight?"":"";
 }
 var QRF_HOLD_MS=1500, qrfHoldRAF=null, qrfHoldT0=0, qrfHoldPid=null, qrfRestT=null;
-function qrfRestLbl(){ return tr("qrf.hold","HOLD FOR QRF / MAYDAY"); }
+function qrfAlertOpen(){ var a=(QRF&&QRF.alert)||{}; return !!a.open; }
+function qrfMinimized(){ var a=(QRF&&QRF.alert)||{}; return !!a.open && !!a.minimized; }
+function qrfRestLbl(){ return qrfMinimized()?tr("qrf.tap_open","MAYDAY SENT \u00b7 TAP TO OPEN"):tr("qrf.hold","HOLD FOR QRF / MAYDAY"); }
+function qrfSetMinimized(on){ post("/api/qrf/minimize",{minimized:!!on}).then(function(j){ if(j&&j.qrf) setQrf(j.qrf); }); }
 function qrfFill(p){ p=Math.max(0,Math.min(1,p||0)); qrfBtns().forEach(function(b){ var f=b.querySelector(".qrfFill"); if(f) f.style.width=(p*100).toFixed(1)+"%"; }); }
 function qrfReset(){ clearTimeout(qrfTapT); clearTimeout(qrfRestT); if(qrfHoldRAF){ cancelAnimationFrame(qrfHoldRAF); qrfHoldRAF=null; }
-  qrfTap="idle"; qrfHoldPid=null; qrfFill(0); qrfLbl(qrfRestLbl()); qrfCls(""); }
-function qrfHoldCancel(){ if(qrfTap!=="holding") return; qrfReset(); }
+  qrfTap="idle"; qrfHoldPid=null; qrfFill(0); qrfLbl(qrfRestLbl()); qrfCls(qrfMinimized()?"qrfmini":""); }
+function qrfHoldCancel(tapOk){ if(qrfTap!=="holding") return; var held=performance.now()-qrfHoldT0; qrfReset();
+  if(tapOk===true && held<=600 && qrfMinimized()) qrfSetMinimized(false); }   // tap only reopens a minimized strip
 function qrfHoldTick(){ if(qrfTap!=="holding") return; var p=(performance.now()-qrfHoldT0)/QRF_HOLD_MS;
   if(p>=1){ qrfHoldRAF=null; qrfFill(1); qrfSend(); return; }
   qrfFill(p); qrfHoldRAF=requestAnimationFrame(qrfHoldTick); }
@@ -1063,14 +1070,86 @@ function qrfHoldStart(e){ if(qrfTap==="sending"||qrfTap==="sent") return;
   qrfHoldRAF=requestAnimationFrame(qrfHoldTick);
   clearTimeout(qrfRestT); qrfRestT=setTimeout(function(){ if(qrfTap==="holding") qrfHoldTick(); }, QRF_HOLD_MS+60);   // fallback if RAF is throttled
 }
-function qrfHoldEnd(e){ if(qrfHoldPid!==null && e && e.pointerId!==undefined && e.pointerId!==qrfHoldPid) return; qrfHoldCancel(); }
+function qrfHoldEnd(e){ if(qrfHoldPid!==null && e && e.pointerId!==undefined && e.pointerId!==qrfHoldPid) return;
+  qrfHoldCancel(!!(e && e.type==="pointerup")); }
 function qrfSend(){ if(qrfTap==="sending") return;
+  if(qrfAlertOpen()){ qrfAllClearFromBar(); return; }
   if(qrfHoldRAF){ cancelAnimationFrame(qrfHoldRAF); qrfHoldRAF=null; } clearTimeout(qrfRestT);
   qrfTap="sending"; qrfHoldPid=null; qrfFill(0); qrfLbl(tr("qrf.sending","SENDING…")); qrfCls("armed");
   post("/api/qrf/send",{test:false}).then(function(j){ j=j||{}; var ok=!!j.ok;
     qrfLbl(ok?(tr("qrf.sent","QRF SENT")+" ✓"):tr("qrf.failed","QRF FAILED")); qrfCls(ok?"sent":"failed");
     toast(ok?tr("qrf.sent_toast","QRF alert sent to Discord"):(j.error||j.message||tr("qrf.failed","QRF FAILED")));
     qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); }, function(){ qrfLbl(tr("qrf.failed","QRF FAILED")); qrfCls("failed"); qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); });
+}
+// NB-76: after a MAYDAY - optional THREAT chips + ALL CLEAR (top strip) + MINIMIZE (NB-76c)
+var QRF_CHIPS=[["ships","SHIPS"],["mantis","MANTIS SNARE"],["bunker","BUNKER"],["foot","ON FOOT HOSTILES"],["recovery","RECOVERY"]];
+var qrfThreatPending=null, qrfThreatT=null, QRF_THREAT_DEBOUNCE_MS=2000;
+function qrfFollowEl(){ var f=$("qrfFollow"); if(f) return f;
+  f=document.createElement("div"); f.id="qrfFollow";
+  f.style.cssText="display:none;position:fixed;left:50%;top:44px;transform:translateX(-50%);z-index:9999;width:min(94vw,900px);"+
+    "box-sizing:border-box;padding:8px 10px;background:rgba(6,14,24,.96);border:2px solid #ff5a6e;border-radius:8px;"+
+    "font:800 15px system-ui,Segoe UI,sans-serif;color:#ffd0d0;text-align:center";
+  var chips=QRF_CHIPS.map(function(c){ return '<button type="button" class="qrfChip" data-chip="'+c[0]+'" style="flex:1 1 0;min-height:50px;'+
+    'font:800 15px system-ui,Segoe UI,sans-serif;color:#ffe9e9;background:#3a0d14;border:2px solid #ff5a6e;border-radius:6px;margin:2px">'+c[1]+'</button>'; }).join("");
+  f.innerHTML='<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><span style="flex:0 0 150px"></span>'+
+    '<div id="qrfFollowTitle" style="flex:1 1 auto"></div>'+
+    '<button type="button" id="qrfMinimize" style="flex:0 0 150px;min-height:46px;font:800 16px system-ui,Segoe UI,sans-serif;color:#eaf4ff;'+
+    'background:#12304a;border:2px solid #6fb6e8;border-radius:6px"></button></div>'+
+    '<div id="qrfThreatLbl" style="font-size:13px;margin-bottom:2px"></div>'+
+    '<div id="qrfChipRow" style="display:flex;flex-wrap:wrap">'+chips+'</div>'+
+    '<button type="button" id="qrfAllClear" style="width:100%;min-height:58px;margin-top:6px;font:800 20px system-ui,Segoe UI,sans-serif;'+
+    'color:#eafff2;background:#0f5a30;border:2px solid #3dff9a;border-radius:6px"></button>'+
+    '<div id="qrfFollowStat" style="min-height:16px;margin-top:3px;font-size:13px"></div>';
+  document.body.appendChild(f);
+  $("qrfMinimize").addEventListener("click", function(){ qrfSetMinimized(true); });
+  Array.prototype.forEach.call(f.querySelectorAll(".qrfChip"), function(b){ b.addEventListener("click", function(){
+    var a=(QRF&&QRF.alert)||{}; if(!a.open) return;
+    var key=b.getAttribute("data-chip"), cur=a.threat||"";
+    if(qrfThreatPending===null && key===cur) key="auto";          // tapping the selected chip returns to AUTO
+    else if(qrfThreatPending===key) return;
+    qrfThreatPending=key;
+    clearTimeout(qrfThreatT); qrfThreatT=setTimeout(qrfThreatFlush, QRF_THREAT_DEBOUNCE_MS);   // ~2 s after the last tap
+    $("qrfFollowStat").textContent=tr("qrf.updating","UPDATING...");
+    qrfFollowSync(); }); });
+  $("qrfAllClear").addEventListener("click", function(){ var b=$("qrfAllClear"); if(b.disabled) return; b.disabled=true;
+    $("qrfFollowStat").textContent=tr("qrf.sending","SENDING…");
+    post("/api/qrf/all-clear",{}).then(function(j){ j=j||{}; b.disabled=false;
+      if(j.ok){ toast(tr("qrf.all_clear_posted","ALL CLEAR POSTED")); $("qrfFollowStat").textContent=""; if(j.qrf) setQrf(j.qrf); else f.style.display="none"; }
+      else $("qrfFollowStat").textContent=j.error||tr("qrf.failed","QRF FAILED"); },
+      function(){ b.disabled=false; $("qrfFollowStat").textContent=tr("qrf.failed","QRF FAILED"); }); });
+  return f; }
+function qrfThreatFlush(){ var want=qrfThreatPending; if(want===null) return;
+  post("/api/qrf/threat",{threat:want}).then(function(j){ j=j||{};
+    if(qrfThreatPending===want) qrfThreatPending=null;
+    if($("qrfFollowStat")) $("qrfFollowStat").textContent=j.ok?(tr("qrf.threat_updated","THREAT UPDATED")+" ✓"):(j.error||tr("qrf.failed","QRF FAILED"));
+    if(j.qrf) setQrf(j.qrf); else qrfFollowSync(); }, function(){ if(qrfThreatPending===want) qrfThreatPending=null; qrfFollowSync(); });
+}
+function qrfFollowSync(){ if(!document.body) return; var a=(QRF&&QRF.alert)||{}; var f=$("qrfFollow");
+  if(!a.open){ qrfThreatPending=null; clearTimeout(qrfThreatT); }
+  if(qrfTap==="idle"){ qrfLbl(qrfRestLbl()); qrfCls(qrfMinimized()?"qrfmini":""); }
+  if(!a.open || a.minimized){ if(f) f.style.display="none"; return; }
+  f=qrfFollowEl();
+  $("qrfFollowTitle").textContent=tr("qrf.mayday_sent","MAYDAY SENT")+" ✓";
+  $("qrfMinimize").textContent="▁ "+tr("qrf.minimize","MINIMIZE");
+  $("qrfThreatLbl").textContent=tr("qrf.threat_optional","THREAT (optional tap)");
+  $("qrfAllClear").textContent="✅ "+tr("qrf.all_clear","ALL CLEAR");
+  var edit=!!a.can_edit; $("qrfChipRow").style.display=edit?"flex":"none"; $("qrfThreatLbl").style.display=edit?"":"none";
+  var sel=qrfThreatPending!==null?qrfThreatPending:(a.threat||"");
+  Array.prototype.forEach.call(f.querySelectorAll(".qrfChip"), function(b){ var on=b.getAttribute("data-chip")===sel;
+    b.style.background=on?"#8a1c2a":"#3a0d14"; b.style.borderColor=on?"#ffd0d0":"#ff5a6e";
+    var key={ships:"qrf.chip_ships",mantis:"qrf.chip_mantis",bunker:"qrf.chip_bunker",foot:"qrf.chip_foot",recovery:"qrf.chip_recovery"}[b.getAttribute("data-chip")];
+    var en={ships:"SHIPS",mantis:"MANTIS SNARE",bunker:"BUNKER",foot:"ON FOOT HOSTILES",recovery:"RECOVERY"}[b.getAttribute("data-chip")];
+    b.textContent=tr(key,en); });
+  f.style.display="block"; }
+function qrfAllClearFromBar(){
+  if(qrfHoldRAF){ cancelAnimationFrame(qrfHoldRAF); qrfHoldRAF=null; } clearTimeout(qrfRestT);
+  qrfTap="sending"; qrfHoldPid=null; qrfFill(0); qrfLbl(tr("qrf.sending","SENDING\u2026")); qrfCls("armed");
+  post("/api/qrf/all-clear",{}).then(function(j){ j=j||{}; var ok=!!j.ok;
+    qrfLbl(ok?(tr("qrf.all_clear_posted","ALL CLEAR POSTED")+" \u2713"):tr("qrf.failed","QRF FAILED")); qrfCls(ok?"sent":"failed");
+    toast(ok?tr("qrf.all_clear_posted","ALL CLEAR POSTED"):(j.error||j.message||tr("qrf.failed","QRF FAILED")));
+    if(j.qrf){ for(var k in j.qrf) QRF[k]=j.qrf[k]; }
+    qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); if(j.qrf) qrfFollowSync(); },
+    function(){ qrfLbl(tr("qrf.failed","QRF FAILED")); qrfCls("failed"); qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); });
 }
 function qrfTapFn(){ return; }   // plain taps never send: hold for 1.5 s
 qrfBtns().forEach(function(b){
@@ -1201,6 +1280,8 @@ function connect(){
   ws.onclose=function(){ $("status").className="badge bad"; if(stopped){ $("status").textContent="bridge shut down"; return; } $("status").textContent="reconnecting…"; setTimeout(connect,2000); };
   ws.onmessage=function(e){ var m=JSON.parse(e.data);
     if(m.type==="hello" && m.vg) vgSet(m.vg);
+    if(m.type==="hello" && m.qrf_pins) setQrfPins(m.qrf_pins);
+    if(m.type==="qrf_pins") setQrfPins(m.qrf_pins);
     else if(m.type==="verseguide") vgSet(m.vg);
     if(m.type==="hello" && m.wingman) setWingman(m.wingman);
     if(m.type==="wingman") setWingman(m.wingman);
@@ -1811,6 +1892,34 @@ function navTerrainDraw(x, terr, lonLo, lonHi, latLo, latHi, pxLon, pyLat){
     try{ x.drawImage(terr, t.sx, t.sy, t.sw, t.sh, dx, dy, dx2-dx, dy2-dy); }catch(e){} }
   x.restore();
 }
+
+// NB-77: QRF / MAYDAY pins (org beacons + pins dropped from MAYDAY embed links) on the Kindle/tablet NAV map
+var QRFPINS=[];
+function setQrfPins(snap){ QRFPINS=(snap&&Array.isArray(snap.pins))?snap.pins.filter(function(q){ return q&&typeof q==="object"; }):[];
+  if(QRFPINS.length && !setQrfPins.t) setQrfPins.t=setInterval(function(){ if(!QRFPINS.length){ clearInterval(setQrfPins.t); setQrfPins.t=null; return; } if(view==="NAV") drawNavMap(); },500);
+  if(view==="NAV") drawNavMap(); }
+function navDrawQrfPins(x, xy, box, globe){
+  if(!QRFPINS.length) return; var now=Date.now()/1000, flash=Math.floor(now*2)%2===0, r=11;
+  for(var i=0;i<QRFPINS.length;i++){ var q=QRFPINS[i];
+    if(q.expires!=null && now>=+q.expires) continue;
+    var la=vgNum(q.lat), lo=vgNum(q.lon); if(la===null||lo===null) continue;
+    var pt=xy(la,lo); if(!pt) continue; if(globe && !(pt[2]>0.02)) continue;
+    var qx=pt[0], qy=pt[1];
+    if(box && (qx<box[0]-14||qx>box[2]+14||qy<box[1]-14||qy>box[3]+14)) continue;
+    if(qx<-1e5) continue;
+    x.save();
+    x.beginPath(); x.arc(qx,qy,r+(flash?4:1),0,Math.PI*2); x.strokeStyle=flash?"rgba(255,60,60,0.9)":"rgba(255,60,60,0.35)"; x.lineWidth=2.4; x.stroke();
+    x.beginPath(); x.moveTo(qx,qy-r); x.lineTo(qx+r,qy); x.lineTo(qx,qy+r); x.lineTo(qx-r,qy); x.closePath();
+    x.fillStyle=flash?"#ff2a2a":"#8a1414"; x.fill(); x.strokeStyle="#ffffff"; x.lineWidth=1.6; x.stroke();
+    x.strokeStyle="#ffffff"; x.lineWidth=2; x.beginPath(); x.moveTo(qx,qy-r*0.5); x.lineTo(qx,qy+r*0.1); x.stroke();
+    x.beginPath(); x.arc(qx,qy+r*0.45,1.2,0,Math.PI*2); x.fillStyle="#ffffff"; x.fill();
+    var label=String(q.label||("QRF: "+(q.callsign||""))); x.font="bold 11px 'Segoe UI', Arial, sans-serif";
+    var tw=x.measureText(label).width+10;
+    x.fillStyle="rgba(40,4,6,0.86)"; x.strokeStyle="#ff4a4a"; x.lineWidth=1.2;
+    x.fillRect(qx+r+6,qy-9,tw,18); x.strokeRect(qx+r+6,qy-9,tw,18);
+    x.fillStyle=flash?"#ffffff":"#ffb0b0"; x.textAlign="center"; x.textBaseline="middle"; x.fillText(label,qx+r+6+tw/2,qy);
+    x.restore(); }
+}
 function drawNavMap(){
   var c=$("navMap"); if(!c) return; var f=fit(c); if(!f) return; var x=f.x,w=f.w,hh=f.h;
   x.fillStyle="#040a12"; x.fillRect(0,0,w,hh);
@@ -1833,7 +1942,8 @@ function drawNavMap(){
   } else if(mode==="planet" && window.NavGlobe && NavGlobe.isOn()){
     NavGlobe.draw(x, {box:[ax,ay,aw,ah], ship:ship, slat:slat, slon:slon, dest:dest, dlat:dlat, dlon:dlon, hdg:hdg, terr:terr,
       destName:v["route.to.name"]||tr("nav.destination","DESTINATION"), body:String(v["spot.body_name"]||v["route.body_name"]||(VG&&VG.map_body)||""),
-      pois:navPoisForMap(), trail:(VG&&VG.trail)||[], drawPois:navDrawPois, drawMission:navDrawMission, drawTarget:navDrawTarget, drawShip:navDrawShip});
+      pois:navPoisForMap(), trail:(VG&&VG.trail)||[], drawPois:navDrawPois, drawMission:navDrawMission, drawTarget:navDrawTarget, drawShip:navDrawShip,
+      drawQrf:function(xx, xyG, bx){ navDrawQrfPins(xx, xyG, bx, true); }});
   } else if(mode==="planet"){
     var pw=Math.min(aw, ah*2), ph=pw/2, plx=ax+aw/2-pw/2, ply=ay+ah/2-ph/2;
     var xyP=function(lat, lon){ lon=((lon+540)%360)-180; return [plx+(lon+180)/360*pw, ply+(90-lat)/180*ph]; };
@@ -1848,6 +1958,7 @@ function drawNavMap(){
     if(ship&&dest){ var s0=xyP(slat,slon), d0=xyP(dlat,dlon); if(Math.abs(d0[0]-s0[0])<pw/2){ x.strokeStyle="#ffb62e"; x.lineWidth=1.8; x.beginPath(); x.moveTo(s0[0],s0[1]); x.lineTo(d0[0],d0[1]); x.stroke(); } }
     navDrawPois(x, navPoisForMap(), xyP, [plx,ply,plx+pw,ply+ph]);
     navDrawMission(x, xyP, [plx,ply,plx+pw,ply+ph]);
+    navDrawQrfPins(x, xyP, [plx,ply,plx+pw,ply+ph], false);
     if(dest) navDrawTarget(x, xyP, dlat, dlon, v["route.to.name"]||tr("nav.destination","DESTINATION"));
     if(ship){ var sp=xyP(slat,slon); navDrawShip(x, sp[0], sp[1], hdg, hdg||0, 0); }
     x.restore();
@@ -1884,6 +1995,7 @@ function drawNavMap(){
     if(dest){ var dp=xyT(dlat,dlon); x.strokeStyle="#ffb62e"; x.lineWidth=2.2; x.beginPath(); x.moveTo(cx,cy); x.lineTo(dp[0],dp[1]); x.stroke(); }
     navDrawPois(x, navPoisForMap(), xyT, [ax,ay,ax+aw,ay+ah]);
     navDrawMission(x, xyT, [ax,ay,ax+aw,ay+ah]);
+    navDrawQrfPins(x, xyT, [ax,ay,ax+aw,ay+ah], false);
     if(dest) navDrawTarget(x, xyT, dlat, dlon, v["route.to.name"]||tr("nav.destination","DESTINATION"));
     navDrawShip(x, cx, cy, hdg, rot?0:(hdg||0), rng*ppk*0.62);
     x.restore();

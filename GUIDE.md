@@ -89,7 +89,11 @@ A friendly, plain-language guide to setting up and using Apex Dash. Short sectio
 ### QRF / MAYDAY
 - If your org has set up Discord QRF, a red striped **HOLD FOR QRF / MAYDAY** button appears on the dash.
 - **Press and hold it for about 1.5 seconds** to send a help call with your location to the org. Holding it stops accidental presses.
+- The MAYDAY follows the org QRF protocol: it pings @QRF and says where you are, the threat, and whether you are in a ship, on foot or downed. The Dash fills this in for you.
+- After a MAYDAY is sent, a small **MAYDAY SENT** panel shows threat buttons (SHIPS, MANTIS SNARE, BUNKER, ON FOOT HOSTILES, RECOVERY) and a big **ALL CLEAR** button. Tap a threat button to update the alert; tap it again to go back to AUTO. Tap **ALL CLEAR** when it is safe, so responders can stand down. ALL CLEAR does not ping anyone.
+- If the panel is in your way during a fight, tap **MINIMIZE**. It disappears completely, and the MAYDAY button reads **MAYDAY SENT · TAP TO OPEN**. Tap that button to bring the panel back. Or **press and hold it for about 1.5 seconds** to post ALL CLEAR directly. A plain tap never sends anything.
 - Setup is in **CONFIG > ADD-ONS > DISCORD QRF / MAYDAY**. Your org will tell you what to enter there.
+- The MAYDAY embed has a **📌 PIN ON MY DASH** link with the caller's position. Without an Org Relay it opens `http://127.0.0.1:8765/pin?...` and drops a flashing red QRF pin on the NAV of the Dash on that same PC (Edge and Kindle/tablet NAV, flat map and 3D globe). It only works in a browser on the PC running Dash, it only drops a pin, and the pin disappears after 30 minutes. Once the Org Relay is deployed, the link points to the relay instead: you sign in with Discord in the browser, the pin is queued for you, and your Dash picks it up within a few seconds, from a phone too. The ping and the message text above the embed stay the same.
 
 ---
 
@@ -102,6 +106,9 @@ A friendly, plain-language guide to setting up and using Apex Dash. Short sectio
 5. Start the dash as usual. **Your settings are kept**, because your personal settings files are not included in the zip and are not overwritten.
 
 Don't delete your old folder first, or you'll lose your settings.
+
+**Easier way:** when the Dash starts, a small **Apex Dash** window opens on your main screen. It shows your version, and **Update available: vX** when there is a newer one. Click **UPDATE DASH**. It downloads the update, keeps your settings and restarts the Dash for you. If something looks wrong afterwards, click **ROLL BACK LAST UPDATE** to put the previous version back. **CLOSE** closes only that small window, not the Dash.
+
 
 ---
 
