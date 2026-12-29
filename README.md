@@ -134,3 +134,8 @@ Found a bug or have an idea? Open an issue in the **Issues** tab of this reposit
 `vendor/make_proto.py` is a reader from [sc_make_proto](https://github.com/Purzifal/sc_make_proto) (GPL-3.0, see `vendor/LICENSE-make_proto.txt`). It only reads the running game's files to find the telemetry schema.
 
 Star Citizen is a trademark of Cloud Imperium Rights LLC and Cloud Imperium Rights Ltd. This is an unofficial fan project.
+
+## Developer workflow
+
+Work in progress goes on the `dev` branch; `main` only changes when a release is published.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the steps and the one-command release script.

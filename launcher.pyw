@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 CFG = {"port": 8765, "ptu_dir": r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE",
        "edge_x": 0, "edge_y": 1440, "edge_w": 2560, "edge_h": 720, "open_edge_window": True,
        "dash_window": "auto", "native_topmost": True, "ore_ocr": True,
-       "auto_launch_starcomms": False, "starcomms_exe": "",
+       "auto_launch_starcomms": False, "update_window": True, "starcomms_exe": "",
        "edge_exe": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]}
 try:
@@ -333,6 +333,133 @@ def launch_companion_apps():
             log(f"companion_apps: skipped ({type(e).__name__}: {e})")
 
 
+def update_window():
+    """Small 'Apex Dash' window with the UPDATE DASH button (launcher.json "update_window": false hides it).
+
+    Shows the installed version and, when GitHub has a newer release, "Update available: vX".
+    UPDATE DASH updates this folder (git pull for a git clone, the latest release zip otherwise),
+    keeps every personal settings file, and restarts only the Dash. ROLL BACK undoes the last zip update.
+    """
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        import updater
+    except Exception as e:
+        log(f"update window: {e}")
+        return
+    try:
+        root = tk.Tk()
+        root.title("Apex Dash")
+        root.configure(bg="#04080d")
+        root.resizable(False, False)
+        try:
+            root.iconbitmap(str(HERE / "apex.ico"))
+        except Exception:
+            pass
+        bg, fg = "#04080d", "#c6e8ff"
+        tk.Label(root, text="APEX DASH", fg="#8fe3ff", bg=bg, font=("Segoe UI", 13, "bold")).pack(pady=(12, 0), padx=18)
+        ver = tk.Label(root, text="", fg="#9fc6e6", bg=bg, font=("Segoe UI", 10))
+        ver.pack()
+        notice = tk.Label(root, text="Checking for updates...", fg="#9fc6e6", bg=bg, font=("Segoe UI", 11, "bold"))
+        notice.pack(pady=(6, 4), padx=18)
+        upd = tk.Button(root, text="UPDATE DASH", width=26, height=2, bg="#0c2236", fg=fg,
+                        font=("Segoe UI", 12, "bold"), activebackground="#123a5a", activeforeground=fg)
+        upd.pack(padx=18, pady=(4, 4))
+        back = tk.Button(root, text="ROLL BACK LAST UPDATE", width=26, bg="#0c2236", fg=fg,
+                         font=("Segoe UI", 9), activebackground="#123a5a", activeforeground=fg)
+        status = tk.Label(root, text="Your settings are always kept.", fg="#6d8aa5", bg=bg,
+                          font=("Segoe UI", 9), wraplength=300, justify="center")
+        status.pack(padx=18, pady=(2, 4))
+        tk.Button(root, text="CLOSE", width=12, command=root.destroy, bg="#0c2236", fg=fg).pack(pady=(0, 12))
+        busy = {"on": False}
+
+        def ui(fn):
+            try:
+                root.after(0, fn)
+            except Exception:
+                pass
+
+        def say(msg):
+            log("update: " + msg)
+            ui(lambda: status.config(text=msg, fg="#9fc6e6"))
+
+        def show_version():
+            kind = " (git copy)" if updater.is_git_clone(HERE) else ""
+            ver.config(text=f"Installed: {updater.display_version(updater.local_version(HERE))}{kind}")
+            if updater.rollback_available(HERE) and not updater.is_git_clone(HERE):
+                back.pack(padx=18, pady=(0, 4), before=status)
+            else:
+                back.pack_forget()
+
+        def set_busy(on):
+            busy["on"] = on
+            upd.config(state="disabled" if on else "normal")
+            back.config(state="disabled" if on else "normal")
+
+        def check():
+            try:
+                cur, rel, avail = updater.check_for_update(HERE)
+                if avail:
+                    txt, col = f"Update available: {updater.display_version(rel['version'])}", "#ffc857"
+                else:
+                    txt, col = "You're up to date.", "#7fdc9a"
+            except updater.UpdateError as e:
+                txt, col = str(e), "#9fc6e6"
+            except Exception as e:
+                txt, col = "Could not check for updates.", "#9fc6e6"
+                log(f"update check: {type(e).__name__}: {e}")
+            ui(lambda: notice.config(text=txt, fg=col))
+
+        def recheck():
+            threading.Thread(target=check, daemon=True).start()
+
+        def finish(msg, ok):
+            def f():
+                set_busy(False)
+                show_version()
+                status.config(text=msg, fg="#7fdc9a" if ok else "#ff8a80")
+            ui(f)
+            if ok:
+                recheck()
+
+        def run(fn):
+            def work():
+                try:
+                    res = fn(HERE, say=say)
+                    finish(res["message"], True)
+                except updater.UpdateError as e:
+                    log(f"update stopped: {e}")
+                    finish(str(e), False)
+                except Exception as e:
+                    log(f"update failed: {type(e).__name__}: {e}")
+                    finish("Something went wrong during the update. See launcher.log for details.", False)
+            set_busy(True)
+            threading.Thread(target=work, daemon=True).start()
+
+        def do_update():
+            if not busy["on"]:
+                run(updater.perform_update)
+
+        def do_rollback():
+            if busy["on"]:
+                return
+            info = updater.rollback_info(HERE) or {}
+            v = updater.display_version(info.get("from_version") or "the previous version")
+            if messagebox.askyesno("Roll back", f"Put back {v}, the version from before the last update?\n\n"
+                                   "Your settings are kept.", parent=root):
+                run(updater.perform_rollback)
+
+        upd.config(command=do_update)
+        back.config(command=do_rollback)
+        show_version()
+        recheck()
+        root.update_idletasks()
+        root.geometry(f"+{root.winfo_screenwidth() - root.winfo_width() - 40}+330")
+        root.mainloop()
+    except Exception as e:
+        log(f"update window: {e}")
+
+
 def main():
     log("launch")
     launch_starcomms()
@@ -352,6 +479,8 @@ def main():
         else:
             open_edge_window()
             time.sleep(32)      # keep pinning the window while Edge settles
+    if CFG.get("update_window", True):
+        update_window()         # stays open until closed; the Dash keeps running without it
 
 
 if __name__ == "__main__":

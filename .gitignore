@@ -106,3 +106,43 @@ tactical_config.json.tmp
 # UEX Corp price cache (downloaded locally)
 uex_cache.json
 uex_cache.json.tmp
+
+# ---- Workflow hardening: backups, deploy leftovers and personal state ----
+# Hand-made backups (bridge.py.bak-pin-1310, keybinds.4.10.bak.json, file.bak, ...)
+*.bak*
+*.bak-*
+*.orig
+*.rej
+*.tmp
+_deploy-backup*/
+_update-backup/
+_old-backups/
+
+# Logs and caches
+*.log
+logs/
+.cache/
+
+# Personal settings and saved state (created on each PC, never shipped or overwritten)
+.venv/
+ore_config.json
+speedwall.json
+betty.json
+keybinds.json
+launcher.json
+power_presets.json
+native_dash.json
+verseguide.json
+nav_pois.json
+poi_cache.json
+qrf.json
+wingman.json
+dash_extras.json
+overlay_layout.json
+refinery_jobs.json
+org_relay.json
+tactical_config.json
+uex_cache.json
+shard_history.json
+maps/*.png
+edge-profile/
