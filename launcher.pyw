@@ -91,6 +91,9 @@ _EDGE_PROC = {"p": None}
 
 def _child_env():
     env = dict(os.environ)
+    plat = str(env.get("QT_QPA_PLATFORM") or "").strip().lower().split(":", 1)[0]
+    if plat in ("offscreen", "minimal"):
+        env.pop("QT_QPA_PLATFORM", None)
     env["APEX_DASH_PARENT_PID"] = str(os.getpid())
     env["APEX_DASH_JOB"] = "1"
     return env
@@ -308,13 +311,49 @@ def choose_window() -> str:
     return "edge"
 
 
+
+def restart_native_window():
+    """Stop only the native dash process for this folder, then start it again. The bridge stays up."""
+    killed = 0
+    if os.name == "nt":
+        script = (
+            "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -match 'nativedash\\.py' } "
+            "| ForEach-Object { $_.ProcessId.ToString() + '|' + $_.CommandLine }"
+        )
+        try:
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-Command", script],
+                text=True, stderr=subprocess.DEVNULL, creationflags=0x08000000, timeout=15)
+        except Exception as e:
+            out = ""
+            log(f"restart native dash: could not list processes ({type(e).__name__})")
+        root = os.path.normcase(str(HERE))
+        for line in out.splitlines():
+            if "|" not in line:
+                continue
+            pid_s, cmd = line.split("|", 1)
+            if root not in os.path.normcase(cmd) and "nativedash.py" not in cmd.lower():
+                continue
+            if root not in os.path.normcase(cmd):
+                continue
+            try:
+                subprocess.run(["taskkill", "/PID", pid_s.strip(), "/F"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, creationflags=0x08000000, timeout=10)
+                killed += 1
+            except Exception:
+                pass
+    log(f"restart native dash: stopped {killed} process(es)")
+    time.sleep(0.8)
+    open_native_window()
+
+
 def open_native_window():
     args = [str(venv_pythonw()), str(HERE / "nativedash.py"), "--port", str(dash_port()),
             "--x", str(CFG["edge_x"]), "--y", str(CFG["edge_y"]), "--w", str(CFG["edge_w"]), "--h", str(CFG["edge_h"])]
     if not CFG.get("native_topmost", True):
         args.append("--no-topmost")
     out = open(HERE / "nativedash.log", "a", encoding="utf-8")
-    _track(subprocess.Popen(args, cwd=str(HERE), stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000))
+    _track(subprocess.Popen(args, cwd=str(HERE), stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000, env=_child_env()))
     log("native dash window started (PySide6, never activated)")
 
 
@@ -687,11 +726,15 @@ def main():
             # the shortcut was double-clicked: just show the dash that is already running
             log("launcher already running - showing the existing dash")
             p = running_dash_port()
+            shown = False
             if p:
-                apex_instance.request_show(p)
-            if not apex_instance.focus_dash_windows() and p and CFG.get("open_edge_window", True):
+                shown = apex_instance.request_show(p, timeout=3.0)
+            if not shown:
+                shown = bool(apex_instance.focus_dash_windows())
+            if not shown and p and CFG.get("open_edge_window", True):
                 if choose_window() == "native":
-                    open_native_window()
+                    log("existing dash did not confirm it is visible; restarting the native dash window")
+                    restart_native_window()
                 else:
                     open_edge_window()
             return

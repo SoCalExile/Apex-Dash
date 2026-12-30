@@ -107,7 +107,7 @@ def _i18n_saved_pref() -> str:
 HERE = Path(__file__).resolve().parent
 TITLE = "Apex Dynamics Flight Dash"
 PREFS = HERE / "native_dash.json"          # MODE toggle memory (the page uses localStorage)
-LOG = HERE / "nativedash.log"
+LOG = Path(os.environ["APEX_NATIVEDASH_LOG"]) if os.environ.get("APEX_NATIVEDASH_LOG") else HERE / "nativedash.log"
 
 WM_MOUSEACTIVATE, MA_NOACTIVATE = 0x0021, 3
 WM_POINTERACTIVATE, PA_NOACTIVATE = 0x024B, 3
@@ -9702,6 +9702,83 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             w1.apply_layout(self, view)
 
 
+
+def drop_offscreen_platform(snapshot: bool = False) -> str:
+    """A normal start must use the real screen. QT_QPA_PLATFORM=offscreen is only for --snapshot.
+
+    If a parent process left offscreen in the environment, Qt creates a window that never appears
+    on the desktop (hwnd looks like 0x1 and the Windows exstyle stays 0x0).
+    """
+    if snapshot:
+        return ""
+    plat = str(os.environ.get("QT_QPA_PLATFORM") or "").strip()
+    if plat.lower().split(":", 1)[0] in ("offscreen", "minimal"):
+        os.environ.pop("QT_QPA_PLATFORM", None)
+        return plat
+    return ""
+
+
+def window_really_visible(widget) -> bool:
+    """True when the widget is shown on a real screen. On Windows also checks IsWindow/IsWindowVisible."""
+    try:
+        if not widget.isVisible():
+            return False
+    except Exception:
+        return False
+    plat = str(os.environ.get("QT_QPA_PLATFORM") or "").strip().lower()
+    if plat.split(":", 1)[0] in ("offscreen", "minimal"):
+        return False
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        hwnd = int(widget.winId())
+        u = ctypes.windll.user32
+        if not hwnd or not u.IsWindow(ctypes.c_void_p(hwnd)):
+            return False
+        return bool(u.IsWindowVisible(ctypes.c_void_p(hwnd)))
+    except Exception:
+        return False
+
+
+def release_single_instance() -> None:
+    h = getattr(single_instance, "h", None)
+    if not h or os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.CloseHandle(h)
+    except Exception:
+        pass
+    single_instance.h = None
+
+
+def relaunch_native(argv) -> None:
+    """Start a fresh native dash with the real screen platform, after this process exits."""
+    import subprocess
+    env = dict(os.environ)
+    env.pop("QT_QPA_PLATFORM", None)
+    env["APEX_DASH_RELAUNCHED"] = "1"
+    args = [sys.executable, str(Path(__file__).resolve()), *list(argv if argv is not None else sys.argv[1:])]
+    waiter = chr(10).join([
+        "import os, sys, time, subprocess",
+        "pid = int(sys.argv[1])",
+        "args = sys.argv[2:]",
+        "if os.name == 'nt':",
+        "    import ctypes",
+        "    h = ctypes.windll.kernel32.OpenProcess(0x00100000, False, pid)",
+        "    if h:",
+        "        ctypes.windll.kernel32.WaitForSingleObject(h, 15000)",
+        "        ctypes.windll.kernel32.CloseHandle(h)",
+        "else:",
+        "    time.sleep(1)",
+        "subprocess.Popen(args, env=os.environ.copy())",
+    ])
+    subprocess.Popen([sys.executable, "-c", waiter, str(os.getpid()), *args], env=env,
+                     cwd=str(Path(__file__).resolve().parent),
+                     creationflags=0x08000000 if os.name == "nt" else 0)
+
+
 def single_instance() -> bool:
     if os.name != "nt":
         return True
@@ -9851,6 +9928,64 @@ class SetupGuideDialog(QFrame):
         self.d.extras_call("/api/setup-guide", done=lambda res: self.set_guide(res) if isinstance(res, dict) else None)
 
 
+
+def verify_native_window(w, argv=None, relaunched=False):
+    """After show: confirm the window is really visible. If not, show it again, then relaunch once."""
+    if window_really_visible(w):
+        log("native window visible")
+        return True
+    log("native window not visible after show; showing it again")
+    try:
+        w.show()
+        w.raise_()
+    except Exception as e:
+        log(f"native window re-show failed: {e}")
+    if window_really_visible(w):
+        log("native window visible after re-show")
+        return True
+    if relaunched or os.environ.get("APEX_DASH_RELAUNCHED") == "1":
+        log("native window still not visible; not relaunching again")
+        return False
+    log("native window still not visible; restarting the native dash window")
+    os.environ["APEX_DASH_RELAUNCHED"] = "1"
+    try:
+        release_single_instance()
+        relaunch_native(argv)
+    except Exception as e:
+        log(f"native window relaunch failed: {e}")
+        return False
+    QApplication.quit()
+    return False
+
+
+def answer_show_request(w):
+    """A second launch asks this window to show itself and writes an ack with the visibility result."""
+    req = HERE / ".dash_show_request"
+    if not req.exists():
+        return
+    try:
+        data = json.loads(req.read_text(encoding="utf-8"))
+    except Exception:
+        data = {}
+    nonce = str((data or {}).get("nonce") or "")
+    try:
+        req.unlink()
+    except OSError:
+        pass
+    try:
+        w.show()
+        w.raise_()
+    except Exception:
+        pass
+    visible = window_really_visible(w)
+    ack = {"nonce": nonce, "visible": bool(visible), "pid": os.getpid()}
+    try:
+        (HERE / ".dash_show_ack").write_text(json.dumps(ack), encoding="utf-8")
+    except OSError:
+        pass
+    log(f"show request answered: visible={visible}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
@@ -9872,7 +10007,11 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.snapshot:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    elif not single_instance():
+    else:
+        dropped = drop_offscreen_platform(False)
+        if dropped:
+            log(f"ignored QT_QPA_PLATFORM={dropped}; using the real screen")
+    if not a.snapshot and not single_instance():
         log("already running - bringing the existing dash window to the front")
         try:
             import apex_instance
@@ -9929,6 +10068,11 @@ def main(argv=None):
             QTimer.singleShot(1200, lambda: setup_wizard_ui.maybe_show(w))
         except Exception as e:
             log(f"setup wizard not started: {e}")
+        QTimer.singleShot(1800, lambda: verify_native_window(w, argv))
+        poll = QTimer(w)
+        poll.setInterval(400)
+        poll.timeout.connect(lambda: answer_show_request(w))
+        poll.start()
     return app.exec()
 
 

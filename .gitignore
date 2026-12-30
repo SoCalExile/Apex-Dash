@@ -151,3 +151,6 @@ edge-profile/
 .dash_quit
 setup_wizard.json
 .bridge.lock
+
+.dash_show_request
+.dash_show_ack

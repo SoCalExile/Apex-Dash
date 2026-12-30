@@ -1681,6 +1681,33 @@ def power_pacer_for(hub: "Hub"):
     return pacer
 
 
+
+def _ask_native_to_show(timeout: float = 2.6) -> dict:
+    """Ask the native dash to show itself and wait for its ack."""
+    import uuid
+    nonce = uuid.uuid4().hex
+    req = HERE / ".dash_show_request"
+    ack_path = HERE / ".dash_show_ack"
+    try:
+        ack_path.unlink()
+    except OSError:
+        pass
+    try:
+        req.write_text(json.dumps({"nonce": nonce}), encoding="utf-8")
+    except OSError:
+        return {}
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            data = json.loads(ack_path.read_text(encoding="utf-8"))
+        except Exception:
+            data = None
+        if isinstance(data, dict) and str(data.get("nonce") or "") == nonce:
+            return data
+        time.sleep(0.15)
+    return {}
+
+
 def make_app(hub: Hub) -> web.Application:
     combat_mode_for(hub)
     def set_native(delta):
@@ -2360,7 +2387,11 @@ def make_app(hub: Hub) -> web.Application:
             n = await asyncio.to_thread(apex_instance.focus_dash_windows)
         except Exception:
             n = 0
-        return web.json_response({"ok": True, "windows": n})
+        ack = await asyncio.to_thread(_ask_native_to_show)
+        visible = bool(ack.get("visible")) if isinstance(ack, dict) else False
+        if not visible and n:
+            visible = True
+        return web.json_response({"ok": bool(visible), "visible": bool(visible), "windows": n, "ack": bool(ack)})
 
     async def setup_status(request):
         """CONFIG > SETUP checklist: folder, Game Telemetry, phone/tablet address, Discord (plain status only)."""

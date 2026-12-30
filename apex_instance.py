@@ -330,6 +330,7 @@ def request_show(port: int, timeout: float = 1.5) -> bool:
         req = urllib.request.Request(f"http://127.0.0.1:{int(port)}/api/show-dash", data=b"{}", method="POST",
                                      headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return bool(json.loads(r.read(65536).decode("utf-8", "replace")).get("ok"))
+            data = json.loads(r.read(65536).decode("utf-8", "replace"))
+            return bool(data.get("visible") or data.get("ok"))
     except Exception:
         return False
