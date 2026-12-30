@@ -730,7 +730,7 @@ BETTY_PRESETS = [("all", "ALL ON"), ("combat", "COMBAT"), ("mining_quiet", "MINI
 
 
 BETTY_PACKS = [("standard", "STANDARD")]
-BETTY_VOICES = [("hornet", "HORNET (F/A-18)"), ("aegis", "AEGIS (DEEP AI)"), ("viper", "VIPER (F-16)"), ("rita", "RITA (SU-27)"),
+BETTY_VOICES = [("aegis", "APEX"), ("hornet", "HORNET (F/A-18)"), ("viper", "VIPER (F-16)"), ("rita", "RITA (SU-27)"),
                 ("typhoon", "TYPHOON (RAF)"), ("gpws", "GPWS (HEAVY)"), ("warthog", "WARTHOG (A-10)"),
                 ("dry_ai", "DRY AI"), ("wso", "WSO")]
 BETTY_FX = [("deep", "DEEP"), ("bass", "BASS"), ("robot", "ROBOT"), ("comms", "COMMS"), ("shimmer", "AI SHIMMER"), ("reverb", "REVERB")]   # stackable layers
@@ -771,7 +771,7 @@ def betty_state(apex: dict | None) -> dict:
             "radr_chime_style": b.get("radr_chime_style") if b.get("radr_chime_style") in ("f18_rwr", "whoop_rwr") else "f18_rwr",
             "muted": bool(a.get("muted")), "disabled": set(b.get("disabled") or []),
             "volume": int(b.get("volume", 100)), "preset": b.get("preset") or "all", "known": bool(b),
-            "pack": "standard", "voice": b.get("voice") or "hornet",
+            "pack": "standard", "voice": b.get("voice") or "aegis",
             "fx": betty_fx_layers(b.get("fx")),
             "pitch_st": _betty_pitch(b.get("pitch_st", 0))}
 

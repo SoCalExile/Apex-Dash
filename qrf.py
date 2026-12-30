@@ -67,6 +67,10 @@ def validate_webhook(url) -> tuple[bool, str]:
     return True, u.rstrip("/")
 
 
+# Built-in Apex org relay (a public address, not a secret). Used when no Org Relay URL is saved,
+# so a fresh install only needs CONNECT DISCORD.
+DEFAULT_RELAY_URL = "https://apex-qrf-relay.apex-dynamics.workers.dev"
+
 _RELAY_RE = re.compile(r"^(https://[A-Za-z0-9.-]+(?::\d{1,5})?(?:/[^\s?#]*)?"
                       r"|http://(?:127\.0\.0\.1|localhost)(?::\d{1,5})?(?:/[^\s?#]*)?)$")
 
@@ -171,7 +175,8 @@ class QrfManager:
             if not ok:
                 self.last_error = res
                 return {"ok": False, "error": res, "qrf": self.public_status()}
-            if res != self.cfg.get("relay_url", ""):
+            before = self.relay_url
+            if (res or DEFAULT_RELAY_URL) != before:
                 self.cfg["relay_token"] = ""      # a new relay means signing in again
                 self.cfg["discord_user"] = ""
                 self._login = None
@@ -197,8 +202,13 @@ class QrfManager:
         return {"ok": True, "qrf": self.public_status()}
 
     @property
+    def relay_url(self) -> str:
+        """Saved Org Relay URL, or the built-in Apex relay when none is saved."""
+        return (self.cfg.get("relay_url") or "").rstrip("/") or DEFAULT_RELAY_URL
+
+    @property
     def mode(self) -> str:
-        if self.cfg.get("relay_url") and self.cfg.get("relay_token"):
+        if self.relay_url and self.cfg.get("relay_token"):
             return "relay"
         return "webhook" if self.cfg.get("webhook_url") else "none"
 
@@ -208,7 +218,7 @@ class QrfManager:
 
     # -- Discord OAuth via the org relay -------------------------------------
     def start_login(self, port=8765) -> dict:
-        if not self.cfg.get("relay_url"):
+        if not self.relay_url:
             return {"ok": False, "error": "Save your Org Relay URL first."}
         try:
             port = int(port)
@@ -218,7 +228,7 @@ class QrfManager:
             return {"ok": False, "error": "Bad local port for the Discord login."}
         state = secrets.token_hex(16)
         self._login = {"state": state, "exp": time.time() + LOGIN_TTL_S}
-        return {"ok": True, "url": f"{self.cfg['relay_url']}/login?port={port}&state={state}", "state": state}
+        return {"ok": True, "url": f"{self.relay_url}/login?port={port}&state={state}", "state": state}
 
     def complete_login(self, token, user, state) -> dict:
         pend, self._login = self._login, None
@@ -248,9 +258,10 @@ class QrfManager:
         return {"ok": True, "qrf": self.public_status()}
 
     def public_status(self) -> dict:
-        ru, tok = self.cfg.get("relay_url", ""), self.cfg.get("relay_token", "")
+        ru, tok = self.relay_url, self.cfg.get("relay_token", "")
         return {"alert": self.alert_state(), "configured": self.configured, "enabled": bool(self.cfg.get("enabled", True)),
-                "mode": self.mode, "relay_url": ru, "discord_user": self.cfg.get("discord_user", ""),
+                "mode": self.mode, "relay_url": ru, "relay_is_default": not self.cfg.get("relay_url"),
+                "relay_default_url": DEFAULT_RELAY_URL, "discord_user": self.cfg.get("discord_user", ""),
                 "relay_connected": bool(ru and tok), "token_masked": mask_token(tok),
                 "role_id": self.cfg.get("role_id", ""), "callsign": self.cfg.get("callsign", ""),
                 "webhook_masked": mask_webhook(self.cfg.get("webhook_url", "")),
@@ -288,7 +299,7 @@ class QrfManager:
 
     def fetch_relay_pins(self) -> list:
         """Poll the relay for pins queued for this member (GET /org/pin-inbox). Never raises."""
-        ru, tok = self.cfg.get("relay_url", ""), self.cfg.get("relay_token", "")
+        ru, tok = self.relay_url, self.cfg.get("relay_token", "")
         if not ru or not tok:
             return []
         req = urllib.request.Request(ru.rstrip("/") + "/org/pin-inbox", method="GET",
@@ -326,7 +337,7 @@ class QrfManager:
             body = {"kind": kind, "content": payload["content"], "embed": (payload.get("embeds") or [None])[0]}
             if kind == "threat_update":
                 body["message_id"] = (self.open_alert or {}).get("message_id", "")
-            return await asyncio.to_thread(fn, self.cfg["relay_url"] + "/alert", body, "POST",
+            return await asyncio.to_thread(fn, self.relay_url + "/alert", body, "POST",
                                            self.cfg["relay_token"])
         return await asyncio.to_thread(self.poster, self.cfg["webhook_url"], payload)
 
@@ -371,7 +382,7 @@ class QrfManager:
         try:
             if a.get("mode") == "relay" and self.mode == "relay":
                 fn = self.sender or _send_json
-                status, _ = await asyncio.to_thread(fn, self.cfg["relay_url"] + "/alert",
+                status, _ = await asyncio.to_thread(fn, self.relay_url + "/alert",
                                                     {"kind": "threat_update", "message_id": mid,
                                                      "content": proto.get("sentence", ""),
                                                      "embed": payload["embeds"][0],
@@ -456,7 +467,9 @@ class QrfManager:
 
     # -- payload -------------------------------------------------------------
     def pin_link_for(self, pin, alert_id: str = "") -> str:
-        return pin_link(pin, relay_url=self.cfg.get("relay_url", ""), alert_id=alert_id, port=self.port)
+        # relay pin pages only exist for alerts posted through the relay (Discord connected)
+        ru = self.relay_url if self.mode == "relay" else ""
+        return pin_link(pin, relay_url=ru, alert_id=alert_id, port=self.port)
 
     def build_embed(self, model_snapshot, vg_snapshot=None, *, test: bool = False, note: str = "",
                     combat=None, shard=None, threat_override: str = "", alert_id: str = "",
@@ -482,7 +495,7 @@ class QrfManager:
                     "qrf": self.public_status()}
         if not test:
             self._last_real = now
-        alert_id = secrets.token_urlsafe(9) if self.cfg.get("relay_url") else ""
+        alert_id = secrets.token_urlsafe(9) if self.mode == "relay" else ""
         status_hint = "foot" if str(status_hint or "").lower() in ("foot", "on_foot", "on foot") else ""
         payload = self.build_embed(model_snapshot, vg_snapshot, test=test, note=note, combat=combat, shard=shard,
                                    alert_id=alert_id, status_hint=status_hint)
@@ -495,7 +508,7 @@ class QrfManager:
                 fn = self.relay_poster or _post_relay
                 body = {"test": bool(test), "embed": payload["embeds"][0], "kind": "mayday",
                         "content": proto.get("sentence", ""), "alert_id": alert_id, "pin": pin}
-                status, text = await asyncio.to_thread(fn, self.cfg["relay_url"] + "/alert",
+                status, text = await asyncio.to_thread(fn, self.relay_url + "/alert",
                                                        body, self.cfg["relay_token"])
             else:
                 status, text = await asyncio.to_thread(self.poster, self.cfg["webhook_url"], payload)

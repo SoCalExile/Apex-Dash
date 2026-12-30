@@ -370,6 +370,15 @@ def find_actionmaps_files(channel: str = "auto", extra: list | None = None, root
         for c in CHANNELS:
             if ch == "AUTO" or c == ch:
                 add(Path(root) / c / ACTIONMAPS_REL, c)
+    if roots is None:
+        try:   # custom install locations: running game, saved folder, RSI Launcher libraries, drive scan
+            import scpaths
+            for d, _how in scpaths.discover_channel_dirs(scpaths.read_saved_dir()):
+                c = d.name.upper()
+                if ch == "AUTO" or c == ch:
+                    add(d / ACTIONMAPS_REL, c)
+        except Exception:
+            pass
     return sorted(found.values(), key=lambda d: d["mtime"], reverse=True)
 
 

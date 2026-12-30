@@ -30,7 +30,7 @@ A friendly, plain-language guide to setting up and using Apex Dash. Short sectio
    - **Kindle Fire:** use **Silk**.
    - **iPhone / iPad:** use **Safari**.
    - **Android:** use **Chrome**.
-3. Easier way: on the PC, open the dash in a browser, open **CONFIG**, and scroll to **PAIRING & OVERLAY**. Scan the QR code with the tablet or phone camera to open the dash. On an iPhone or iPad, use the **Camera** app, then tap the link that pops up.
+3. Easier way: on the PC, open the dash in a browser, open **CONFIG**, and look under **SETUP > PHONE / TABLET**. Scan the QR code with the tablet or phone camera to open the dash. On an iPhone or iPad, use the **Camera** app, then tap the link that pops up.
 4. Make it open like an app from an icon:
    - **iPhone / iPad:** tap the **Share** button (the square with an arrow), then **Add to Home Screen**.
    - **Android:** tap the **⋮** menu in Chrome, then **Add to Home screen** or **Install app**.
@@ -78,7 +78,7 @@ A friendly, plain-language guide to setting up and using Apex Dash. Short sectio
 - The other map buttons are **5KM**, **25KM**, **100KM**, **N-UP** and **CLR TRK**.
 
 ### Edge themes
-- On the Edge, open **CONFIG** and find **EDGE THEME**.
+- On the Edge, open the side **CONFIG** tab, or **CONFIG > DISPLAY > THEME**.
 - Choose **NEON**, **TACTICAL**, **CLASSIC**, or **AUTO (SHIP MAKER)**. AUTO picks a look based on your ship's maker where one is available.
 - Your choice is remembered.
 
@@ -114,7 +114,7 @@ A friendly, plain-language guide to setting up and using Apex Dash. Short sectio
 
 Don't delete your old folder first, or you'll lose your settings.
 
-**Easier way:** when the Dash starts, a small **Apex Dash** window opens on your main screen. It shows your version, and **Update available: vX** when there is a newer one. Click **UPDATE DASH**. It downloads the update, keeps your settings and restarts the Dash for you. If something looks wrong afterwards, click **ROLL BACK LAST UPDATE** to put the previous version back. **CLOSE** closes only that small window, not the Dash.
+**Easier way:** when the Dash starts, a small **Apex Dash** window opens on your main screen. It shows your version, and **Update available: vX** when there is a newer one. Click **UPDATE DASH**. It downloads the update, keeps your settings and restarts the Dash for you. If something looks wrong afterwards, click **ROLL BACK LAST UPDATE** to put the previous version back. **QUIT DASH** (or closing that small window, the dash window, or the start.bat window) stops the whole Dash, including its background parts.
 
 
 ---
@@ -123,7 +123,7 @@ Don't delete your old folder first, or you'll lose your settings.
 
 **Chat paste not opening (PING LOC, POS FIX, AUTO or emotes do nothing)**
 - Click into the Star Citizen window first. These only work while the game is the active window.
-- Make sure the keypress fallback is set up: on the Edge, **CONFIG > SYNC SC CONTROLS** reads your game keybinds.
+- Make sure the keypress fallback is set up: on the Edge, **CONFIG > SETUP > SYNC SC CONTROLS** reads your game keybinds.
 - If AUTO paused with **CHAT DIDN'T OPEN · AUTO POS PAUSED**, tap **AUTO: OFF** to turn it back on when you're ready, or just use PING LOC / POS FIX.
 
 **Power presets falling short**
@@ -134,7 +134,7 @@ Don't delete your old folder first, or you'll lose your settings.
 - Check the dash is running on the PC.
 - Check the tablet is on the same network as the PC, not a guest Wi-Fi.
 - Check you typed the address exactly, including `:8765/`.
-- Try the QR code under **CONFIG > PAIRING & OVERLAY**.
+- Try the QR code under **CONFIG > SETUP > PHONE / TABLET**.
 
 **Telemetry: "waiting for the game telemetry passphrase (Star Citizen still starting)"**
 - Where to see it: in the black **start.bat** window, or in `bridge.log` if you started the dash with the **Apex Dash** shortcut. On the dash itself, the status badge only shows a short label like **NO GAME**.
@@ -144,6 +144,14 @@ Don't delete your old folder first, or you'll lose your settings.
   2. In Star Citizen, open **Settings > FOIP & Head Tracking > Game Telemetry**, turn it on and apply.
   3. **Restart Star Citizen.** The game only saves the passphrase once Game Telemetry is on.
   4. PTU and EPTU each need Game Telemetry turned on separately.
+
+**Telemetry: "Can't find Star Citizen's telemetry passphrase"**
+- The dash looks for Star Citizen by itself, including installs on other drives and the folder set in the RSI Launcher.
+- If it still can't find it: on the PC, open **CONFIG > SETUP > STAR CITIZEN FOLDER**, type your Star Citizen folder, tap **SAVE**, and restart the dash.
+
+**Started the dash twice / port 8765 busy**
+- Starting the dash twice never starts a second copy. It just brings the dash that is already running to the front.
+- If another app is using port 8765, the dash uses the next free port by itself. **CONFIG > SETUP > PHONE / TABLET** then shows a note: scan the QR code again on tablets or phones that were paired before.
 
 **Telemetry: "passphrase rejected"**
 - Turn Game Telemetry off and on again (**Settings > FOIP & Head Tracking > Game Telemetry**), apply, and restart Star Citizen.

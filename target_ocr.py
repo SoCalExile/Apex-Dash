@@ -489,6 +489,11 @@ class OcrSubprocess:
         self._lines = lines
         proc = self._popen(worker_command(), **worker_popen_kwargs())
         self.proc = proc
+        try:   # tie the OCR worker to the Dash's job so it can't outlive the Dash (Windows)
+            import apex_lifecycle
+            apex_lifecycle.assign_to_job(proc.pid)
+        except Exception:
+            pass
         self.starts += 1
 
         def pump(stream=proc.stdout, q=lines):

@@ -25,6 +25,12 @@ New here? Follow these steps. The same steps are in **START HERE.txt**, inside t
   4. PTU and EPTU each need Game Telemetry turned on separately.
 - **"passphrase rejected"**: turn Game Telemetry off and on again, apply, and restart Star Citizen.
 - The dash reads the passphrase automatically. You never need to type it, and never post it anywhere (not even in a bug report).
+- **"Can't find Star Citizen's telemetry passphrase"**: the dash looks for Star Citizen by itself, including installs on other drives. If it still can't find it, open **CONFIG > SETUP > STAR CITIZEN FOLDER**, type the folder into **STAR CITIZEN FOLDER** and tap **SAVE**, then restart the dash.
+
+### Port and starting twice
+
+- If another app is using port 8765, the dash moves to the next free port (8766, 8767, ...) by itself. The black window shows the address to use. **CONFIG > SETUP > PHONE / TABLET** shows a note when this happens: scan the QR code again on tablets or phones that were paired before.
+- Starting the dash twice (shortcut or `start.bat`) never starts a second copy. It just brings the dash that is already running to the front.
 
 ### Connect a screen
 
@@ -33,17 +39,17 @@ Your tablet or phone must be on the **same Wi-Fi** as the PC (not a guest networ
 **iPhone / iPad**
 1. Open **Safari**.
 2. Type the address from the black window, ending in `:8765/`.
-3. Or scan the QR code: on the PC, open the dash in a browser, open **CONFIG**, and find the QR code under **PAIRING & OVERLAY**. Point the iPhone or iPad **Camera** at it and tap the link that pops up.
+3. Or scan the QR code: on the PC, open the dash in a browser, open **CONFIG**, and find the QR code under **SETUP > PHONE / TABLET**. Point the iPhone or iPad **Camera** at it and tap the link that pops up.
 4. Tap the **Share** button (the square with an arrow), then **Add to Home Screen**, so the dash opens from an icon.
 
 **Android**
 1. Open **Chrome**.
-2. Type the address, or scan the QR code under **CONFIG > PAIRING & OVERLAY** with the camera.
+2. Type the address, or scan the QR code under **CONFIG > SETUP > PHONE / TABLET** with the camera.
 3. Tap the **⋮** menu, then **Add to Home screen** or **Install app**.
 
 **Kindle Fire**
 1. Open **Silk**.
-2. Type the address, or scan the QR code under **CONFIG > PAIRING & OVERLAY**.
+2. Type the address, or scan the QR code under **CONFIG > SETUP > PHONE / TABLET**.
 3. Tip: "Add to Home screen" makes the dash open like an app.
 
 **Corsair Xeneon Edge / second monitor**
@@ -54,7 +60,11 @@ Your tablet or phone must be on the **same Wi-Fi** as the PC (not a guest networ
 
 ### Updating
 
-Start the dash with the **Apex Dash** desktop shortcut (see above). A small **Apex Dash** window opens on your main screen and shows your version. When a newer version is out, it says **Update available**. Click **UPDATE DASH**. It downloads the update, keeps your settings and restarts the dash. If something looks wrong afterwards, click **ROLL BACK LAST UPDATE**. (**CLOSE** closes only that small window, not the dash.)
+Start the dash with the **Apex Dash** desktop shortcut (see above). A small **Apex Dash** window opens on your main screen and shows your version. When a newer version is out, it says **Update available**. Click **UPDATE DASH**. It downloads the update, keeps your settings and restarts the dash. If something looks wrong afterwards, click **ROLL BACK LAST UPDATE**. (**QUIT DASH**, or closing that small window, the dash window, or the start.bat window, stops the whole dash, including its background parts.)
+
+### Discord QRF (optional)
+
+The Apex Org Relay is already set up. To use MAYDAY alerts, open **CONFIG > ADD-ONS > DISCORD QRF / MAYDAY** and tap **CONNECT DISCORD**. There is nothing to paste.
 
 For everything else, including a tour of every panel and troubleshooting, read the [Member Guide (GUIDE.md)](GUIDE.md).
 
@@ -136,7 +146,7 @@ Settings files are created on your PC as you use the dash. They are **not** incl
 
 | File | Purpose |
 |---|---|
-| `keybinds.json` | Keypress fallback: which key each button presses. Created by **CONFIG > SYNC SC CONTROLS** or `actionmaps.py ... --write`. The fallback stays off unless you set `"enabled": true` or run `start.bat --keybinds`. |
+| `keybinds.json` | Keypress fallback: which key each button presses. Created by **CONFIG > SETUP > SYNC SC CONTROLS** or `actionmaps.py ... --write`. The fallback stays off unless you set `"enabled": true` or run `start.bat --keybinds`. |
 | `ore_config.json` | Ore scan and signature reader settings, and your mining loadout for the crack advisor. |
 | `betty.json` | Betty voice, volume, mute and disabled alerts. |
 | `speedwall.json` | Learned top speeds per ship and the warning threshold. |

@@ -542,6 +542,11 @@ def restart_dash(root=HERE, say=lambda m: None, list_procs=None, kill=_kill, spa
         kill(pid)
     cfg = _launcher_cfg(root)
     port = int(cfg.get("port", 8765))
+    try:   # the bridge may have moved to the next port if another app owned this one
+        import apex_instance
+        port = apex_instance.current_port(root, port)
+    except Exception:
+        pass
     for _ in range(40):
         if not _port_up(port):
             break
@@ -557,9 +562,19 @@ def restart_dash(root=HERE, say=lambda m: None, list_procs=None, kill=_kill, spa
     if found["bridge"]:
         spawn(cmd, root, "bridge.log")
         for _ in range(60):
-            if _port_up(port):
-                break
+            try:
+                import apex_instance
+                if apex_instance.find_running_dash(root, port)[0]:
+                    break
+            except Exception:
+                if _port_up(port):
+                    break
             sleep(0.5)
+        try:
+            import apex_instance
+            port = apex_instance.current_port(root, port)
+        except Exception:
+            pass
     if found["native"]:
         args = [py, str(root / "nativedash.py"), "--port", str(port), "--x", str(cfg["edge_x"]),
                 "--y", str(cfg["edge_y"]), "--w", str(cfg["edge_w"]), "--h", str(cfg["edge_h"])]

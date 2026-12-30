@@ -315,6 +315,12 @@ def read_qrf_relay(path: Path | None = None) -> dict:
         d = {}
     d = d if isinstance(d, dict) else {}
     url = _s(d.get("relay_url"), 300).rstrip("/")
+    if not url:
+        try:
+            import qrf as _qrfm
+            url = _qrfm.DEFAULT_RELAY_URL
+        except Exception:
+            url = "https://apex-qrf-relay.apex-dynamics.workers.dev"
     if url and not re.match(r"^(https://|http://(127\.0\.0\.1|localhost)(:\d+)?(/|$))", url):
         url = ""
     return {"relay_url": url, "token": _s(d.get("relay_token"), 2048),

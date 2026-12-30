@@ -23,21 +23,21 @@ GUIDE = [
         "Optional: turn on AUTO-LAUNCH WITH DASH in CONFIG > ADD-ONS to start it together with Dash.",
     ]},
     {"id": "qrf", "key": "setup.qrf", "title": "DISCORD QRF / MAYDAY", "steps": [
-        "Org Relay (recommended): ask your Discord admin for the Org Relay URL (it starts with https://).",
-        "In Dash CONFIG > ADD-ONS > DISCORD QRF / MAYDAY, paste it as the Org Relay URL and tap SAVE.",
+        "The Apex Org Relay is already filled in, so there is nothing to paste.",
+        "In Dash CONFIG > ADD-ONS > DISCORD QRF / MAYDAY, tap CONNECT DISCORD and sign in with Discord.",
         "Tap CONNECT DISCORD. On a tablet, open the link Dash shows in a browser on the Dash PC. Click Authorize on Discord.",
         "When it says CONNECTED AS your name, tap SEND TEST ALERT and check that a green test message shows up.",
         "Testing or solo: you can instead paste a Discord webhook URL under DIRECT WEBHOOK and tap SAVE.",
         "A red QRF button now sits beside AFK. Tap it once, then tap CONFIRM QRF? within 5 seconds to send your location and call for help.",
     ]},
     {"id": "pairing", "key": "setup.pairing", "title": "TABLET / KINDLE PAIRING & OBS", "steps": [
-        "Connect the tablet or phone to the same Wi-Fi as this PC, then scan the LAN QR code in CONFIG > PAIRING & OVERLAY.",
+        "Connect the tablet or phone to the same Wi-Fi as this PC, then scan the LAN QR code in CONFIG > SETUP > PHONE / TABLET.",
         "Kindle Fire tip: Settings > Device Options > Developer Options > Stay Awake keeps the screen on while charging.",
         "OBS: copy the ?obs=1 URL from CONFIG and paste it into an OBS Browser Source for a transparent overlay.",
         "Add &view=flight (or power, systems, nav, fps, mining) to lock one view, or &panel=shields (power, vitals, nav, speed, fuel, alerts, compass, systems) to show one panel.",
     ]},
     {"id": "automation", "key": "setup.automation", "title": "AUTO-VIEW & DEMO MODE", "steps": [
-        "AUTO-VIEW (CONFIG > AUTOMATION & DEMO) switches views by flight state: on foot -> FPS, combat -> FLIGHT, quantum -> NAV, landing gear down -> SYSTEMS. It pauses 15 s after you tap a view yourself.",
+        "AUTO-VIEW (CONFIG > ADVANCED > DEMO & OBS) switches views by flight state: on foot -> FPS, combat -> FLIGHT, quantum -> NAV, landing gear down -> SYSTEMS. It pauses 15 s after you tap a view yourself.",
         "DEMO MODE plays simulated telemetry so you can try layouts and Betty without Star Citizen. Real game telemetry always takes over.",
     ]},
 ]

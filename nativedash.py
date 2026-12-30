@@ -1466,7 +1466,8 @@ class ConfigPanel(QFrame):
         self.add_section("betty", "BETTY", self._betty_page())
         self.add_section("pair", "PAIRING & DEMO", self._pairing_page())
         self.add_section("addons", "ADD-ONS", self._addons_page())
-        self.add_section("ship", "SHIP TOGGLES", self._ship_page())
+        self.shipPage = self._ship_page()
+        self.add_section("ship", "SHIP TOGGLES", self.shipPage)
         self.add_section("controls", "CONTROLS / KEYBINDS", self._controls_page())
         self.add_section("batch", "5.0 FEATURES", self._batch_page())
         if getattr(self.d, "overlays", None) is not None:
@@ -1484,8 +1485,16 @@ class ConfigPanel(QFrame):
         b.clicked.connect(lambda _=False, k=key: self.show_section(k))
         self.nav.insertWidget(len(self.navBtns), b)
         self.navBtns[key] = (b, self.stack.addWidget(page))
+        self.sectionPages = getattr(self, "sectionPages", {})
+        self.sectionPages[key] = page   # widget reference: stack indices shift when pages are removed
 
     def show_section(self, key):
+        if getattr(self, "_regrouped", False):
+            import config_layout
+            self._user_picked = True
+            config_layout.show(self, key)
+            self._last_section = self._current_new
+            return
         for k, (b, i) in self.navBtns.items():
             b.set_base("on" if k == key else "")
             if k == key:
@@ -1811,6 +1820,9 @@ class ConfigPanel(QFrame):
         self.qrfRelaySave = btn(L("SAVE"), "on")
         self.qrfRelaySave.clicked.connect(self.save_qrf_relay)
         rr.addWidget(self.qrfRelaySave, 1)
+        self.qrfRelayDefault = btn(L("USE APEX DEFAULT"))
+        self.qrfRelayDefault.clicked.connect(self.reset_qrf_relay)
+        rr.addWidget(self.qrfRelayDefault, 2)
         self.qrfConnect = btn(L("CONNECT DISCORD"), "cyan")
         self.qrfConnect.clicked.connect(self.connect_qrf)
         rr.addWidget(self.qrfConnect, 2)
@@ -1935,6 +1947,8 @@ class ConfigPanel(QFrame):
                     self.qrfUrl.setPlaceholderText(L("Saved webhook") + " " + str(res["webhook_masked"]) + " — " + L("paste a new one to replace it"))
                 if res.get("relay_url") and not self.qrfRelay.text() and not self.qrfRelay.hasFocus():
                     self.qrfRelay.setText(str(res["relay_url"]))
+                if hasattr(self, "qrfRelayDefault"):
+                    self.qrfRelayDefault.setVisible(not res.get("relay_is_default", True))
             self.refresh_qrf()
             self.d.apply_qrf(getattr(self.d, "qrf", None))
 
@@ -2015,6 +2029,17 @@ class ConfigPanel(QFrame):
             self.qrfRelayStat.setText(L("Saved.") if res.get("ok") else str(res.get("error") or L("Save failed")))
             self._qrf_merge(res)
         self.d.extras_call("/api/qrf/config", {"relay_url": self.qrfRelay.text().strip()}, done=done)
+
+    def reset_qrf_relay(self):
+        def done(res):
+            res = res or {}
+            self._qrf_merge(res)
+            q = (res.get("qrf") or {}) if isinstance(res, dict) else {}
+            if q.get("relay_url"):
+                self.qrfRelay.setText(str(q["relay_url"]))
+            self.qrfRelayStat.setText(L("Using the Apex Org Relay. Tap CONNECT DISCORD.") if res.get("ok")
+                                      else str(res.get("error") or L("Save failed")))
+        self.d.extras_call("/api/qrf/config", {"relay_url": ""}, done=done)
 
     def connect_qrf(self):
         typed = self.qrfRelay.text().strip()
@@ -2134,6 +2159,12 @@ class ConfigPanel(QFrame):
         hint = lab(L("Scan with a tablet or phone to open Dash"), "cfghint")
         hint.setAlignment(Qt.AlignCenter)
         left.addWidget(hint)
+        self.lanPortNote = lab("", "cfghint")
+        self.lanPortNote.setWordWrap(True)
+        self.lanPortNote.setAlignment(Qt.AlignCenter)
+        self.lanPortNote.setStyleSheet("color:#ffb62e;")
+        self.lanPortNote.hide()
+        left.addWidget(self.lanPortNote)
         self.lanUrl = QLabel("—")
         self.lanUrl.setAlignment(Qt.AlignCenter)
         self.lanUrl.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -2246,12 +2277,37 @@ class ConfigPanel(QFrame):
     def open_guide(self):
         self.d.guide.open()
 
+    def _show_sc_folder(self, res, msg=None):
+        if not isinstance(res, dict) or not hasattr(self, "scFolderStat"):
+            return
+        if "text" in res:
+            self.scFolderNow.setText(str(res.get("text") or "-"))
+        self.scFolderStat.setText(msg if msg is not None else str(res.get("message") or ""))
+
+    def load_sc_folder(self):
+        self.d.extras_call("/api/sc-folder", done=lambda res: self._show_sc_folder(res, ""))
+
+    def sc_folder_action(self, body):
+        def done(res):
+            self._show_sc_folder(res)
+            if isinstance(res, dict) and res.get("ok"):
+                self.scFolder.clear()
+        self.scFolderStat.setText("Working...")
+        self.d.extras_call("/api/sc-folder", body, done=done)
+
+    def save_sc_folder(self):
+        self.sc_folder_action({"action": "save", "path": self.scFolder.text().strip()})
+
     def load_lan_info(self):
         def done(res):
             if not isinstance(res, dict) or not res.get("url"):
                 return
             self.qr.set_matrix(res.get("matrix"))
             self.lanUrl.setText(str(res.get("url")))
+            if hasattr(self, "lanPortNote"):
+                note = str(res.get("port_note") or "")
+                self.lanPortNote.setText(note)
+                self.lanPortNote.setVisible(bool(note))
             self.obsUrl.setText(str(res.get("obs_url") or ""))
         self.d.extras_call("/api/lan-info", done=done)
 
@@ -2322,11 +2378,11 @@ class ConfigPanel(QFrame):
         self.syncBtn.setStyleSheet("font-size:30px;")
         self.syncBtn.clicked.connect(self.sync_controls)
         v.addWidget(self.syncBtn, 0)
-        self.syncStatus = lab("Not synced yet — tap SYNC SC CONTROLS to pull your current Star Citizen binds.", "cfghint")
+        self.syncStatus = lab("Not synced yet — tap SYNC SC CONTROLS in CONFIG > SETUP to pull your current Star Citizen binds.", "cfghint")
         self.syncStatus.setWordWrap(True)
         self.syncStatus.setStyleSheet("font-size:22px;color:#bfe9ff;")
         v.addWidget(self.syncStatus, 0)
-        v.addWidget(lab("Reads your Star Citizen actionmaps.xml (AUTO = most recently saved channel) and updates the "
+        v.addWidget(lab("Reads your Star Citizen key bindings (AUTO = most recently saved channel) and updates the "
                         "dash keypress binds live — no restart. Keys you set by hand are kept when the game has no "
                         "keyboard bind for that button.", "cfghint"))
         v.addStretch(1)
@@ -2471,6 +2527,40 @@ class ConfigPanel(QFrame):
         self.bxTeleStat = lab("", "cfghint")
         self.bxTeleStat.setWordWrap(True)
         h.addWidget(self.bxTeleStat, 1)
+        h = row()
+        h.addWidget(lab("STAR CITIZEN FOLDER", "cfghint"), 0)
+        self.scFolderNow = lab("-", "cfghint")
+        self.scFolderNow.setWordWrap(True)
+        h.addWidget(self.scFolderNow, 5)
+        h = row()
+        self.scFolder = QLineEdit()
+        self.scFolder.setPlaceholderText("Or type the folder, e.g. D:\\Games\\Roberts Space Industries\\StarCitizen")
+        h.addWidget(self.scFolder, 4)
+        b = Btn("SAVE")
+        b.clicked.connect(self.save_sc_folder)
+        h.addWidget(b, 1)
+        b = Btn("BROWSE", "cyan")
+        b.clicked.connect(lambda: self.sc_folder_action({"action": "browse"}))
+        h.addWidget(b, 1)
+        b = Btn("RESET TO AUTO")
+        b.clicked.connect(lambda: self.sc_folder_action({"action": "reset"}))
+        h.addWidget(b, 2)
+        h = row()
+        b = Btn("QUIT DASH", "off")
+        b.setToolTip("Stops the whole Dash: bridge, windows, OCR and overlays")
+        b.clicked.connect(self.d.on_quit_click)
+        h.addWidget(b, 1)
+        h.addWidget(lab("Stops the whole Dash (bridge, windows, OCR, overlays).", "cfghint"), 4)
+        if not hasattr(self, "_typing_fields"):
+            self._typing_fields = []
+        self.scFolder.setFocusPolicy(Qt.StrongFocus)
+        self.scFolder.installEventFilter(self)
+        self._typing_fields.append(self.scFolder)
+        h = row()
+        self.scFolderStat = lab("", "cfghint")
+        self.scFolderStat.setWordWrap(True)
+        h.addWidget(self.scFolderStat, 1)
+        self.load_sc_folder()
         v.addStretch(1)
         return w
 
@@ -2645,6 +2735,13 @@ class ConfigPanel(QFrame):
         if hasattr(self, "refresh_addons"):
             self.refresh_addons()
             self.d.extras_call("/api/demo", done=lambda res: self.d.apply_demo((res or {}).get("demo")))
+        try:
+            import config_layout
+            if not getattr(self, "_regrouped", False):
+                config_layout.install(self)
+            config_layout.open_default(self)
+        except Exception as e:
+            print("config layout:", type(e).__name__, e)
 
     def close_panel(self):
         self.hide()
@@ -5427,6 +5524,16 @@ class BfsBoard(QWidget):
 
 
 class NativeDash(QWidget):
+    def closeEvent(self, ev):
+        # the window X ends the whole Dash, not just this window
+        if getattr(self, "overlays", None) is not None:
+            try:
+                self.overlays.close_all()
+            except Exception:
+                pass
+        self.quit_all()
+        super().closeEvent(ev)
+
     def __init__(self, client: BridgeClient | None, geom=(0, 1440, 2560, 720), topmost=True, probe=False):
         if i18n is not None:
             i18n.set_language(_i18n_saved_pref())
@@ -5596,9 +5703,9 @@ class NativeDash(QWidget):
         self.mute.setObjectName("mute")
         self.mute.setFixedSize(88, 30)
         self.mute.clicked.connect(lambda: self.send({"type": "apex", "cmd": "mute", "on": not self.m.APEX.get("muted")}))
-        self.quitBtn = Btn("QUIT", cut=5.0)
+        self.quitBtn = Btn("QUIT DASH", cut=5.0)
         self.quitBtn.setObjectName("quitBtn")
-        self.quitBtn.setFixedSize(92, 30)
+        self.quitBtn.setFixedSize(120, 30)
         self.quitBtn.clicked.connect(self.on_quit_click)
         self.txOverlay = TxMissionOverlay(self)   # floating mission card disabled for now
         self.txOverlay.set_contract = lambda ct: None
@@ -6727,6 +6834,7 @@ class NativeDash(QWidget):
         iv.setContentsMargins(0, 0, 6, 0)
         iv.setSpacing(6)
         iv.addWidget(self.cfgDrawerSettings, 0)
+        self._trim_drawer_settings()
         iv.addLayout(self.configDrawerList, 0)
         iv.addStretch(1)
         sa = QScrollArea()
@@ -6747,6 +6855,7 @@ class NativeDash(QWidget):
         self._modes_list = QVBoxLayout()
         self._modes_list.setSpacing(8)
         self.modesDrawer.layout().addLayout(self._modes_list, 1)
+        self._add_ship_toggles_to_modes()
 
         app_ = QApplication.instance()
         if app_ is not None:
@@ -6838,9 +6947,33 @@ class NativeDash(QWidget):
                 w.hide()
                 w.deleteLater()
 
+    def _ensure_config_layout(self):
+        try:
+            import config_layout
+            if not getattr(self.config, "_regrouped", False):
+                config_layout.install(self.config)
+        except Exception as e:
+            print("config layout:", type(e).__name__, e)
+
+    def _drawer_toggle_overlays(self):
+        """Drawer quick toggle: hide every pop-out overlay, or bring back the ones that were on."""
+        mgr = getattr(self, "overlays", None)
+        if mgr is None:
+            return
+        if mgr.any_visible():
+            self._drawer_overlays_saved = [k for k in ov.KINDS if mgr.is_enabled(k)]
+            for k in self._drawer_overlays_saved:
+                mgr.set_enabled(k, False)
+        else:
+            for k in (getattr(self, "_drawer_overlays_saved", None) or list(ov.KINDS)):
+                mgr.set_enabled(k, True)
+
     def _open_config_section(self, key):
         self.set_drawer("config", False)
         self.config.open()
+        if key is None:
+            self.config.raise_()
+            return
         try:
             self.config.show_section(key)
         except Exception:
@@ -6851,29 +6984,31 @@ class NativeDash(QWidget):
         lay = self.configDrawerList
         self._clear_layout(lay)
         self.configDrawerBtns = {}
-        nav = getattr(self.config, "navBtns", {}) or {}
-        for key in nav:
-            src = nav[key][0]
-            label = self._CFG_LABELS.get(key) or src.text()
-            b = self._drawer_btn(label)
-            b.clicked.connect(lambda _=False, k=key: self._open_config_section(k))
-            lay.addWidget(b)
-            self.configDrawerBtns[key] = b
+        # Quick toggles only; everything else lives in the CONFIG panel (OPEN CONFIG).
+        self._ensure_config_layout()
+        if getattr(self, "drawerThemeBox", None) is None:
+            self.drawerThemeBox = self._build_drawer_theme()
+        lay.addWidget(self.drawerThemeBox)
+        self._refresh_drawer_theme()
         extras = []
         extras.append(("betty_mute", "BETTY: MUTED" if bool(self.m.APEX.get("muted")) else "BETTY: ON",
                        lambda: self.mute.click()))
-        extras.append(("afk", "AFK MACRO: ON" if getattr(self, "_afk_on", False) else "AFK MACRO",
+        mgr = getattr(self, "overlays", None)
+        if mgr is not None:
+            extras.append(("overlays", "POP-OUT OVERLAYS: SHOWN" if mgr.any_visible() else "POP-OUT OVERLAYS: HIDDEN",
+                           lambda: self._drawer_toggle_overlays()))
+        extras.append(("afk", "AFK MACRO: ON" if getattr(self, "_afk_on", False) else "AFK MACRO: OFF",
                        lambda: self.toggle_afk()))
-        extras.append(("rep", "SESSION / REP", lambda: self.toggle_session()))
-        if getattr(self, "orgPanel", None) is not None:
-            extras.append(("org", "ORG OPS", lambda: self.orgPanel.toggle()))
-        extras.append(("vg", "VG POI SEARCH", lambda: vg_open_browser(vg_open_url(self.vg))))
-        extras.append(("guide", "SETUP GUIDE", lambda: self.config.open_guide()))
         for key, label, fn in extras:
-            b = self._drawer_btn(label, 36)
-            b.clicked.connect(lambda _=False, f=fn: (self.set_drawer("config", False), f()))
+            b = self._drawer_btn(label, 44)
+            b.clicked.connect(lambda _=False, f=fn: (f(), self._rebuild_config_drawer()))
             lay.addWidget(b)
             self.configDrawerBtns[key] = b
+        ob = self._drawer_btn("OPEN CONFIG", 52)
+        ob.set_base("cyan")
+        ob.clicked.connect(lambda _=False: self._open_config_section(None))
+        lay.addWidget(ob)
+        self.configDrawerBtns["open"] = ob
 
     # ---- CONFIG drawer: relocated Speed Wall + countermeasure config + overlay opacity + BFS alarm
     THEME_COLS = 3          # 3 per row keeps 9+ themes readable in the 400 px CONFIG drawer
@@ -6912,6 +7047,7 @@ class NativeDash(QWidget):
         except Exception as ex:
             log(f"theme apply: {ex}")
         self._refresh_theme_buttons()
+        self._refresh_drawer_theme()
         note = getattr(self, "themeNote", None)
         if note is not None:
             note.setText("" if saved else "Applied, but could not save to native_dash.json")
@@ -7022,6 +7158,7 @@ class NativeDash(QWidget):
         self.themeNote.hide()
         v.addWidget(self.themeNote)
         self._refresh_theme_buttons()
+        self._refresh_drawer_theme()
 
         # Speed Wall
         head("SPEED WALL")
@@ -7128,6 +7265,63 @@ class NativeDash(QWidget):
         v.addLayout(r7)
         self._refresh_cfg_drawer_settings()
         return box
+
+    def _build_drawer_theme(self):
+        """Quick theme toggle for the side CONFIG drawer (the full theme row is in CONFIG > DISPLAY)."""
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(5)
+        h = lab("EDGE THEME", "h3")
+        h.setStyleSheet("color:#7fd8ff;font-size:13px;font-weight:900;letter-spacing:1px;")
+        v.addWidget(h)
+        tg = QGridLayout()
+        tg.setSpacing(6)
+        self.drawerThemeBtns = {}
+        ids = list(THM.choice_ids())
+        for i, tid in enumerate(ids):
+            b = Btn(THM.AUTO_LABEL if tid == THM.AUTO else THM.theme_label(tid), cut=6.0)
+            b.setObjectName("themeBtn")
+            b.setMinimumHeight(44)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            b.setStyleSheet('#themeBtn{font-size:16px;font-weight:900;letter-spacing:1px;}'
+                            '#themeBtn[st="cyan"]{color:#04121c;}')
+            b.clicked.connect(lambda _=False, t=tid: self.set_edge_theme(t))
+            tg.addWidget(b, i // 2, i % 2)
+            self.drawerThemeBtns[tid] = b
+        v.addLayout(tg)
+        self._refresh_drawer_theme()
+        return box
+
+    def _refresh_drawer_theme(self):
+        choice = getattr(self, "_theme_choice", THM.NAME)
+        for tid, b in (getattr(self, "drawerThemeBtns", None) or {}).items():
+            b.set_base("cyan" if tid == choice else "")
+
+    def _trim_drawer_settings(self):
+        """Side CONFIG drawer keeps only the theme grid; the other drawer settings move to CONFIG > ADVANCED."""
+        box = self.cfgDrawerSettings
+        lay = box.layout()
+        section = None
+        for i in range(lay.count()):
+            it = lay.itemAt(i)
+            w = it.widget()
+            if w is not None and isinstance(w, QLabel) and w.objectName() == "h3":
+                section = w.text().strip().upper()
+            if section is None or section == "EDGE THEME":
+                continue
+            if w is not None:
+                w.hide()
+            elif it.layout() is not None:
+                self._hide_layout_items(it.layout())
+
+    def _hide_layout_items(self, lay):
+        for i in range(lay.count()):
+            it = lay.itemAt(i)
+            if it.widget() is not None:
+                it.widget().hide()
+            elif it.layout() is not None:
+                self._hide_layout_items(it.layout())
 
     def _refresh_cfg_drawer_settings(self):
         if not hasattr(self, "bfsSepV"):
@@ -7418,6 +7612,26 @@ class NativeDash(QWidget):
             return self.view_mode()
         except Exception:
             return "FLIGHT"
+
+    def _add_ship_toggles_to_modes(self):
+        """SHIP TOGGLES left CONFIG; they are ship controls, so they live in the MODES (ship) drawer."""
+        cfg = getattr(self, "config", None)
+        page = None
+        if cfg is not None:
+            nav = getattr(cfg, "navBtns", {}) or {}
+            page = getattr(cfg, "shipPage", None)
+        if page is None:
+            return
+        try:
+            cfg.stack.removeWidget(page)
+        except Exception:
+            pass
+        page.setParent(self.modesDrawer)
+        self.modesDrawer.layout().addWidget(page, 0)
+        self.modesShipToggles = page
+        if page.layout() is not None:
+            page.layout().setContentsMargins(0, 10, 0, 0)   # clear of the last mode button
+        page.show()
 
     def _rebuild_modes_drawer(self):
         lay = self._modes_list
@@ -8696,7 +8910,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
 
     def _reset_quit(self):
         self._quit_armed = False
-        self.quitBtn.setText("QUIT")
+        self.quitBtn.setText("QUIT DASH")
         self.quitBtn.set_base("")
 
     def on_quit_click(self):
@@ -9632,8 +9846,19 @@ def main(argv=None):
     if a.snapshot:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     elif not single_instance():
-        log("already running")
+        log("already running - bringing the existing dash window to the front")
+        try:
+            import apex_instance
+            apex_instance.focus_dash_windows()
+        except Exception:
+            pass
         return 0
+    if not any(x == "--port" or x.startswith("--port=") for x in (sys.argv[1:] if argv is None else argv)):
+        try:
+            import apex_instance
+            a.port = apex_instance.current_port(Path(__file__).resolve().parent, a.port)
+        except Exception:
+            pass
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(True)

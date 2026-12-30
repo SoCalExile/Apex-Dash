@@ -35,13 +35,30 @@ def log(msg):
         f.write(time.strftime("%H:%M:%S ") + msg + "\n")
 
 
+def sc_channel_dir() -> Path:
+    """The Star Citizen channel folder in use (running game, saved folder, RSI Launcher libraries, drive scan)."""
+    try:
+        import scpaths
+        saved = None
+        try:
+            saved = json.loads((HERE / "launcher.json").read_text(encoding="utf-8-sig")).get("ptu_dir")
+        except Exception:
+            saved = None
+        best = scpaths.cache_discovered(HERE) if not saved else scpaths.best_channel_dir(saved)
+        if best:
+            return Path(best)
+    except Exception as e:
+        log(f"game folder discovery: {type(e).__name__}")
+    return Path(CFG["ptu_dir"])
+
+
 def ensure_telemetry():
     """5.0: the only switch that matters is user.cfg in the PTU folder:
            server.game.telemetry.enabled = 1
        (GRPC_CLIENT_SERVER_ENABLED is the pre-5.0 / 4.10 switch; on 5.0 it does nothing, so it is not written.)
        Note: CIG has the PTU local telemetry service switched off since 5.0.202.35026 (GameGlass: PTU = Disabled).
        The setting is read, but the gRPC service is not registered until CIG turns it back on."""
-    cfg = Path(CFG["ptu_dir"]) / "user.cfg"
+    cfg = sc_channel_dir() / "user.cfg"
     want = {"server.game.telemetry.enabled": "1"}
     try:
         text = cfg.read_text(encoding="utf-8", errors="ignore") if cfg.exists() else ""
@@ -62,10 +79,131 @@ def ensure_telemetry():
 def check_telemetry_log():
     """Read-only: True if the current PTU Game.log registered the local telemetry service."""
     try:
-        text = (Path(CFG["ptu_dir"]) / "Game.log").read_text(encoding="utf-8", errors="ignore")
+        text = (sc_channel_dir() / "Game.log").read_text(encoding="utf-8", errors="ignore")
         return "GameTelemetryService' registered" in text or "Local services server is running" in text
     except Exception:
         return False
+
+
+CHILDREN = []          # processes this launcher started (bridge, native dash, Edge app window)
+_EDGE_PROC = {"p": None}
+
+
+def _child_env():
+    env = dict(os.environ)
+    env["APEX_DASH_PARENT_PID"] = str(os.getpid())
+    env["APEX_DASH_JOB"] = "1"
+    return env
+
+
+def _track(p):
+    CHILDREN.append(p)
+    try:
+        import apex_lifecycle
+        apex_lifecycle.assign_to_job(p.pid)
+    except Exception:
+        pass
+    return p
+
+
+def quit_everything():
+    """QUIT DASH / launcher window closed: stop the bridge gracefully, then end anything left."""
+    try:
+        import apex_lifecycle
+        port = running_dash_port()
+        if port:
+            apex_lifecycle.request_bridge_shutdown(port)
+            apex_lifecycle.wait_port_closed(port, 5.0)
+    except Exception as e:
+        log(f"quit: graceful stop failed ({type(e).__name__})")
+    for p in list(CHILDREN):
+        try:
+            if p.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True,
+                                   creationflags=0x08000000)
+                else:
+                    p.terminate()
+        except Exception:
+            pass
+    log("quit: all Dash processes stopped")
+
+
+def _watch_children():
+    """If the dash window (native or Edge) was open and is then closed, quit everything."""
+    seen = False
+    gone_since = None
+    while True:
+        time.sleep(1.0)
+        b = CHILDREN_BRIDGE.get("p")
+        if b is not None and b.poll() is not None:
+            # QUIT DASH (native window / CONFIG) or the bridge stopped: end the rest and the launcher.
+            # UPDATE DASH restarts the bridge, so give a restarted bridge time to come back first.
+            back = False
+            for _ in range(45):
+                time.sleep(1.0)
+                if running_dash_port():
+                    back = True
+                    break
+            if back:
+                _adopt_restarted()
+                continue
+            log("bridge stopped - quitting everything")
+            quit_everything()
+            os._exit(0)
+        wins = [p for p in CHILDREN if p is not CHILDREN_BRIDGE.get("p")]
+        if not wins:
+            continue
+        alive = any(p.poll() is None for p in wins)
+        if os.name == "nt":
+            # Edge's starter process exits right away and hands off, so look for the window itself
+            try:
+                import apex_instance
+                alive = alive or bool(apex_instance.find_dash_windows())
+            except Exception:
+                pass
+        if alive:
+            seen, gone_since = True, None
+            continue
+        if seen:
+            gone_since = gone_since or time.time()
+            if time.time() - gone_since > 2.0:
+                log("dash window closed - quitting everything")
+                quit_everything()
+                os._exit(0)
+
+
+CHILDREN_BRIDGE = {"p": None}
+
+
+def _adopt_restarted():
+    """After UPDATE DASH restarted the Dash, track the new bridge / dash window processes."""
+    try:
+        import updater
+        found = updater.classify_processes(updater._ps_list_processes() if os.name == "nt" else updater._linux_list_processes(), HERE)
+    except Exception as e:
+        log(f"adopt after restart: {type(e).__name__}")
+        return
+    class _Pid:
+        def __init__(self, pid):
+            self.pid = pid
+        def poll(self):
+            try:
+                import apex_lifecycle
+                return None if apex_lifecycle.pid_alive(self.pid) else 0
+            except Exception:
+                return None
+        def terminate(self):
+            try:
+                os.kill(self.pid, 15)
+            except Exception:
+                pass
+    CHILDREN[:] = [p for p in CHILDREN if p.poll() is None]
+    for pid in found.get("bridge", []):
+        CHILDREN_BRIDGE["p"] = _track(_Pid(int(pid)))
+    for pid in list(found.get("native", [])) + list(found.get("edge", [])):
+        _track(_Pid(int(pid)))
+    log("adopted restarted Dash processes")
 
 
 def port_up(port):
@@ -76,19 +214,46 @@ def port_up(port):
         return False
 
 
+def _saved_ptu_dir():
+    """launcher.json "ptu_dir" only if the user (or discovery cache) saved one."""
+    try:
+        return json.loads((HERE / "launcher.json").read_text(encoding="utf-8-sig")).get("ptu_dir") or None
+    except Exception:
+        return None
+
+
+def dash_port() -> int:
+    """Port the running bridge uses (follows .runtime_port when 8765 was taken by another app)."""
+    try:
+        import apex_instance
+        return apex_instance.current_port(HERE, int(CFG["port"]))
+    except Exception:
+        return int(CFG["port"])
+
+
+def running_dash_port():
+    try:
+        import apex_instance
+        p, _who = apex_instance.find_running_dash(HERE, int(CFG["port"]))
+        return p
+    except Exception:
+        return int(CFG["port"]) if port_up(CFG["port"]) else None
+
+
 def start_bridge():
-    if port_up(CFG["port"]):
+    if running_dash_port():
         log("bridge already running")
         return
     py = venv_pythonw()
     out = open(HERE / "bridge.log", "a", encoding="utf-8")
     cmd = [str(py), str(HERE / "bridge.py"), "--port", str(CFG["port"])]
-    if CFG.get("ptu_dir"):
-        cmd.extend(["--ptu-dir", str(CFG["ptu_dir"])])
+    saved = _saved_ptu_dir()
+    if saved:
+        cmd.extend(["--ptu-dir", str(saved)])
     if CFG.get("ore_ocr", True):
         cmd.append("--ore-ocr")
-    subprocess.Popen(cmd, cwd=str(HERE),
-                     stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000)  # CREATE_NO_WINDOW
+    CHILDREN_BRIDGE["p"] = _track(subprocess.Popen(cmd, cwd=str(HERE), env=_child_env(),
+                     stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000))  # CREATE_NO_WINDOW
     log("bridge started" + (" (--ore-ocr)" if CFG.get("ore_ocr", True) else ""))
 
 
@@ -97,11 +262,11 @@ def open_edge_window():
     if not exe:
         log("msedge.exe not found")
         return
-    url = f"http://127.0.0.1:{CFG['port']}/?layout=edge&nosplash=1"
+    url = f"http://127.0.0.1:{dash_port()}/?layout=edge&nosplash=1"
     prof = HERE / "edge-profile"
-    subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--no-first-run",
+    _track(subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={prof}", "--no-first-run",
                       f"--window-position={CFG['edge_x']},{CFG['edge_y']}",
-                      f"--window-size={CFG['edge_w']},{CFG['edge_h']}"])
+                      f"--window-size={CFG['edge_w']},{CFG['edge_h']}"]))
     threading.Thread(target=pin_window, daemon=True).start()
 
 
@@ -134,12 +299,12 @@ def choose_window() -> str:
 
 
 def open_native_window():
-    args = [str(venv_pythonw()), str(HERE / "nativedash.py"), "--port", str(CFG["port"]),
+    args = [str(venv_pythonw()), str(HERE / "nativedash.py"), "--port", str(dash_port()),
             "--x", str(CFG["edge_x"]), "--y", str(CFG["edge_y"]), "--w", str(CFG["edge_w"]), "--h", str(CFG["edge_h"])]
     if not CFG.get("native_topmost", True):
         args.append("--no-topmost")
     out = open(HERE / "nativedash.log", "a", encoding="utf-8")
-    subprocess.Popen(args, cwd=str(HERE), stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000)
+    _track(subprocess.Popen(args, cwd=str(HERE), stdout=out, stderr=subprocess.STDOUT, creationflags=0x08000000))
     log("native dash window started (PySide6, never activated)")
 
 
@@ -216,7 +381,7 @@ def telemetry_toggle_window():
         log(f"telemetry toggle: {e}")
         return
     try:
-        extra = CFG.get("ptu_dir")
+        extra = _saved_ptu_dir() or str(sc_channel_dir())
         root = tk.Tk()
         root.title("Apex Dash - SC 5.0 Telemetry")
         root.configure(bg="#04080d")
@@ -370,7 +535,46 @@ def update_window():
         status = tk.Label(root, text="Your settings are always kept.", fg="#6d8aa5", bg=bg,
                           font=("Segoe UI", 9), wraplength=300, justify="center")
         status.pack(padx=18, pady=(2, 4))
-        tk.Button(root, text="CLOSE", width=12, command=root.destroy, bg="#0c2236", fg=fg).pack(pady=(0, 12))
+        # Star Citizen folder: shows the detected folder and lets the user point the Dash at it
+        tk.Frame(root, bg="#153a54", height=1).pack(fill="x", padx=14, pady=(4, 6))
+        tk.Label(root, text="STAR CITIZEN FOLDER", fg="#8fe3ff", bg=bg, font=("Segoe UI", 9, "bold")).pack()
+        sc_lbl = tk.Label(root, text="", fg="#9fc6e6", bg=bg, font=("Segoe UI", 8), wraplength=300, justify="center")
+        sc_lbl.pack(padx=14, pady=(0, 4))
+        sc_row = tk.Frame(root, bg=bg)
+        sc_row.pack(pady=(0, 4))
+
+        def sc_refresh(msg=""):
+            try:
+                import scpaths
+                txt = scpaths.folder_status(HERE).get("text", "")
+            except Exception:
+                txt = ""
+            sc_lbl.config(text=(txt + ("\n" + msg if msg else "")).strip())
+
+        def sc_browse():
+            try:
+                import scpaths
+                picked = scpaths.browse_dialog()
+                if not picked:
+                    return
+                res = scpaths.save_dir(picked, HERE)
+                sc_refresh(res.get("message", ""))
+            except Exception as e:
+                sc_refresh(f"Could not save ({type(e).__name__}).")
+
+        def sc_reset():
+            try:
+                import scpaths
+                res = scpaths.reset_dir(HERE)
+                sc_refresh(res.get("message", ""))
+            except Exception as e:
+                sc_refresh(f"Could not save ({type(e).__name__}).")
+
+        tk.Button(sc_row, text="BROWSE", width=12, command=sc_browse, bg="#0c2236", fg=fg).pack(side="left", padx=3)
+        tk.Button(sc_row, text="RESET TO AUTO", width=14, command=sc_reset, bg="#0c2236", fg=fg).pack(side="left", padx=3)
+        sc_refresh()
+        tk.Button(root, text="QUIT DASH", width=14, command=root.destroy, bg="#5a1420", fg="#ffd6dc").pack(pady=(0, 4))
+        tk.Label(root, text="Closing this window stops the whole Dash (bridge, windows, OCR).", bg=bg, fg="#9fc6e6").pack(pady=(0, 10))
         busy = {"on": False}
 
         def ui(fn):
@@ -460,8 +664,35 @@ def update_window():
         log(f"update window: {e}")
 
 
+_LAUNCHER_LOCK = None
+
+
 def main():
+    global _LAUNCHER_LOCK
     log("launch")
+    try:
+        import apex_instance
+        lk = apex_instance.InstanceLock(HERE, "Launcher")
+        if not lk.acquire():
+            # the shortcut was double-clicked: just show the dash that is already running
+            log("launcher already running - showing the existing dash")
+            p = running_dash_port()
+            if p:
+                apex_instance.request_show(p)
+            if not apex_instance.focus_dash_windows() and p and CFG.get("open_edge_window", True):
+                if choose_window() == "native":
+                    open_native_window()
+                else:
+                    open_edge_window()
+            return
+        _LAUNCHER_LOCK = lk
+    except Exception as e:
+        log(f"launcher single-instance check: {type(e).__name__}")
+    try:
+        import apex_lifecycle
+        apex_lifecycle.create_kill_on_close_job()
+    except Exception as e:
+        log(f"job object: {type(e).__name__}")
     launch_starcomms()
     launch_companion_apps()
     if CFG.get("telemetry_toggle_window", True):
@@ -470,7 +701,7 @@ def main():
     start_bridge()
     splash()
     for _ in range(60):
-        if port_up(CFG["port"]):
+        if running_dash_port():
             break
         time.sleep(0.5)
     if CFG.get("open_edge_window", True):
@@ -479,8 +710,16 @@ def main():
         else:
             open_edge_window()
             time.sleep(32)      # keep pinning the window while Edge settles
+    threading.Thread(target=_watch_children, daemon=True).start()
     if CFG.get("update_window", True):
-        update_window()         # stays open until closed; the Dash keeps running without it
+        update_window()         # closing this window quits the whole Dash
+    else:
+        while True:
+            time.sleep(2)
+            b = CHILDREN_BRIDGE.get("p")
+            if b is not None and b.poll() is not None:
+                break
+    quit_everything()
 
 
 if __name__ == "__main__":

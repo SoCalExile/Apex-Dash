@@ -93,25 +93,37 @@ def read_passphrase_xml(path: Path) -> str | None:
 
 
 def _running_sc_channel_dir() -> Path | None:
-    """Return the StarCitizen/<CHANNEL> folder for the currently running StarCitizen.exe on Windows."""
-    if sys.platform != "win32":
-        return None
+    """StarCitizen/<CHANNEL> folder of the running StarCitizen.exe (process snapshot, no PowerShell)."""
     try:
-        import subprocess
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command",
-             "(Get-CimInstance Win32_Process -Filter \"Name='StarCitizen.exe'\" | Select-Object -First 1).ExecutablePath"],
-            text=True, timeout=2.5, creationflags=0x08000000,
-        ).strip()
-        if out:
-            p = Path(out)
-            # ...\StarCitizen\LIVE\Bin64\StarCitizen.exe -> ...\StarCitizen\LIVE
-            if p.parent.name.lower() == "bin64":
-                return p.parent.parent
-            return p.parent
+        import scpaths
+        return scpaths.channel_dir_of_exe(scpaths.running_exe_path())
+    except Exception:
+        return None
+
+
+def _configured_sc_dir(args) -> str | None:
+    """--ptu-dir if given on the command line, else the folder saved in launcher.json (read fresh each time,
+    so a change in CONFIG takes effect without restarting the Dash)."""
+    v = getattr(args, "ptu_dir", None)
+    if v and getattr(args, "ptu_dir_cli", False):
+        return v
+    try:
+        import scpaths
+        saved = scpaths.read_saved_dir(HERE)
+        if saved:
+            return saved
     except Exception:
         pass
-    return None
+    return v or None
+
+
+def discovered_channel_dirs(args) -> list[tuple[Path, str]]:
+    try:
+        import scpaths
+        return scpaths.discover_channel_dirs(_configured_sc_dir(args))
+    except Exception as e:
+        log.debug("Star Citizen folder discovery failed: %s", type(e).__name__)
+        return []
 
 
 def _all_passphrase_candidates(args) -> list[tuple[str, str]]:
@@ -152,10 +164,23 @@ def _all_passphrase_candidates(args) -> list[tuple[str, str]]:
     add_dir(cfg_dir)
     for ch in ("PTU", "EPTU", "HOTFIX", "TECH-PREVIEW"):
         add_dir(base / ch, ch)
+    # 3. saved folder, RSI Launcher libraries and a scan of the fixed drives (custom install locations)
+    for d, how in discovered_channel_dirs(args):
+        add_dir(d, f"{d.name.upper()}, {how}")
 
     for d, tag in dirs:
         add(read_passphrase_xml(d / ATTRIBUTES_REL), f"attributes.xml ({tag})")
     return out
+
+
+def passphrase_files_found(args) -> bool:
+    """True if any known channel folder has an attributes.xml that contains a passphrase."""
+    return bool(_all_passphrase_candidates(args))
+
+
+NO_PASSPHRASE_HELP = ("Can't find Star Citizen's telemetry passphrase - make sure Game Telemetry is on "
+                      "(Settings > FOIP & Head Tracking > Game Telemetry), then restart Star Citizen. "
+                      "If Star Citizen is installed somewhere unusual, set its folder in CONFIG > SC 5.0 TELEMETRY.")
 
 
 def load_passphrase(args, attempt: int = 0) -> tuple[str | None, str]:
@@ -802,7 +827,10 @@ class GameLink:
                     if not self._passphrase or "no passphrase" in detail or "not ready" in detail:
                         # 5.0 startup race: the game has not written its passphrase yet - keep retrying quietly
                         self._refresh_passphrase()
-                        txt = "waiting for the game telemetry passphrase (Star Citizen still starting) - retrying"
+                        if passphrase_files_found(a):
+                            txt = "waiting for the game telemetry passphrase (Star Citizen still starting) - retrying"
+                        else:
+                            txt = NO_PASSPHRASE_HELP
                         lvl = "searching"
                     else:
                         self._refresh_passphrase(advance=True)
@@ -2298,9 +2326,113 @@ def make_app(hub: Hub) -> web.Application:
         port = int(getattr(getattr(hub, "args", None), "port", 8765) or 8765)
         url = f"http://{ips[0] if ips else '127.0.0.1'}:{port}/"
         local = f"http://127.0.0.1:{port}/"
+        fb = getattr(hub, "port_fallback_from", None)
+        note = "" if not fb else (f"Apex Dash is using port {port} this time, because another app is using {fb}. "
+                                  "If a tablet or phone was paired before, scan this QR code again.")
         return web.json_response({"url": url, "obs_url": local + "?obs=1", "obs_lan_url": url + "?obs=1",
+                                  "port": port, "default_port": 8765, "port_note": note,
                                   "svg": qr_svg.qr_svg(url), "matrix": qr_svg.qr_matrix(url)},
                                  headers={"Cache-Control": "no-store"})
+
+    async def whoami(request):
+        try:
+            version = (HERE / "VERSION").read_text(encoding="utf-8").strip()
+        except OSError:
+            version = ""
+        return web.json_response({"app": "apex-dash", "pid": os.getpid(), "root": str(HERE), "version": version,
+                                  "port": int(getattr(hub.args, "port", 8765) or 8765)},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def show_dash(request):
+        """A second launch asks the running Dash to bring its window to the front (loopback only)."""
+        peer = request.remote or ""
+        if peer not in ("127.0.0.1", "::1", "localhost"):
+            return web.json_response({"ok": False}, status=403)
+        try:
+            import apex_instance
+            n = await asyncio.to_thread(apex_instance.focus_dash_windows)
+        except Exception:
+            n = 0
+        return web.json_response({"ok": True, "windows": n})
+
+    async def setup_status(request):
+        """CONFIG > SETUP checklist: folder, Game Telemetry, phone/tablet address, Discord (plain status only)."""
+        import setup_checklist
+        import scpaths
+        import dash_extras
+        try:
+            folder = await asyncio.to_thread(scpaths.folder_status, HERE)
+        except Exception:
+            folder = {}
+        chans = []
+        try:
+            ex = getattr(hub, "extras", None)
+            if ex is not None:
+                chans = await asyncio.to_thread(dash_extras.telemetry_cfg_status, ex.extra_dir())
+        except Exception:
+            chans = []
+        st = hub.status if isinstance(hub.status, dict) else {}
+        live = st.get("level") == "live" and "DEMO" not in str(st.get("text") or "").upper()
+        ips = [ip for ip in lan_ips() if not ip.startswith("127.")]
+        port = int(getattr(getattr(hub, "args", None), "port", 8765) or 8765)
+        lan = f"http://{ips[0]}:{port}/" if ips else ""
+        q = {}
+        try:
+            if getattr(hub, "qrf", None) is not None:
+                q = hub.qrf.public_status()
+        except Exception:
+            q = {}
+        return web.json_response(setup_checklist.build(folder, chans, live, lan, q),
+                                 headers={"Cache-Control": "no-store"})
+
+    async def sc_folder_get(request):
+        import scpaths
+        st = await asyncio.to_thread(scpaths.folder_status, HERE)
+        found = await asyncio.to_thread(discovered_channel_dirs, hub.args)
+        st.update({"ok": True, "saved": scpaths.manual_dir(HERE) or "",
+                   "found": [{"channel": d.name, "path": str(d), "how": how} for d, how in found]})
+        return web.json_response(st, headers={"Cache-Control": "no-store"})
+
+    def _repoint_gamelog():
+        gl = getattr(hub, "gamelog", None)
+        if gl is not None:
+            try:
+                gl._settings_seen = None     # forces a re-discover on the next poll
+                gl.poll()
+            except Exception:
+                pass
+
+    async def sc_folder_post(request):
+        peer = request.remote or ""
+        if peer not in ("127.0.0.1", "::1", "localhost"):
+            return web.json_response({"ok": False, "message": "Set the Star Citizen folder on the Dash PC."}, status=403)
+        import scpaths
+        body = await _body(request)
+        body = body if isinstance(body, dict) else {}
+        action = str(body.get("action") or "save")
+        if action == "reset":
+            res = await asyncio.to_thread(scpaths.reset_dir, HERE)
+        else:
+            path = str(body.get("path") or "").strip()
+            if action == "browse":
+                picked = await asyncio.to_thread(scpaths.browse_dialog, path or None)
+                if not picked:
+                    st = await asyncio.to_thread(scpaths.folder_status, HERE)
+                    st.update({"ok": False, "message": "No folder picked."})
+                    return web.json_response(st)
+                path = picked
+            res = await asyncio.to_thread(scpaths.save_dir, path, HERE)
+        if res.get("ok"):
+            gl = getattr(hub, "game_link", None)
+            if gl is not None:
+                try:
+                    gl._refresh_passphrase()
+                except Exception:
+                    pass
+            await asyncio.to_thread(_repoint_gamelog)
+        st = await asyncio.to_thread(scpaths.folder_status, HERE)
+        st.update(res)
+        return web.json_response(st)
 
     async def demo_get(request):
         d = getattr(hub, "demo", None)
@@ -2626,6 +2758,11 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_post("/api/open-folder/maps", open_maps_folder)
     app.router.add_post("/api/launch/config", launch_config)
     app.router.add_get("/api/lan-info", lan_info)
+    app.router.add_get("/api/whoami", whoami)
+    app.router.add_post("/api/show-dash", show_dash)
+    app.router.add_get("/api/setup-status", setup_status)
+    app.router.add_get("/api/sc-folder", sc_folder_get)
+    app.router.add_post("/api/sc-folder", sc_folder_post)
     app.router.add_get("/api/lan-qr", lan_info)
     async def betty_sound(request):
         """CONFIG > BETTY preview for browser clients: the current voice's clip with the active VOICE FX applied."""
@@ -3001,6 +3138,7 @@ async def nav_autoping_loop(hub: "Hub"):
 async def main_async(args):
     hub = Hub()
     hub.meta = {"bridge": "sc-dash 1.1", "game": f"{args.game_host}:{args.game_port}"}
+    hub.port_fallback_from = getattr(args, "port_fallback_from", None)
     hub.args = args
     try:
         from keysender import KeySender
@@ -3511,7 +3649,7 @@ async def main_async(args):
                 try:
                     _q = getattr(hub, "qrf", None)
                     if _q is not None and not demo:
-                        if _q.cfg.get("relay_url") and _q.cfg.get("relay_token") and now - getattr(hub, "_pin_inbox_at", 0.0) >= 5.0:
+                        if _q.relay_url and _q.cfg.get("relay_token") and now - getattr(hub, "_pin_inbox_at", 0.0) >= 5.0:
                             hub._pin_inbox_at = now
                             for rp in await asyncio.to_thread(_q.fetch_relay_pins):
                                 cp, _err = _qrfm_clean(rp)
@@ -3580,7 +3718,7 @@ def parse_args(argv=None):
     p.add_argument("--exe", help="read schema from this StarCitizen.exe instead of the running one")
     p.add_argument("--no-exe", action="store_true", default=True,
                    help="don't read the schema from StarCitizen.exe (default: enabled)")
-    p.add_argument("--ptu-dir", default=DEFAULT_PTU_DIR,
+    p.add_argument("--ptu-dir", default=None,
                    help="Star Citizen PTU folder (used to locate attributes.xml for the telemetry passphrase)")
     p.add_argument("--passphrase", help="5.0 Game Telemetry passphrase (or set SC_TELEMETRY_PASSPHRASE)")
     p.add_argument("--passphrase-file", help="path to Star Citizen attributes.xml containing GameTelemetryPassphrase")
@@ -3612,8 +3750,77 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
+_BRIDGE_LOCK = None
+
+
+def prepare_start(args, argv_list) -> int | None:
+    """Single instance + port choice. Returns an exit code if the bridge should not start, else None."""
+    global _BRIDGE_LOCK
+    import apex_instance as ai
+    explicit = any(a == "--port" or a.startswith("--port=") for a in argv_list)
+    lock = ai.InstanceLock(HERE)
+    if not lock.acquire():
+        # another bridge of this install is starting or running: give it a moment to open its port
+        port = None
+        for _ in range(20):
+            port, _who = ai.find_running_dash(HERE, args.port)
+            if port:
+                break
+            time.sleep(0.25)
+        print("Apex Dash is already running" + (f" (port {port})" if port else "") + ". Not starting a second copy.")
+        if port:
+            ai.request_show(port)
+        ai.focus_dash_windows()
+        return 0
+    _BRIDGE_LOCK = lock
+    choice = ai.choose_port(args.port, HERE)
+    for line in choice["notes"]:
+        print(line, flush=True)
+        log.info("%s", line)
+    if choice["action"] == "reuse":
+        if not choice.get("other_dash"):
+            ai.request_show(choice["port"])
+        ai.focus_dash_windows()
+        lock.release()
+        return 0
+    if choice["action"] == "none":
+        lock.release()
+        return 1
+    args.port = int(choice["port"])
+    args.port_fallback_from = int(choice["wanted"]) if args.port != int(choice["wanted"]) else None
+    ai.write_runtime_port(HERE, args.port)
+    return None
+
+
+def _install_exit_watchers():
+    """Bridge exits when its parent (launcher or start.bat console) goes away, and on console close."""
+    try:
+        import apex_lifecycle as lc
+    except Exception:
+        return
+    if os.environ.get("APEX_DASH_JOB") != "1":
+        # started from start.bat (no launcher job): own a job so the OCR worker dies with the bridge
+        lc.create_kill_on_close_job()
+
+    def stop(reason):
+        log.info("stopping: %s", reason)
+        try:
+            import apex_instance as _ai
+            _ai.clear_runtime_port(HERE)
+        except Exception:
+            pass
+        os._exit(0)   # OCR worker sees its stdin close and exits; the job object ends any leftover
+    try:
+        parent = int(os.environ.get("APEX_DASH_PARENT_PID") or os.getppid())
+    except ValueError:
+        parent = os.getppid()
+    lc.watch_parent(lambda: stop("parent process ended"), parent)
+    lc.install_console_close_handler(lambda: stop("console window closed"))
+
+
 def main(argv=None):
     args = parse_args(argv)
+    args.ptu_dir_cli = bool(args.ptu_dir)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     if args.verbose is False:
@@ -3631,14 +3838,28 @@ def main(argv=None):
         s = schema_from_exe(exe, save=True)
         print(s.describe() if s else "no schema found")
         return 0
+    argv_list = list(sys.argv[1:] if argv is None else argv)
+    code = prepare_start(args, argv_list)
+    if code is None:
+        _install_exit_watchers()
+    if code is not None:
+        return code
     try:
         asyncio.run(main_async(args))
     except KeyboardInterrupt:
         print("stopped")
     except OSError as e:
         print(f"Could not start web server on {args.host}:{args.port}: {e}")
-        print("Is another copy already running? Try:  start.bat --port 8766")
+        print("Another app may have taken that port. Close it and start Apex Dash again.")
         return 1
+    finally:
+        try:
+            import apex_instance as ai
+            ai.clear_runtime_port(HERE)
+            if _BRIDGE_LOCK is not None:
+                _BRIDGE_LOCK.release()
+        except Exception:
+            pass
     return 0
 
 

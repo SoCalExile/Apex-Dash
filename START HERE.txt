@@ -17,7 +17,7 @@ New here? Follow these steps in order. More help: GUIDE.md (in this folder).
 
 CONNECT A SCREEN (same Wi-Fi as the PC, not a guest network)
 - iPhone / iPad: open Safari, type the address (ends in :8765/).
-  Or point the Camera at the QR code in CONFIG > PAIRING & OVERLAY on the PC.
+  Or point the Camera at the QR code in CONFIG > SETUP > PHONE / TABLET on the PC.
   Then tap Share (square with an arrow) > Add to Home Screen.
 - Android: open Chrome, type the address or scan the QR code.
   Then tap the three-dot menu > Add to Home screen / Install app.
@@ -33,6 +33,10 @@ TELEMETRY PROBLEMS
   and RESTART Star Citizen.
 - "passphrase rejected": turn Game Telemetry off and on again, apply,
   and restart Star Citizen.
+- "Can't find Star Citizen's telemetry passphrase": the dash finds
+  Star Citizen by itself. If it can't, set CONFIG > SETUP >
+  STAR CITIZEN FOLDER and restart the dash.
+- Port 8765 busy, or started twice: the dash handles both by itself.
 
 UPDATING
 Start the dash with the "Apex Dash" desktop shortcut. In the small "Apex Dash"

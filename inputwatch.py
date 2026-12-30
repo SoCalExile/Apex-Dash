@@ -97,6 +97,14 @@ def find_actionmaps(cfg_path: str = "") -> Path | None:
     if cfg_path:
         p = Path(cfg_path)
         return p if p.is_file() else None
+    try:
+        import scpaths
+        for d, _how in scpaths.discover_channel_dirs(scpaths.read_saved_dir()):
+            p = d / "user" / "client" / "0" / "Profiles" / "default" / "actionmaps.xml"
+            if p.is_file():
+                return p
+    except Exception:
+        pass
     for ch in ("LIVE", "PTU", "HOTFIX", "EPTU", "TECH-PREVIEW"):
         for pat in DEFAULT_ACTIONMAPS:
             for drive in "CDEFGH":

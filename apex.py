@@ -309,10 +309,10 @@ def scale_wav(data: bytes, volume: int) -> bytes:
 
 
 # Betty voices. Every voice lives in sounds/<voice>/standard/<id>.wav (16000 Hz mono 16-bit).
-# Hornet (F/A-18) is the default; a saved betty.json naming a removed voice falls back to it.
+# Apex (internal key "aegis") is the default for new installs; a saved betty.json naming a removed voice falls back to it.
 VOICES = {
     "hornet": "Hornet (F/A-18)",
-    "aegis": "Aegis (Deep AI)",
+    "aegis": "Apex",
     "viper": "Viper (F-16)",
     "rita": "Rita (Su-27)",
     "typhoon": "Typhoon (RAF)",
@@ -322,7 +322,9 @@ VOICES = {
     "wso": "WSO",
 }
 PACKS = ("standard",)   # Unhinged pack removed; old "unhinged" settings fall back to standard
-DEFAULT_VOICE = "hornet"   # default Betty voice
+DEFAULT_VOICE = "aegis"   # default Betty voice for new installs (shown as "Apex")
+DEFAULT_FX = ["bass", "robot", "shimmer", "reverb"]   # default FX layers for new installs (canonical order)
+VOICE_ALIASES = {"apex": "aegis"}   # accepted names for the Apex voice
 
 
 def sound_file(folder: Path, aid: str, pack: str = "standard", voice: str = DEFAULT_VOICE) -> Path:
@@ -1016,8 +1018,14 @@ class Betty:
             self.cfg["preset"] = "custom" if self.cfg["disabled"] else "all"
         if self.cfg.get("pack") not in PACKS:
             self.cfg["pack"] = "standard"
+        v = self.cfg.get("voice")
+        if isinstance(v, str) and v.strip().lower() in VOICE_ALIASES:
+            self.cfg["voice"] = VOICE_ALIASES[v.strip().lower()]
         if self.cfg.get("voice") not in VOICES:
             self.cfg["voice"] = DEFAULT_VOICE
+        if not isinstance(loaded, dict) or not loaded or "voice" not in loaded:
+            if not isinstance(loaded, dict) or "fx" not in loaded:
+                self.cfg["fx"] = list(DEFAULT_FX)   # new install (no betty.json, or no voice chosen yet)
         self.cfg["fx"] = normalize_fx(self.cfg.get("fx"))      # legacy "off"/"holo"/... strings migrate to a layer list
         self.cfg["pitch_st"] = normalize_pitch(self.cfg.get("pitch_st", 0))
         self.cfg["radr_chime"] = self.cfg.get("radr_chime", True) is not False
@@ -1080,6 +1088,8 @@ class Betty:
         return True
 
     def set_voice(self, voice) -> bool:
+        if isinstance(voice, str) and voice.strip().lower() in VOICE_ALIASES:
+            voice = VOICE_ALIASES[voice.strip().lower()]
         if voice not in VOICES:
             return False
         self.cfg["voice"] = voice

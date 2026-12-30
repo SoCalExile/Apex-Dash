@@ -146,3 +146,6 @@ uex_cache.json
 shard_history.json
 maps/*.png
 edge-profile/
+.runtime_port
+.runtime_port.tmp
+.bridge.lock

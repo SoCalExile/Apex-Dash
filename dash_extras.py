@@ -736,8 +736,7 @@ class VoiceEngine:
     def availability(self) -> tuple[bool, str]:
         missing = [m for m in ("vosk", "sounddevice") if importlib.util.find_spec(m) is None]
         if missing:
-            return False, ("offline voice not installed: pip install " + " ".join(missing) +
-                           " (in the dash .venv), then put a Vosk model folder at vosk-model")
+            return False, "Offline voice is not installed (optional). See SETUP GUIDE > ADD-ONS to add it."
         if self.model_path() is None:
             return False, "Vosk model folder not found: unzip a small Vosk model to vosk-model next to bridge.py"
         return True, "ready"
@@ -857,6 +856,13 @@ def sc_channel_dirs(extra_dir: str | None = None) -> list[Path]:
         if p.is_dir() and p not in out:
             out.append(p)
     roots += [Path(r) for r in SC_ROOTS]
+    try:   # custom install locations: RSI Launcher libraries and a scan of the fixed drives
+        import scpaths
+        for d, _how in scpaths.discover_channel_dirs(extra_dir or scpaths.read_saved_dir()):
+            if d not in out:
+                out.append(d)
+    except Exception:
+        pass
     for root in roots:
         for ch in ("LIVE", "PTU", "EPTU", "HOTFIX", "TECH-PREVIEW"):
             d = root / ch

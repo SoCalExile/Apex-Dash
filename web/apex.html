@@ -614,6 +614,45 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 #fpsView #fpsVitals .vb2 .l,#fpsView #fpsVitals .vb2 .v{display:block;min-width:0;max-width:100%;width:100%;white-space:nowrap;overflow:hidden;text-overflow:clip}
 #fpsView #fpsVitals .vb2 .l{letter-spacing:.06em}
 </style>
+<style id="cfgMenuCss">
+#cfgModal .dlg{width:min(1100px,96vw)}
+#addonsGuide{display:none !important}
+#cfgTabs{position:sticky;top:-10px;z-index:3;display:flex;gap:6px;background:#06111e;padding:6px 0;border-bottom:1px solid #1f4a6b;flex:0 0 auto}
+#cfgTabs .cfgTab{flex:1 1 0;min-width:0;height:46px;font-weight:900;letter-spacing:.06em;font-size:15px;padding:0 4px}
+#cfgTabs .cfgTab.on{background:#1f7a4d;color:#eafff2;border-color:#39c27a}
+.cfgPage{display:flex;flex-direction:column;gap:8px}
+.cfgSetupSummary{font-weight:900;letter-spacing:.08em;color:#7fd8ff;font-size:16px}
+.cfgCard{border:1px solid #1f4a6b;background:#071625;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.cfgCardTop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cfgCardTxt{flex:1 1 260px;min-width:0}
+.cfgCardTitle{font-weight:900;letter-spacing:.06em;color:#bfefff;font-size:16px}
+.cfgCardHelp{color:#8fb3c9;font-size:13px;margin-top:2px}
+.cfgCardBody{display:flex;flex-direction:column;gap:6px}
+.cfgCardBody .cfgrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cfgChip{flex:0 0 auto;min-width:150px;text-align:center;font-weight:900;font-size:14px;padding:8px 10px;border:1px solid}
+.cfgChip.ok{background:#0f3d25;color:#7ff0a8;border-color:#39c27a}
+.cfgChip.bad{background:#4a1420;color:#ff9aa8;border-color:#d0455a}
+.cfgChip.warn{background:#4a3a10;color:#ffd97a;border-color:#d0a040}
+#cfgSetupDiscord{flex:0 0 auto;height:44px;padding:0 14px}
+.cfgPairCol{flex:1 1 200px;min-width:0}
+#cfgPage_advanced .pairinfo{flex:0 0 auto}
+#cfgPage_setup #lanQr{flex:0 0 auto;width:130px;height:130px;background:#fff}
+#cfgPage_setup #lanQr svg{width:100%;height:100%}
+#cfgPage_setup .cfgCardBody{flex-direction:row;align-items:center;flex-wrap:wrap}
+.cfgVer{color:#8fb3c9;font-size:13px;margin-right:8px;white-space:nowrap}
+.cfgQuitRow{display:flex;align-items:center;gap:6px;margin-right:8px}
+.cfgQuitHelp{font-size:12px;color:#8fb3c9;max-width:150px;line-height:1.2}
+#cfgModal .dh{flex-wrap:wrap;gap:4px}
+@media (max-width:700px){
+  #cfgModal .dlg{width:100vw;max-height:100vh;height:100vh;padding:6px}
+  #cfgTabs .cfgTab{font-size:12px;height:42px;letter-spacing:0}
+  .cfgChip{min-width:0;font-size:13px;padding:6px 8px}
+  .cfgQuitHelp{display:none}
+  #cfgPage_setup .cfgin{min-width:0!important;flex:1 1 100%!important}
+  #cfgModal .row{flex-wrap:wrap}
+  #cfgModal .row button{flex:1 1 140px!important;width:auto!important}
+}
+</style>
 </head>
 <body>
 <div id="app" class="V-ALL">
@@ -810,7 +849,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
       <div class="addonHd"><span data-i18n="qrf.title">DISCORD QRF / MAYDAY</span><span class="addonDot" id="qrfDot">○ NOT SET UP</span></div>
       <div class="addonHint" data-i18n="qrf.hint">Connect Discord once through your org relay. A red QRF button then appears on the dash to call for help with your location.</div>
       <div class="addonSub" data-i18n="qrf.relay_title" style="font-weight:900;letter-spacing:.06em;color:#9fd8ff;margin-top:6px">ORG RELAY (RECOMMENDED)</div>
-      <div class="row"><input class="cfgin" id="qrfRelay" type="text" autocomplete="off" placeholder="Org Relay URL (from your Discord admin)" style="flex:5"><button class="on" id="qrfRelaySave" style="height:44px;flex:0 0 110px" data-i18n="act.save">SAVE</button><button class="cyan" id="qrfConnect" style="height:44px;flex:0 0 220px" data-i18n="qrf.connect">CONNECT DISCORD</button><button id="qrfDisconnect" style="height:44px;flex:0 0 150px;display:none" data-i18n="qrf.disconnect">DISCONNECT</button></div>
+      <div class="row"><input class="cfgin" id="qrfRelay" type="text" autocomplete="off" placeholder="Org Relay URL (from your Discord admin)" style="flex:5"><button class="on" id="qrfRelaySave" style="height:44px;flex:0 0 110px" data-i18n="act.save">SAVE</button><button id="qrfRelayDefault" style="height:44px;flex:0 0 190px;display:none">USE APEX DEFAULT</button><button class="cyan" id="qrfConnect" style="height:44px;flex:0 0 220px" data-i18n="qrf.connect">CONNECT DISCORD</button><button id="qrfDisconnect" style="height:44px;flex:0 0 150px;display:none" data-i18n="qrf.disconnect">DISCONNECT</button></div>
       <div class="addonStat" id="qrfRelayStat" style="user-select:text;-webkit-user-select:text"></div>
       <div class="addonSub" data-i18n="qrf.webhook_title" style="font-weight:900;letter-spacing:.06em;color:#6d8aa5;margin-top:6px">DIRECT WEBHOOK (TESTING / SOLO)</div>
       <div class="row"><input class="cfgin" id="qrfUrl" type="password" autocomplete="off" placeholder="Discord webhook URL" style="flex:3"><input class="cfgin" id="qrfRole" type="text" inputmode="numeric" placeholder="@QRF Role ID (optional)" style="flex:2"><input class="cfgin" id="qrfCall" type="text" placeholder="Callsign (optional)" style="flex:2"></div>
@@ -831,6 +870,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
       <div class="pairinfo">
         <div class="cfghint2" data-i18n="pair.scan">Scan with a tablet or phone to open Dash</div>
         <div class="pairurl" id="lanUrl">—</div>
+        <div class="cfghint2" id="lanPortNote" style="display:none;color:#ffb62e;margin-top:6px"></div>
         <div class="cfghint2" style="margin-top:8px" data-i18n="pair.obs">OBS Browser Source (transparent overlay)</div>
         <div class="pairrow"><span class="pairurl" id="obsUrl">—</span><button id="obsCopy" style="height:40px;width:100px" data-i18n="pair.copy">COPY</button></div>
         <div class="cfghint2" data-i18n="pair.obs_hint">Add a Browser Source in OBS and paste this URL. Add &amp;view=flight or &amp;panel=shields to show just one view.</div>
@@ -857,6 +897,10 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
     <div class="h"><span data-i18n="cfg.telemetry">STAR CITIZEN 5.0 TELEMETRY</span></div>
     <div class="cfgrow"><button id="tcOn" class="cyan" style="height:46px;flex:1">ENABLE SC 5.0 TELEMETRY (user.cfg)</button><button id="tcOff" style="height:46px;width:130px">DISABLE</button><button id="acEn" style="height:46px;width:230px">TELEMETRY ACTIONS: ON</button></div>
     <div class="small" id="tcStat"></div>
+    <div class="cfgrow" style="margin-top:6px"><label>STAR CITIZEN FOLDER</label><span class="pairurl" id="scFolderNow" style="flex:1">—</span></div>
+    <div class="cfgrow"><input class="cfgin" id="scFolder" type="text" style="flex:1;min-width:220px" placeholder="Or type the folder, e.g. D:\Games\Roberts Space Industries\StarCitizen"><button id="scFolderSave" style="height:42px;width:100px">SAVE</button><button id="scFolderBrowse" class="cyan" style="height:42px;width:110px">BROWSE</button><button id="scFolderReset" style="height:42px;width:160px">RESET TO AUTO</button></div>
+    <div class="cfgrow" id="quitDashRow" hidden><button id="quitDashBtn" style="height:42px;width:160px;background:#5a1420;color:#ffd6dc">QUIT DASH</button><span class="pairurl">Stops the whole Dash on this PC (bridge, windows, OCR, overlays).</span></div>
+    <div class="small" id="scFolderStat"></div>
     <div class="small">Classic dashboard: <a href="/classic" style="color:#8fd3ff">/classic</a></div>
   </div></div>
 </div>
@@ -1064,7 +1108,7 @@ $("thr").onchange=function(){ send({type:"apex",cmd:"wall_threshold",value:this.
 $("mute").onclick=function(){ send({type:"apex",cmd:"mute",on:!APEX.muted}); };
 $("cfgMute").onclick=$("mute").onclick;
 // ---------------- CONFIG > BETTY: voice picker + VOICE FX (played on the PC; TEST previews on the PC and here)
-var BETTY_VOICES=[["hornet","HORNET (F/A-18)"],["aegis","AEGIS (DEEP AI)"],["viper","VIPER (F-16)"],["rita","RITA (SU-27)"],["typhoon","TYPHOON (RAF)"],["gpws","GPWS (HEAVY)"],["warthog","WARTHOG (A-10)"],["dry_ai","DRY AI"],["wso","WSO"]];
+var BETTY_VOICES=[["aegis","APEX"],["hornet","HORNET (F/A-18)"],["viper","VIPER (F-16)"],["rita","RITA (SU-27)"],["typhoon","TYPHOON (RAF)"],["gpws","GPWS (HEAVY)"],["warthog","WARTHOG (A-10)"],["dry_ai","DRY AI"],["wso","WSO"]];
 var bettyPreview=null;
 function bettyState(){ return (APEX&&APEX.betty)||{}; }
 var BETTY_FX_ORDER=["deep","bass","robot","shimmer","comms","reverb"];
@@ -1107,7 +1151,7 @@ function bettyPitchSend(v){ v=bettyPitchNorm(v); if($("cfgBettyPitch")) $("cfgBe
   if($("cfgBettyFxTest")) $("cfgBettyFxTest").onclick=function(){ send({type:"apex",cmd:"test_voice",id:"calibrated"}); bettyPreviewPlay(); };
 })();
 function renderBettyCfg(){
-  var b=bettyState(), voice=b.voice||"hornet", fx=bettyFxList(b.fx);
+  var b=bettyState(), voice=b.voice||"aegis", fx=bettyFxList(b.fx);
   Array.prototype.forEach.call(document.querySelectorAll("#cfgBettyVoice [data-voice]"),function(el){ var on=el.getAttribute("data-voice")===voice; el.classList.toggle("on",on); el.classList.toggle("cyan",on); });
   Array.prototype.forEach.call(document.querySelectorAll("#cfgBettyFx [data-fx]"),function(el){ var on=fx.indexOf(el.getAttribute("data-fx"))>=0; el.classList.toggle("on",on); el.classList.toggle("cyan",on); });
   var s=$("cfgBettyPitch");
@@ -1126,6 +1170,7 @@ function setQrf(q){ if(!q||typeof q!=="object") return; for(var k in q) QRF[k]=q
   if($("qrfAutoping")){ var apOn=QRF.mayday_autoping!==false; $("qrfAutoping").textContent=tr("qrf.autoping","AUTO-PING LOCATION ON MAYDAY")+": "+(apOn?tr("state.on","ON"):tr("state.off","OFF")); $("qrfAutoping").className=apOn?"on":""; }
   if($("qrfClear")) $("qrfClear").style.display=QRF.webhook_masked?"":"none";
   if($("qrfRelay") && QRF.relay_url && !$("qrfRelay").value && document.activeElement!==$("qrfRelay")) $("qrfRelay").value=QRF.relay_url;
+  if($("qrfRelayDefault")) $("qrfRelayDefault").style.display = QRF.relay_is_default ? "none" : "";
   var rc=!!QRF.relay_connected, rs=$("qrfRelayStat");
   if($("qrfDisconnect")) $("qrfDisconnect").style.display=rc?"":"none";
   if(rs){ if(rc){ rs.style.color="#3dff9a"; rs.style.fontWeight="900"; rs.textContent=tr("qrf.connected_as","CONNECTED AS")+" "+(QRF.discord_user||"Discord")+" \u2713"; }
@@ -1288,6 +1333,7 @@ function qrfRelaySaveThen(cb){ var el=$("qrfRelay"), typed=el?el.value.trim():""
   if(typed && typed.replace(/\/+$/,"")!==(QRF.relay_url||"")) post("/api/qrf/config",{relay_url:typed}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf); cb(j); });
   else cb({ok:true}); }
 if($("qrfAutoping")) $("qrfAutoping").onclick=function(){ post("/api/qrf/config",{mayday_autoping:QRF.mayday_autoping===false}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf); }); };
+if($("qrfRelayDefault")) $("qrfRelayDefault").onclick=function(){ post("/api/qrf/config",{relay_url:""}).then(function(j){ j=j||{}; if(j.qrf){ setQrf(j.qrf); if($("qrfRelay")) $("qrfRelay").value=QRF.relay_url||""; } $("qrfRelayStat").textContent="Using the Apex Org Relay. Tap CONNECT DISCORD."; }); };
 if($("qrfRelaySave")) $("qrfRelaySave").onclick=function(){ post("/api/qrf/config",{relay_url:$("qrfRelay").value.trim()}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf);
   if(!j.ok) $("qrfRelayStat").textContent=j.error||"Save failed"; else if(!QRF.relay_connected) $("qrfRelayStat").textContent=tr("qrf.saved_ok","Saved."); }); };
 if($("qrfConnect")) $("qrfConnect").onclick=function(){ var local=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
@@ -2471,6 +2517,7 @@ function loadLanInfo(){
   fetch("/api/lan-info",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
     LAN=j||{}; if($("lanQr")) $("lanQr").innerHTML=LAN.svg||"";
     if($("lanUrl")) $("lanUrl").textContent=LAN.url||"—";
+    if($("lanPortNote")){ $("lanPortNote").textContent=LAN.port_note||""; $("lanPortNote").style.display=LAN.port_note?"":"none"; }
     if($("obsUrl")) $("obsUrl").textContent=LAN.obs_url||"—";
   }).catch(function(){});
 }
@@ -2624,6 +2671,40 @@ Array.prototype.forEach.call(document.querySelectorAll(".clog .sync"),function(b
     <div id="sessBody" style="flex:1;overflow:auto;font-size:14px;line-height:150%"></div>
   </div></div>
 <div id="emoteModal"><div id="emoteBox"><div class="eh"><span data-i18n="sys.emotes">EMOTES</span><span style="display:flex;gap:8px;align-items:center"><button id="emoteChat" style="min-width:128px;padding:0 12px" data-i18n="nav.chat_toggle" title="Toggle in-game chat (F12)">CHAT (F12)</button><button id="emoteClose" data-i18n="act.close">CLOSE</button></span></div><div id="emoteGroups"></div></div></div>
-<script src="/static/czmaps.js"></script>
+<script src="/static/czmaps.js">
+// ---- Star Citizen folder (CONFIG > STAR CITIZEN 5.0 TELEMETRY)
+function showScFolder(j, msg){
+  if(!j) return;
+  if($("scFolderNow")) $("scFolderNow").textContent=j.text||"—";
+  var s=$("scFolderStat"); if(s) s.textContent = msg || (j.mode==="manual" ? "Using the folder you picked. RESET TO AUTO lets the dash find it again." : "");
+}
+function loadScFolder(){
+  fetch("/api/sc-folder",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){ showScFolder(j); }).catch(function(){});
+}
+function scFolderPost(body){
+  var s=$("scFolderStat"); if(s) s.textContent="Working…";
+  fetch("/api/sc-folder",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+    .then(function(r){ return r.json(); }).then(function(j){ showScFolder(j, (j&&j.message)||""); if(j&&j.ok&&body.action!=="reset"&&$("scFolder")) $("scFolder").value=""; })
+    .catch(function(){ if(s) s.textContent="Could not save."; });
+}
+if($("scFolderSave")) $("scFolderSave").onclick=function(){ scFolderPost({action:"save", path:$("scFolder").value}); };
+if($("scFolderBrowse")) $("scFolderBrowse").onclick=function(){ scFolderPost({action:"browse"}); };
+if($("scFolderReset")) $("scFolderReset").onclick=function(){ scFolderPost({action:"reset"}); };
+if($("cfgBtn")) $("cfgBtn").addEventListener("click", function(){ loadScFolder(); });
+</script>
+<script>
+(function(){
+  var row=document.getElementById("quitDashRow"), b=document.getElementById("quitDashBtn");
+  if(!row||!b) return;
+  if(["127.0.0.1","localhost","::1"].indexOf(location.hostname)<0) return;  // only on the PC itself
+  row.hidden=false;
+  var armed=false;
+  b.onclick=function(){
+    if(!armed){armed=true;b.textContent="CONFIRM?";setTimeout(function(){armed=false;b.textContent="QUIT DASH";},3000);return;}
+    fetch("/api/shutdown",{method:"POST"}).then(function(){b.textContent="DASH STOPPED";}).catch(function(){b.textContent="DASH STOPPED";});
+  };
+})();
+</script>
+<script src="/static/config_menu.js"></script>
 </body>
 </html>

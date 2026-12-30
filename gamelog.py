@@ -164,7 +164,11 @@ class GameLogWatcher:
 
     def __init__(self, ptu_dir=None, player_name: str = "", poll_s: float = POLL_S, on_change=None,
                  clock=time.time):
+        self.ptu_dir = ptu_dir
         self.candidates = self._candidate_dirs(ptu_dir)
+        self._rediscover_s = 10.0          # while no Game.log is found, look for the game folder again every 10 s
+        self._last_discover = time.monotonic()
+        self._settings_seen = self._settings_stamp()
         self.player_name = str(player_name or "").strip()
         self._player_from_telemetry = bool(self.player_name)
         self.poll_s = float(poll_s)
@@ -214,7 +218,13 @@ class GameLogWatcher:
     @staticmethod
     def _candidate_dirs(ptu_dir) -> list[Path]:
         out: list[Path] = []
-        if ptu_dir:
+        manual = None
+        try:
+            import scpaths
+            manual = scpaths.manual_dir()
+        except Exception:
+            pass
+        if ptu_dir and not manual:
             d = Path(str(ptu_dir))
             if d.name.lower() == "bin64":
                 d = d.parent
@@ -224,7 +234,43 @@ class GameLogWatcher:
                 c = base / ch
                 if c not in out:
                     out.append(c)
+        try:   # manual folder, running game, saved folder, RSI Launcher libraries, drive scan
+            import scpaths
+            found = scpaths.discover_channel_dirs(str(ptu_dir) if ptu_dir else scpaths.read_saved_dir())
+            if manual:
+                out = [d for d, _ in found]      # manual choice overrides everything else
+            else:
+                for d, _how in found:
+                    if d not in out:
+                        out.append(d)
+        except Exception:
+            pass
         return out
+
+    def _settings_stamp(self):
+        try:
+            import scpaths
+            f = scpaths.HERE / "launcher.json"
+            return f.stat().st_mtime if f.exists() else 0
+        except Exception:
+            return 0
+
+    def _manual(self) -> bool:
+        try:
+            import scpaths
+            return bool(scpaths.manual_dir())
+        except Exception:
+            return False
+
+    def _running_log(self) -> Path | None:
+        try:
+            import scpaths
+            d = scpaths.channel_dir_of_exe(scpaths.running_exe_path())
+            if d is not None and (d / "Game.log").is_file():
+                return d / "Game.log"
+        except Exception:
+            pass
+        return None
 
     def find_log(self) -> Path | None:
         best, best_m = None, -1.0
@@ -309,7 +355,23 @@ class GameLogWatcher:
         return snap
 
     def _poll_locked(self) -> bool:
+        if not (self.path and self.path.exists()) and time.monotonic() - self._last_discover >= self._rediscover_s:
+            # the game may have been started after the Dash, or installed somewhere unusual
+            self._last_discover = time.monotonic()
+            self.candidates = self._candidate_dirs(self.ptu_dir)
         p = self.path if (self.path and self.path.exists()) else self.find_log()
+        stamp = self._settings_stamp()
+        if stamp != self._settings_seen:
+            self._settings_seen = stamp
+            self.candidates = self._candidate_dirs(self.ptu_dir)
+            if self.path is not None and self.path.parent not in self.candidates:
+                self._close()
+                self.path = None
+                p = self.find_log()
+        run = None if self._manual() else self._running_log()
+        if run is not None and (p is None or run != p):
+            p = run                      # prefer the channel of the game that is running now
+            self._close()
         if p is None:
             with self.lock:
                 self.log_found = False
