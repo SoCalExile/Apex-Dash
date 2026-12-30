@@ -31,7 +31,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QObject, QPoint, QRect, QRectF, QPointF, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen,
                            QPolygonF)
-from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                                QSlider, QVBoxLayout, QWidget)
 
 import dashmodel as dm
@@ -57,6 +57,16 @@ TITLES = {
     "power": "POWER",
     "target": "TARGET INTEL",
     "fpsmap": "FPS MINIMAP",
+}
+DESCRIPTIONS = {
+    "flight": "Speed, altitude and flight status",
+    "shields": "Shield faces and hull",
+    "annunciator": "Warning and status lights",
+    "combat": "Recent combat events",
+    "nav": "Heading and navigation compass",
+    "power": "Power for weapons, engines and shields",
+    "target": "Details about your current target",
+    "fpsmap": "Minimap while you are on foot",
 }
 DEFAULT_SIZE = {
     "flight": (380, 230),
@@ -176,7 +186,7 @@ def default_layout(screen: QRect | None = None) -> dict:
         "opacity": OPACITY_DEFAULT,
         "locked": False,
         "fps_map_auto_foot": False,
-        "overlays": {k: {"enabled": False, **default_geometry(k, i, screen)} for i, k in enumerate(KINDS)},
+        "overlays": {k: {"enabled": False, "chosen": True, **default_geometry(k, i, screen)} for i, k in enumerate(KINDS)},
     }
 
 
@@ -247,13 +257,36 @@ def sanitize_layout(data, screens=None, clamp_pos: bool = True) -> dict:
         out["opacity"] = clamp_opacity(data.get("opacity"))
     if "locked" in data:
         out["locked"] = bool(data.get("locked")) if isinstance(data.get("locked"), (bool, int)) else False
+    saved_chosen = False
+    for kind in KINDS:
+        src = (ov or {}).get(kind)
+        if isinstance(src, dict) and isinstance(src.get("chosen"), bool):
+            saved_chosen = True
+            break
+    any_enabled = False
+    for kind in KINDS:
+        src = (ov or {}).get(kind)
+        if isinstance(src, dict) and src.get("enabled") is True:
+            any_enabled = True
+            break
     for kind in KINDS:
         src = (ov or {}).get(kind)
         if not isinstance(src, dict):
+            # Older files can omit an overlay. Keep its position default and, when the
+            # file never stored choices, treat a missing overlay as chosen.
+            if not saved_chosen:
+                out["overlays"][kind]["chosen"] = True if not any_enabled else False
             continue
         cur = out["overlays"][kind]
         if isinstance(src.get("enabled"), bool):
             cur["enabled"] = src["enabled"]
+        if isinstance(src.get("chosen"), bool):
+            cur["chosen"] = src["chosen"]
+        elif not saved_chosen:
+            # Existing files used enabled as "shown last time". If any overlay was on,
+            # those are the ones the user was using. If all were off, the overlays were
+            # only hidden, so keep every overlay chosen and POP-OUT can bring them back.
+            cur["chosen"] = bool(cur["enabled"]) if any_enabled else True
         g = {k: src.get(k, cur[k]) for k in ("x", "y", "w", "h")}
         if clamp_pos:
             cur.update(clamp_geometry(kind, g, rects))
@@ -282,7 +315,7 @@ def export_payload(layout: dict, main_mode: str | None = None) -> dict:
     clean = sanitize_layout(layout, clamp_pos=False)
     out = {"schema": SCHEMA, "version": LAYOUT_VERSION, "opacity": clean["opacity"], "locked": clean["locked"],
            "fps_map_auto_foot": bool(clean.get("fps_map_auto_foot", False)),
-           "overlays": {k: {f: clean["overlays"][k][f] for f in ("enabled", "x", "y", "w", "h")} for k in KINDS}}
+           "overlays": {k: {f: clean["overlays"][k][f] for f in ("enabled", "chosen", "x", "y", "w", "h")} for k in KINDS}}
     mode = main_mode or (clean.get("main") or {}).get("mode")
     if isinstance(mode, str) and mode.upper() in ("FLIGHT", "MINING", "FPS", "NAV"):
         out["main"] = {"mode": mode.upper()}
@@ -1221,6 +1254,7 @@ class OverlayManager(QObject):
         self._save_timer.timeout.connect(self.save)
         self.last_status = ""
         self.update_count = 0
+        self.popped_out = any(self.is_enabled(k) for k in KINDS)
 
     # ---- windows
     def window(self, kind: str) -> OverlayWindow:
@@ -1242,13 +1276,74 @@ class OverlayManager(QObject):
     def is_enabled(self, kind: str) -> bool:
         return bool(self.layout["overlays"][kind]["enabled"])
 
+    def is_chosen(self, kind: str) -> bool:
+        if kind not in KINDS:
+            return False
+        return bool(self.layout["overlays"][kind].get("chosen", True))
+
+    def chosen_kinds(self) -> list[str]:
+        return [k for k in KINDS if self.is_chosen(k)]
+
+    def set_chosen(self, kind: str, on: bool):
+        """Remember whether the user wants this overlay. Does not move it."""
+        if kind not in KINDS:
+            return
+        on = bool(on)
+        self.layout["overlays"][kind]["chosen"] = on
+        if not on:
+            if kind in self.windows and self.windows[kind].isVisible():
+                self.windows[kind].hide()
+            self.layout["overlays"][kind]["enabled"] = False
+        elif self.popped_out:
+            self.set_enabled(kind, True)
+            return
+        self._changed()
+
+    def set_all_chosen(self, on: bool):
+        for k in KINDS:
+            self.layout["overlays"][k]["chosen"] = bool(on)
+        if not on:
+            self.popped_out = False
+            for k in KINDS:
+                self.layout["overlays"][k]["enabled"] = False
+                if k in self.windows:
+                    self.windows[k].hide()
+        elif self.popped_out:
+            for k in KINDS:
+                self.set_enabled(k, True)
+            return
+        self._changed()
+
+    def pop_out_chosen(self) -> bool:
+        """Show only the overlays the user chose. False when none are chosen."""
+        chosen = self.chosen_kinds()
+        if not chosen:
+            return False
+        self.popped_out = True
+        for k in KINDS:
+            self.set_enabled(k, k in chosen)
+        return True
+
+    def hide_popouts(self):
+        """Hide every pop-out overlay without forgetting which ones are chosen."""
+        self.popped_out = False
+        for k in KINDS:
+            self.layout["overlays"][k]["enabled"] = False
+            if k in self.windows:
+                self.windows[k].hide()
+        self._changed()
+
     def any_visible(self) -> bool:
         return any(self.is_enabled(k) for k in KINDS)
 
     def set_enabled(self, kind: str, on: bool):
         if kind not in KINDS:
             return
+        if on and not self.is_chosen(kind):
+            on = False
         self.layout["overlays"][kind]["enabled"] = bool(on)
+        if on:
+            self.popped_out = True
         if on:
             w = self.window(kind)
             g = clamp_geometry(kind, self.layout["overlays"][kind], self._screens)
@@ -1335,6 +1430,7 @@ class OverlayManager(QObject):
 
     def apply_layout(self, lay: dict):
         self.layout = sanitize_layout(lay, self._screens)
+        self.popped_out = any(self.is_enabled(k) and self.is_chosen(k) for k in KINDS)
         for k in KINDS:
             g = self.layout["overlays"][k]
             if self.is_enabled(k):
@@ -1432,28 +1528,75 @@ class _TBtn(QPushButton):
 
 
 class OverlayConfigPage(QWidget):
-    """CONFIG → OVERLAYS page: one-tap toggles for the six MFDs, lock, opacity, reset, export / import."""
+    """CONFIG → OVERLAYS page: choose which overlays POP-OUT should open."""
+
+    NONE_HINT = "No overlays are chosen. Turn at least one ON, then tap POP OUT."
 
     def __init__(self, manager: OverlayManager, dash=None, parent=None):
         super().__init__(parent)
         self.mgr = manager
         self.dash = dash
-        v = QVBoxLayout(self)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(8)
-        self.hint = QLabel(L("POP-OUT MFD OVERLAYS — float over Star Citizen (use borderless windowed)"))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea{background:transparent;border:none;} QScrollArea > QWidget > QWidget{background:transparent;}")
+        body = QWidget()
+        body.setStyleSheet("background:transparent;")
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        v = QVBoxLayout(body)
+        v.setContentsMargins(0, 0, 8, 0)
+        v.setSpacing(6)
+        self.hint = QLabel(L("Choose the overlays you want. POP OUT opens only the ones that are ON."))
         self.hint.setStyleSheet("color:#7fb4d4;font-weight:700;font-size:14px;")
+        self.hint.setWordWrap(True)
         v.addWidget(self.hint)
-        g = QGridLayout()
-        g.setSpacing(8)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        self.allOnBtn = _TBtn("ALL ON")
+        self.allOffBtn = _TBtn("ALL OFF")
+        self.popOutBtn = _TBtn("POP OUT")
+        self.allOnBtn.clicked.connect(lambda: self._all(True))
+        self.allOffBtn.clicked.connect(lambda: self._all(False))
+        self.popOutBtn.clicked.connect(self._pop_out)
+        for b in (self.allOnBtn, self.allOffBtn, self.popOutBtn):
+            b.setMinimumHeight(44)
+            actions.addWidget(b, 1)
+        v.addLayout(actions)
+
         self.kindBtns: dict[str, _TBtn] = {}
-        for i, k in enumerate(KINDS):
-            b = _TBtn(TITLES[k])
-            b.setMinimumHeight(64)
+        self.kindNames: dict[str, QLabel] = {}
+        self.kindDescs: dict[str, QLabel] = {}
+        for k in KINDS:
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            text = QVBoxLayout()
+            text.setSpacing(1)
+            text.setContentsMargins(0, 2, 0, 2)
+            name = QLabel(L(TITLES[k]))
+            name.setStyleSheet("color:#dff6ff;font-weight:900;font-size:15px;")
+            desc = QLabel(L(DESCRIPTIONS[k]))
+            desc.setStyleSheet("color:#7fb4d4;font-weight:600;font-size:12px;")
+            text.addWidget(name)
+            text.addWidget(desc)
+            row.addLayout(text, 1)
+            b = _TBtn("OFF")
+            b.setMinimumHeight(40)
+            b.setMinimumWidth(110)
             b.clicked.connect(lambda _=False, kk=k: self._toggle(kk))
-            g.addWidget(b, i // 3, i % 3)
+            row.addWidget(b, 0)
+            holder = QWidget()
+            holder.setLayout(row)
+            holder.setFixedHeight(54)
+            v.addWidget(holder)
             self.kindBtns[k] = b
-        v.addLayout(g, 3)
+            self.kindNames[k] = name
+            self.kindDescs[k] = desc
 
         h = QHBoxLayout()
         h.setSpacing(8)
@@ -1468,7 +1611,7 @@ class OverlayConfigPage(QWidget):
         h = QHBoxLayout()
         h.setSpacing(8)
         self.autoFootBtn = _TBtn("FPS MINIMAP: AUTO-SHOW ON FOOT")
-        self.autoFootBtn.setMinimumHeight(48)
+        self.autoFootBtn.setMinimumHeight(44)
         self.autoFootBtn.clicked.connect(self._auto_foot)
         h.addWidget(self.autoFootBtn, 2)
         self.autoFootStat = QLabel("")
@@ -1486,7 +1629,7 @@ class OverlayConfigPage(QWidget):
         self.opSlider.setSingleStep(2)
         self.opSlider.setPageStep(5)
         self.opSlider.setFocusPolicy(Qt.NoFocus)
-        self.opSlider.setMinimumHeight(36)
+        self.opSlider.setMinimumHeight(32)
         self.opSlider.valueChanged.connect(self._opacity)
         h.addWidget(self.opSlider, 6)
         self.opVal = QLabel("")
@@ -1504,18 +1647,39 @@ class OverlayConfigPage(QWidget):
         self.importBtn = _TBtn("IMPORT LAYOUT…")
         self.importBtn.clicked.connect(self._import)
         for b in (self.resetBtn, self.exportBtn, self.importBtn):
-            b.setMinimumHeight(52)
+            b.setMinimumHeight(44)
             h.addWidget(b, 1)
         v.addLayout(h, 1)
         self.status = QLabel("")
         self.status.setStyleSheet("color:#ffcf70;font-weight:700;font-size:14px;")
+        self.status.setWordWrap(True)
         v.addWidget(self.status)
         v.addStretch(1)
         manager.layoutChanged.connect(self.refresh)
         self.refresh()
 
     def _toggle(self, k):
-        self.mgr.toggle(k)
+        self.mgr.set_chosen(k, not self.mgr.is_chosen(k))
+
+    def _all(self, on):
+        self.mgr.set_all_chosen(on)
+        if not on:
+            self.status.setText(L("All overlays are OFF. POP OUT will remind you to choose one."))
+        else:
+            self.status.setText(L("All overlays are ON."))
+
+    def _pop_out(self):
+        if self.mgr.any_visible():
+            self.mgr.hide_popouts()
+            self.status.setText(L("Pop-out overlays hidden."))
+            return
+        if not self.mgr.pop_out_chosen():
+            self.status.setText(L(self.NONE_HINT))
+            dash = self.dash
+            if dash is not None and hasattr(dash, "toast"):
+                dash.toast(L(self.NONE_HINT))
+            return
+        self.status.setText(L("Popped out the overlays that are ON."))
 
     def _lock(self):
         self.mgr.set_locked(not self.mgr.layout["locked"])
@@ -1554,7 +1718,11 @@ class OverlayConfigPage(QWidget):
     def refresh(self):
         lay = self.mgr.layout
         for k, b in self.kindBtns.items():
-            b.set_on(bool(lay["overlays"][k]["enabled"]))
+            on = self.mgr.is_chosen(k)
+            b.set_on(on)
+            b.set_src("ON" if on else "OFF")
+        self.popOutBtn.set_src("HIDE OVERLAYS" if self.mgr.any_visible() else "POP OUT")
+        self.popOutBtn.set_on(self.mgr.any_visible())
         locked = bool(lay["locked"])
         self.lockBtn.set_on(locked)
         af = bool(lay.get("fps_map_auto_foot"))
@@ -1569,8 +1737,12 @@ class OverlayConfigPage(QWidget):
         self.opVal.setText(f"{pct}%")
 
     def retranslate(self):
-        self.hint.setText(L("POP-OUT MFD OVERLAYS — float over Star Citizen (use borderless windowed)"))
+        self.hint.setText(L("Choose the overlays you want. POP OUT opens only the ones that are ON."))
         self.opLbl.setText(L("OPACITY"))
-        for b in list(self.kindBtns.values()) + [self.lockBtn, self.resetBtn, self.exportBtn, self.importBtn]:
+        for k in KINDS:
+            self.kindNames[k].setText(L(TITLES[k]))
+            self.kindDescs[k].setText(L(DESCRIPTIONS[k]))
+        for b in list(self.kindBtns.values()) + [self.lockBtn, self.resetBtn, self.exportBtn, self.importBtn,
+                                                self.allOnBtn, self.allOffBtn, self.popOutBtn, self.autoFootBtn]:
             b.retranslate()
         self.refresh()

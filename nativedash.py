@@ -6968,17 +6968,15 @@ class NativeDash(QWidget):
             print("config layout:", type(e).__name__, e)
 
     def _drawer_toggle_overlays(self):
-        """Drawer quick toggle: hide every pop-out overlay, or bring back the ones that were on."""
+        """Drawer quick toggle: hide pop-out overlays, or open only the ones chosen in CONFIG."""
         mgr = getattr(self, "overlays", None)
         if mgr is None:
             return
         if mgr.any_visible():
-            self._drawer_overlays_saved = [k for k in ov.KINDS if mgr.is_enabled(k)]
-            for k in self._drawer_overlays_saved:
-                mgr.set_enabled(k, False)
-        else:
-            for k in (getattr(self, "_drawer_overlays_saved", None) or list(ov.KINDS)):
-                mgr.set_enabled(k, True)
+            mgr.hide_popouts()
+            return
+        if not mgr.pop_out_chosen():
+            self.toast(L("No overlays are chosen. Turn at least one ON in CONFIG → POP-OUT OVERLAYS."))
 
     def _open_config_section(self, key):
         self.set_drawer("config", False)
@@ -7699,6 +7697,8 @@ class NativeDash(QWidget):
         foot = self._fps_on_foot()
         if not foot:
             self._fps_map_auto_off = False          # leaving on-foot clears a manual "off" of the auto overlay
+        if hasattr(mgr, "is_chosen") and not mgr.is_chosen("fpsmap"):
+            return False
         if mgr.is_enabled("fpsmap"):
             return True
         auto = bool(mgr.layout.get("fps_map_auto_foot"))
@@ -7748,6 +7748,9 @@ class NativeDash(QWidget):
         if mgr is None:
             return False
         on = bool(on)
+        if on and hasattr(mgr, "is_chosen") and not mgr.is_chosen("fpsmap"):
+            self.toast(L("FPS MINIMAP is OFF in CONFIG → POP-OUT OVERLAYS."))
+            on = False
         mgr.layout["overlays"]["fpsmap"]["enabled"] = on
         if not on and bool(mgr.layout.get("fps_map_auto_foot")) and self._fps_on_foot():
             self._fps_map_auto_off = True

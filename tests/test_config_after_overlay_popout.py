@@ -39,10 +39,10 @@ def _flush(app):
 def _pop_out_from_config(dash):
     dash.cfgBtn.click()
     assert not dash.config.isHidden()
-    page = dash.config.overlayPage if hasattr(dash.config, "overlayPage") else None
-    for kind, btn in page.kindBtns.items():
-        if not dash.overlays.is_enabled(kind):
-            btn.click()
+    page = dash.config.overlayPage
+    page.allOnBtn.click()
+    if not dash.overlays.any_visible():
+        page.popOutBtn.click()
     assert all(dash.overlays.is_enabled(k) for k in page.kindBtns)
     dash.config.close_panel()
     assert dash.config.isHidden()
@@ -52,6 +52,7 @@ def test_overlay_update_skips_fpsmap_without_raising(dash, qt_app):
     import overlays as ov
     mgr = dash.overlays
     for kind in ov.KINDS:
+        mgr.set_chosen(kind, True)
         mgr.set_enabled(kind, True)
     _flush(qt_app)
     assert mgr.windows["fpsmap"].isVisible()
@@ -80,7 +81,9 @@ def test_config_opens_after_popout_from_config_screen(dash, qt_app):
 def test_drawer_reopens_after_overlay_quick_toggle(dash, qt_app):
     import overlays as ov
     for kind in ov.KINDS:
+        dash.overlays.set_chosen(kind, True)
         dash.overlays.set_enabled(kind, False)
+    dash.overlays.popped_out = False
     dash.configTab.click()
     _flush(qt_app)
     assert dash.configDrawer.isVisible()
