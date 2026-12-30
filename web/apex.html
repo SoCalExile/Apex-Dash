@@ -653,6 +653,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
   #cfgModal .row button{flex:1 1 140px!important;width:auto!important}
 }
 </style>
+<link rel="stylesheet" href="/static/setup_wizard.css">
 </head>
 <body>
 <div id="app" class="V-ALL">
@@ -2539,8 +2540,13 @@ function escHtml(t){ return String(t).replace(/[&<>"]/g, function(c){ return {"&
 function renderGuide(){
   var box=$("guideBody"); if(!box) return;
   if(!GUIDE){ box.innerHTML='<div class="cfghint2">…</div>'; return; }
-  box.innerHTML=(GUIDE.cards||[]).map(function(c, i){
+  var extra='<div class="gcard" id="guideWizardLinks" style="display:flex;flex-wrap:wrap;gap:10px">'+
+    '<button type="button" class="cyan" id="guideRerun" style="min-height:44px;padding:0 16px">'+escHtml(tr("wizard.rerun","RUN SETUP AGAIN"))+'</button>';
+  if(GUIDE.tester_invite) extra+='<a class="cyan" id="guideTesters" href="'+escHtml(GUIDE.tester_invite)+'" target="_blank" rel="noopener" style="min-height:44px;padding:8px 16px;display:inline-flex;align-items:center;text-decoration:none">'+escHtml(tr("wizard.join_testers","JOIN TESTERS DISCORD"))+'</a>';
+  extra+='</div>';
+  box.innerHTML=extra+(GUIDE.cards||[]).map(function(c, i){
     return '<div class="gcard"><div class="gt">'+(i+1)+' · '+escHtml(tr(c.key, c.title))+'</div><ol>'+(c.steps||[]).map(function(st){ return '<li>'+escHtml(st)+'</li>'; }).join("")+'</ol></div>'; }).join("");
+  var rb=$("guideRerun"); if(rb) rb.onclick=function(){ $("guideModal").classList.remove("open"); if(window.apexSetupWizard) window.apexSetupWizard.rerun(); };
   if($("guideTitle")) $("guideTitle").textContent=tr(GUIDE.title_key||"setup.title", GUIDE.title||"SETUP GUIDE");
 }
 function openGuide(){
@@ -2706,5 +2712,6 @@ if($("cfgBtn")) $("cfgBtn").addEventListener("click", function(){ loadScFolder()
 })();
 </script>
 <script src="/static/config_menu.js"></script>
+<script src="/static/setup_wizard.js"></script>
 </body>
 </html>

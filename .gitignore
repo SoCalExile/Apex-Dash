@@ -149,4 +149,5 @@ edge-profile/
 .runtime_port
 .runtime_port.tmp
 .dash_quit
+setup_wizard.json
 .bridge.lock

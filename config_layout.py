@@ -328,6 +328,12 @@ def install(cfg):
     # keybinds
     f, v, h = card_base(L("STAR CITIZEN KEYBINDS"), L("Copy your key bindings so the Dash buttons press the right keys."), "keybinds")
     h.addWidget(mkbtn("SYNC SC CONTROLS", lambda: (cfg.sync_controls(), QTimer.singleShot(2500, lambda: refresh_status(cfg))), "cyan"))
+    rerun_row = QHBoxLayout()
+    cfg.rerunWizardBtn = mkbtn("RUN SETUP AGAIN", lambda: __import__("setup_wizard_ui").rerun(cfg.d), "cyan")
+    cfg.rerunWizardBtn.setMinimumHeight(44)
+    rerun_row.addWidget(cfg.rerunWizardBtn)
+    rerun_row.addStretch(1)
+    sv.addLayout(rerun_row)
     sv.addStretch(1)
     setup_page = _scroll(setup)
 

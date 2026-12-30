@@ -24,8 +24,7 @@ GUIDE = [
     ]},
     {"id": "qrf", "key": "setup.qrf", "title": "DISCORD QRF / MAYDAY", "steps": [
         "The Apex Org Relay is already filled in, so there is nothing to paste.",
-        "In Dash CONFIG > ADD-ONS > DISCORD QRF / MAYDAY, tap CONNECT DISCORD and sign in with Discord.",
-        "Tap CONNECT DISCORD. On a tablet, open the link Dash shows in a browser on the Dash PC. Click Authorize on Discord.",
+        "In Dash CONFIG > ADD-ONS > DISCORD QRF / MAYDAY, tap CONNECT DISCORD once and sign in with Discord. On a tablet, open the link the Dash shows in a browser on the Dash PC, then click Authorize.",
         "When it says CONNECTED AS your name, tap SEND TEST ALERT and check that a green test message shows up.",
         "Testing or solo: you can instead paste a Discord webhook URL under DIRECT WEBHOOK and tap SAVE.",
         "A red QRF button now sits beside AFK. Tap it once, then tap CONFIRM QRF? within 5 seconds to send your location and call for help.",
@@ -44,4 +43,15 @@ GUIDE = [
 
 
 def guide() -> dict:
-    return {"title_key": "setup.title", "title": "SETUP GUIDE", "cards": [dict(c, steps=list(c["steps"])) for c in GUIDE]}
+    cards = [dict(c, steps=list(c["steps"])) for c in GUIDE]
+    try:
+        import setup_checklist
+        invite = setup_checklist.tester_invite()
+    except Exception:
+        invite = ""
+    out = {"title_key": "setup.title", "title": "SETUP GUIDE", "cards": cards,
+           "rerun_wizard": True}
+    if invite:
+        out["tester_invite"] = invite
+        out["tester_label"] = "JOIN TESTERS DISCORD"
+    return out

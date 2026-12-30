@@ -136,6 +136,16 @@
   var controls = grp("CONTROLS");
   if ($("syncBtn")) { var r = $("syncBtn").parentNode; c5.body.appendChild(r); }
   if ($("syncStatus")) c5.body.appendChild($("syncStatus"));
+  var again = el("button", "cyan", "RUN SETUP AGAIN");
+  again.id = "cfgRerunWizard";
+  again.style.minHeight = "44px";
+  again.style.marginTop = "8px";
+  again.onclick = function () {
+    var modal = $("cfgModal");
+    if (modal) modal.classList.remove("open");
+    if (window.apexSetupWizard) window.apexSetupWizard.rerun();
+  };
+  setup.appendChild(again);
 
   // ---------- DISPLAY
   putGroup("display", grp("LANGUAGE"));

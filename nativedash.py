@@ -9813,6 +9813,28 @@ class SetupGuideDialog(QFrame):
             body.setStyleSheet("color:#d6ecff;font-size:15px;border:0;")
             cv.addWidget(body)
             self.bv.insertWidget(self.bv.count() - 1, card)
+        self._add_guide_links(data)
+
+    def _add_guide_links(self, data):
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 4, 0, 0)
+        again = Btn(L("RUN SETUP AGAIN"), "cyan")
+        again.setMinimumHeight(44)
+        again.setMinimumWidth(240)
+        again.clicked.connect(lambda: __import__("setup_wizard_ui").rerun(self.d))
+        lay.addWidget(again)
+        invite = str((data or {}).get("tester_invite") or "")
+        if invite:
+            join = Btn(L("JOIN TESTERS DISCORD"), "cyan")
+            join.setMinimumHeight(44)
+            join.setMinimumWidth(280)
+            join.clicked.connect(lambda _=False, u=invite: QDesktopServices.openUrl(QUrl(u)))
+            lay.addWidget(join)
+        lay.addStretch(1)
+        self.bv.insertWidget(self.bv.count() - 1, row)
 
     def open(self):
         p = self.d
@@ -9902,6 +9924,11 @@ def main(argv=None):
     else:
         log(f"start (bridge {client.url})")
         w.show()
+        try:
+            import setup_wizard_ui
+            QTimer.singleShot(1200, lambda: setup_wizard_ui.maybe_show(w))
+        except Exception as e:
+            log(f"setup wizard not started: {e}")
     return app.exec()
 
 

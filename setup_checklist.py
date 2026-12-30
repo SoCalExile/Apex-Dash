@@ -7,6 +7,22 @@ opening on SETUP for members who never use Discord.
 """
 from __future__ import annotations
 
+import os
+
+# Invite for the Apex Dash testers Discord (bugs: #dash-bugs forum, and help).
+# Empty or REPLACE_ME hides the join step and links.
+TESTER_DISCORD_INVITE = "https://discord.gg/5wUKbwYUcw"
+
+
+def tester_invite() -> str:
+    """Real invite URL, or empty when it is still the placeholder. Env APEX_TESTER_DISCORD_INVITE overrides (tests/screenshots)."""
+    url = str(os.environ.get("APEX_TESTER_DISCORD_INVITE", TESTER_DISCORD_INVITE) or "").strip()
+    if not url or "REPLACE_ME" in url.upper():
+        return ""
+    if not url.lower().startswith(("https://", "http://")):
+        return ""
+    return url
+
 
 def _step(ok, chip, detail="", optional=False):
     return {"ok": bool(ok), "chip": chip, "detail": detail, "optional": bool(optional)}

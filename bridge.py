@@ -1691,6 +1691,9 @@ def make_app(hub: Hub) -> web.Application:
         await ws.prepare(request)
         native = False
         hub.clients.add(ws)
+        peer = str(request.remote or "")
+        if peer and peer not in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"):
+            hub.lan_client_seen = True
         await ws.send_str(json.dumps(hub.hello(), default=str))
         try:
             async for msg in ws:
@@ -2389,6 +2392,78 @@ def make_app(hub: Hub) -> web.Application:
         return web.json_response(setup_checklist.build(folder, chans, live, lan, q),
                                  headers={"Cache-Control": "no-store"})
 
+    async def setup_wizard_get(request):
+        """First-run wizard: whether to show it, plus live setup status."""
+        import setup_wizard
+        import setup_checklist
+        import scpaths
+        import dash_extras
+        try:
+            folder = await asyncio.to_thread(scpaths.folder_status, HERE)
+        except Exception:
+            folder = {}
+        chans = []
+        try:
+            ex = getattr(hub, "extras", None)
+            if ex is not None:
+                chans = await asyncio.to_thread(dash_extras.telemetry_cfg_status, ex.extra_dir())
+        except Exception:
+            chans = []
+        st = hub.status if isinstance(hub.status, dict) else {}
+        live = st.get("level") == "live" and "DEMO" not in str(st.get("text") or "").upper()
+        ips = [ip for ip in lan_ips() if not ip.startswith("127.")]
+        port = int(getattr(getattr(hub, "args", None), "port", 8765) or 8765)
+        lan = f"http://{ips[0]}:{port}/" if ips else ""
+        q = {}
+        try:
+            if getattr(hub, "qrf", None) is not None:
+                q = hub.qrf.public_status()
+        except Exception:
+            q = {}
+        status = setup_checklist.build(folder, chans, live, lan, q)
+        folder_found = bool((status.get("steps") or {}).get("folder", {}).get("ok"))
+        tele_on = bool((status.get("steps") or {}).get("telemetry", {}).get("ok"))
+        decision = await asyncio.to_thread(setup_wizard.should_show, HERE, folder_found, tele_on)
+        betty = {}
+        try:
+            raw = json.loads((HERE / "betty.json").read_text(encoding="utf-8-sig"))
+            if isinstance(raw, dict):
+                betty = {"voice": raw.get("voice"), "muted": bool(raw.get("muted", False))}
+        except Exception:
+            betty = {}
+        lan_client = bool(getattr(hub, "lan_client_seen", False))
+        invite = ""
+        try:
+            invite = setup_checklist.tester_invite()
+        except Exception:
+            invite = ""
+        decision.update({
+            "ok": True,
+            "status": status,
+            "lan_client": lan_client,
+            "betty": betty,
+            "complete": setup_wizard.step_completion(status, lan_client, betty.get("voice")),
+            "steps": setup_wizard.wizard_steps(invite),
+            "tester_invite": invite,
+        })
+        return web.json_response(decision, headers={"Cache-Control": "no-store"})
+
+    async def setup_wizard_post(request):
+        """Mark the first-run wizard finished (DONE, or closed after the last step)."""
+        import setup_wizard
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        if body.get("done", True):
+            res = await asyncio.to_thread(setup_wizard.mark_done, HERE)
+        else:
+            res = await asyncio.to_thread(setup_wizard.should_show, HERE)
+        res["ok"] = True
+        return web.json_response(res, headers={"Cache-Control": "no-store"})
+
     async def sc_folder_get(request):
         import scpaths
         st = await asyncio.to_thread(scpaths.folder_status, HERE)
@@ -2765,6 +2840,8 @@ def make_app(hub: Hub) -> web.Application:
     app.router.add_get("/api/whoami", whoami)
     app.router.add_post("/api/show-dash", show_dash)
     app.router.add_get("/api/setup-status", setup_status)
+    app.router.add_get("/api/setup-wizard", setup_wizard_get)
+    app.router.add_post("/api/setup-wizard", setup_wizard_post)
     app.router.add_get("/api/sc-folder", sc_folder_get)
     app.router.add_post("/api/sc-folder", sc_folder_post)
     app.router.add_get("/api/lan-qr", lan_info)
