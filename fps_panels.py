@@ -25,6 +25,22 @@ C_RED = "#ff3b4e"
 C_CYAN = "#28e0ff"
 
 LOW_FRAC = 0.25          # ring value (health) at or below this fraction pulses
+C_YELLOW = "#ffe14a"
+C_ORANGE = "#ff8c1a"
+
+
+def health_color(hp) -> str:
+    """HEALTH ring color by health fraction: green above 60%, yellow 40-60%, orange above 25% up to
+    40%, red at or below 25% (where the ring also pulses red)."""
+    if not isinstance(hp, (int, float)):
+        return C_MUTED.name()
+    if hp <= LOW_FRAC:
+        return C_RED
+    if hp < 0.40:
+        return C_ORANGE
+    if hp <= 0.60:
+        return C_YELLOW
+    return C_GREEN
 FOOT_MAYDAY = "HOLD MAYDAY · ON FOOT"
 FLASH_S = 6.0            # jurisdiction badge flash duration after a change
 ECG_FPS_MS = 33          # ~30 fps, only while the FPS view is visible and a heart rate is known
@@ -287,7 +303,7 @@ class VitalsRing(QWidget):
         p.setPen(QPen(QColor("#0d2236"), ring_w, Qt.SolidLine, Qt.FlatCap))
         p.drawArc(track, 0, 360 * 16)
         if isinstance(hp, (int, float)):
-            col = QColor(C_RED if hp <= LOW_FRAC else (C_AMBER if hp < 0.5 else C_CYAN))
+            col = QColor(health_color(hp))   # green > yellow > orange > red as health drops
             if low:
                 col = QColor(255, 59, 78, int(140 + 115 * pulse))
                 halo = QColor(255, 59, 78, int(30 + 70 * pulse))
@@ -296,7 +312,7 @@ class VitalsRing(QWidget):
             p.setPen(QPen(col, ring_w, Qt.SolidLine, Qt.FlatCap))
             p.drawArc(track, 90 * 16, -int(360 * 16 * max(0.0, min(1.0, hp))))
         p.setFont(QFont(mono, max(18, int(R * 0.52)), QFont.Bold))
-        p.setPen(QColor(C_RED) if low else (C_TEXT if isinstance(hp, (int, float)) else C_MUTED))
+        p.setPen(QColor(C_RED) if low else (QColor(health_color(hp)) if isinstance(hp, (int, float)) else C_MUTED))
         p.drawText(QRectF(cx - R, cy - R * 0.55, 2 * R, R * 0.8), Qt.AlignCenter, self._fmt_pct(hp))
         _lab(p, QRectF(cx - R, cy + R * 0.18, 2 * R, R * 0.32), "LOW HEALTH" if low else "HEALTH",
              max(8, int(R * (0.13 if low else 0.17))), Qt.AlignCenter, QColor(C_RED) if low else None,

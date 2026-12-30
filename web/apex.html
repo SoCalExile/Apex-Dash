@@ -604,6 +604,15 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 }
 @keyframes helmetFlash{0%,49%{background:linear-gradient(#7a0f1c,#4a0810);border-color:#ff3b4e;color:#fff;box-shadow:0 0 16px rgba(255,59,78,.85)}50%,100%{}}
 .fpsgrid button.helmetwarn{animation:helmetFlash .7s steps(1,end) infinite}
+/* Lower PILOT VITALS: fixed proportions and contained columns, with extra room for aUEC */
+#fpsView #fpsVitals .vbot{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,.95fr);gap:0 6px;min-width:0;width:100%}
+#fpsView #fpsVitals .vb2{min-width:0;width:100%;max-width:100%;overflow:hidden}
+#fpsView #fpsVitals .vb2:nth-child(1){min-width:84px}
+#fpsView #fpsVitals .vb2:nth-child(2){min-width:104px}
+#fpsView #fpsVitals .vb2:nth-child(3){min-width:62px}
+#fpsView #fpsVitals .vb2 + .vb2{padding-left:9px;padding-right:0}
+#fpsView #fpsVitals .vb2 .l,#fpsView #fpsVitals .vb2 .v{display:block;min-width:0;max-width:100%;width:100%;white-space:nowrap;overflow:hidden;text-overflow:clip}
+#fpsView #fpsVitals .vb2 .l{letter-spacing:.06em}
 </style>
 </head>
 <body>
@@ -1521,6 +1530,50 @@ function vitRow(label, f, base){
   var h=""; for(var i=0;i<24;i++) h+='<i'+(i<lit?' style="background:'+col+'"':'')+'></i>';
   return '<div class="vr"><span class="l">'+label+'</span><div class="vbar">'+h+'</div><span class="v" style="color:'+(f===null?"#5d84a6":col)+'">'+(f===null?"—":Math.round(f*100)+"%")+'</span></div>';
 }
+function fpsAuec(v){
+  if(typeof v!=="number"||!isFinite(v)) return "—";
+  var n=Math.round(v), a=Math.abs(n);
+  if(a<=999999) return n.toLocaleString();
+  var units=[[1e6,"M"],[1e9,"B"],[1e12,"T"],[1e15,"Q"]], i=0;
+  while(i<units.length-1 && a>=units[i+1][0]) i++;
+  var x=Math.round(a/units[i][0]*100)/100;
+  if(x>=1000 && i<units.length-1){ i++; x=Math.round(a/units[i][0]*100)/100; }
+  return (n<0?"-":"")+x.toLocaleString(undefined,{maximumFractionDigits:2})+units[i][1];
+}
+function fitVitalsAuec(){
+  var card=$("fpsVitals"); if(!card) return;
+  var cols=card.querySelectorAll(".vbot .vb2");
+  for(var i=0;i<cols.length;i++){
+    var c=cols[i], items=c.querySelectorAll(".l,.v");
+    for(var j=0;j<items.length;j++){
+      var e=items[j];
+      e.style.fontSize="";
+      var width=e.clientWidth;
+      if(!width || !document.createRange) continue;
+      var range=document.createRange(); range.selectNodeContents(e);
+      var cs=window.getComputedStyle(e), size=parseFloat(cs.fontSize);
+      var initial=size;
+      // Allow for rounding of clientWidth; keep a pixel free before the next column.
+      while(size>10 && range.getBoundingClientRect().width>width-1){
+        size-=1;
+        e.style.fontSize=size+"px";
+      }
+      if(size===initial) e.style.fontSize="";
+    }
+  }
+}
+var fpsVitalsLastHtml=null, fpsVitalsFitWidth=-1, fpsVitalsFitHeight=-1;
+function fitVitalsIfNeeded(){
+  var card=$("fpsVitals"); if(!card) return;
+  var w=card.clientWidth, h=card.clientHeight;
+  if(w===fpsVitalsFitWidth && h===fpsVitalsFitHeight) return;
+  fitVitalsAuec();
+  fpsVitalsFitWidth=w; fpsVitalsFitHeight=h;
+}
+window.addEventListener("resize",function(){ fpsVitalsFitWidth=-1; fitVitalsIfNeeded(); });
+window.addEventListener("load",function(){ fpsVitalsFitWidth=-1; fitVitalsIfNeeded(); });
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ fpsVitalsFitWidth=-1; fitVitalsIfNeeded(); });
+
 function vitCard(){
   var ix=num("actor.vitals.intoxication_level");
   // FPS revision 3: bottom band shows CRIMESTAT + aUEC (body temp / heart rate are in the VITALS card above)
@@ -1530,10 +1583,10 @@ function vitCard(){
   var ctxt=cs===null?"—":(Math.round(cs)+'<small>'+(cs>0?"WANTED":"CLEAN")+'</small>');
   var itxt, icol; if(ix!==null&&ix>0){ itxt="LVL "+Math.floor(ix); icol=ix<3?"#ffaa22":"#ff3b4e"; } else { itxt=ix!==null?"NONE":"—"; icol=ix!==null?"#2de88a":"#5d84a6"; }
   return '<div class="eh">PILOT VITALS</div>'+
-    vitRow("OXYGEN", frac("actor.vitals.oxygen"), "#28e0ff")+
+    vitRow("OXYGEN", frac("actor.vitals.oxygen"), "#a66bff")+
     vitRow("HUNGER", frac("actor.vitals.hunger"), "#ffaa22")+vitRow("THIRST", frac("actor.vitals.thirst"), "#28e0ff")+
     '<div class="vbot"><div class="vb2"><span class="l">CRIMESTAT</span><span class="v" style="color:'+ccol+'">'+ctxt+'</span></div>'+
-    '<div class="vb2"><span class="l">aUEC</span><span class="v" style="color:'+(uec===null?"#5d84a6":"#28e0ff")+'">'+(uec===null?"—":Math.round(uec).toLocaleString())+'</span></div>'+
+    '<div class="vb2"'+(uec===null?"":' title="'+Math.round(uec).toLocaleString()+' aUEC"')+'><span class="l" style="color:#b8c0cc">aUEC</span><span class="v" style="color:'+(uec===null?"#5d84a6":"#e6ebf2")+'"'+(uec===null?"":' title="'+Math.round(uec).toLocaleString()+' aUEC"')+'>'+fpsAuec(uec)+'</span></div>'+
     '<div class="vb2"><span class="l">INTOX.</span><span class="v" style="color:'+icol+'">'+itxt+'</span></div></div>';
 }
 // FPS environment card: slanted segmented tick-bar gauges + white pointer
@@ -1568,6 +1621,7 @@ function envCard(t, pr, gv, rad, br){
 }
 
 // ---------------- FPS upgrade (vitals ring, jurisdiction badge, squad QRF, NAV minimap)
+function fpsHealthColor(hp){ if(typeof hp!=="number"||!isFinite(hp)) return "#5d84a6"; if(hp<=0.25) return "#ff3b4e"; if(hp<0.40) return "#ff8c1a"; if(hp<=0.60) return "#ffe14a"; return "#2de88a"; }
 function fpsPct(f){ return (typeof f==="number" && isFinite(f)) ? Math.round(f*100)+"%" : "--"; }
 function fpsGaugeFrac(p){ var c=num(p+".current"), m=num(p+".max"); if(c!==null&&m) return Math.max(0,Math.min(1,c/m)); if(c===null){ var v=num(p); if(v!==null) return Math.max(0,Math.min(1,v>1.5?v/100:v)); } return null; }
 var fpsJurPrev=null, fpsJurFlashUntil=0, fpsJurFlashTxt="", fpsJurFlashCol="#ffaa22";
@@ -1598,7 +1652,10 @@ function renderFpsUpgrade(){
   $("fpsHpLbl").textContent = low ? "LOW HEALTH" : "HEALTH";
   var arc=$("fpsVitalsRing").querySelector(".arc"), C=314.16;
   arc.setAttribute("stroke-dashoffset", String(hp===null?C:C*(1-Math.max(0,Math.min(1,hp)))));
-  arc.style.stroke = hp===null?"#28e0ff":(hp<=0.25?"#ff3b4e":(hp<0.5?"#ffaa22":"#28e0ff"));
+  // ring + percent color follows health: green >60%, yellow 40-60%, orange 25-40%, red <=25% (pulsing)
+  var hcol = fpsHealthColor(hp);
+  arc.style.stroke = hcol;
+  $("fpsHp").style.color = (low || hp===null) ? "" : hcol;
   var bt=num("actor.vitals.body_temperature.current"); if(bt===null) bt=num("actor.vitals.body_temperature");
   var hr=num("actor.vitals.heart_rate"); fpsEcgHr = (hr!==null && hr>0) ? hr : null;
   var he=$("fpsHr"); if(he){ he.textContent = fpsEcgHr===null?"--":Math.round(fpsEcgHr)+" BPM"; he.className="v"+(fpsEcgHr===null?" na":""); he.style.color = fpsEcgHr===null?"":(fpsEcgHr>150||fpsEcgHr<40?"#ff3b4e":(fpsEcgHr>120?"#ffaa22":"#2de88a")); }
@@ -1805,7 +1862,7 @@ function render(){
            ["HEART RATE", num("actor.vitals.heartRate")===null?"—":Math.round(num("actor.vitals.heartRate"))],["PRESSURE", num("actor.vitals.pressure")===null?"—":num("actor.vitals.pressure").toFixed(2)]];
   var pr=num("actor.vitals.pressure");
   var th=envCard(t, pr, grav, rad, br); if($("fpsTiles").innerHTML!==th) $("fpsTiles").innerHTML=th;
-  if($("fpsVitals")){ var vh=vitCard(); if($("fpsVitals").innerHTML!==vh) $("fpsVitals").innerHTML=vh; }
+  if($("fpsVitals")){ var vh=vitCard(); if(fpsVitalsLastHtml!==vh || !$("fpsVitals").firstChild){ $("fpsVitals").innerHTML=vh; fpsVitalsLastHtml=vh; fpsVitalsFitWidth=-1; } fitVitalsIfNeeded(); }
   // flight ready overlay
   var pp=powerState("powerplants"), live=STATUS && STATUS.level==="live";
   var seatName=String(g("actor.state.seatName")||g("actor.state.seat_name")||"").toLowerCase();

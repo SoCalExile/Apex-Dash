@@ -172,3 +172,164 @@ def test_kill_feed_is_fixed_size_and_trimmed():
     fp.render_kill_feed(panel, {"events": evs, "log_found": True, "hot_grid": {"active": True, "count": 4}})
     assert panel.body.text().count("<div") == fp.KILL_ROWS
     assert app is not None
+
+
+def test_health_ring_color_changes_as_health_drops():
+    """HEALTH ring (arc + percent text): green >60%, yellow 40-60%, orange 25-40%, red <=25%."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    import fps_panels as fp
+    want = {0.95: "#2de88a", 0.90: "#2de88a", 0.61: "#2de88a",
+            0.60: "#ffe14a", 0.50: "#ffe14a", 0.40: "#ffe14a",
+            0.39: "#ff8c1a", 0.33: "#ff8c1a", 0.26: "#ff8c1a",
+            0.25: "#ff3b4e", 0.20: "#ff3b4e", 0.05: "#ff3b4e"}
+    for hp, col in want.items():
+        assert fp.health_color(hp).lower() == col, (hp, fp.health_color(hp))
+    assert fp.health_color(None) != fp.C_GREEN
+    # the ring actually paints with those colors (arc + percent text)
+    from PySide6.QtGui import QImage
+    for hp, col in ((0.90, "#2de88a"), (0.50, "#ffe14a"), (0.33, "#ff8c1a")):
+        r = fp.VitalsRing()
+        r.resize(520, 196)
+        r.set_data({"health_frac": hp, "heart": 80, "body_temp": 36.8})
+        img = QImage(r.size(), QImage.Format_ARGB32)
+        img.fill(0)
+        r.render(img)
+        target = int(col[1:], 16)
+        hits = sum(1 for y in range(img.height()) for x in range(img.width() // 2)
+                   if (img.pixel(x, y) & 0xFFFFFF) == target)
+        assert hits > 40, (hp, col, hits)
+    # low health keeps the red pulse
+    r = fp.VitalsRing()
+    r.set_data({"health_frac": 0.20})
+    assert r.low()
+    html = (ROOT / "web" / "apex.html").read_text(encoding="utf-8")
+    assert "function fpsHealthColor(hp)" in html
+    assert 'if(hp<=0.25) return "#ff3b4e"; if(hp<0.40) return "#ff8c1a"; if(hp<=0.60) return "#ffe14a"; return "#2de88a";' in html
+    assert "arc.style.stroke = hcol;" in html
+    assert '$("fpsHp").style.color = (low || hp===null) ? "" : hcol;' in html
+    assert "#fpsVitalsRing.low svg .arc{stroke:#ff3b4e;animation:fpsPulse" in html   # red pulse unchanged
+    assert app is not None
+
+
+def test_oxygen_bar_is_purple_and_differs_from_thirst():
+    import nativedash as nd
+    rows = {k: c for k, _, c in nd.VitalsPanel.ROWS}
+    assert rows["oxygen"].lower() == "#a66bff"
+    assert rows["thirst"].lower() == "#28e0ff"
+    assert rows["hunger"].lower() == "#ffaa22"
+    assert rows["oxygen"].lower() != rows["thirst"].lower()
+    html = (ROOT / "web" / "apex.html").read_text(encoding="utf-8")
+    assert 'vitRow("OXYGEN", frac("actor.vitals.oxygen"), "#a66bff")' in html
+    assert 'vitRow("THIRST", frac("actor.vitals.thirst"), "#28e0ff")' in html
+
+
+def test_pilot_vitals_auec_color_differs_from_thirst():
+    '''Lower PILOT VITALS aUEC is silver-white in Neon and Tactical, distinct from cyan THIRST.'''
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QImage
+    import nativedash as nd
+    import dash_theme as theme
+    app = QApplication.instance() or QApplication([])
+    rows = {k: c for k, _, c in nd.VitalsPanel.ROWS}
+    thirst = rows["thirst"].lower()
+
+    def pixels(img, x0, y0, x1, y1):
+        return {img.pixelColor(x, y).name()
+                for y in range(int(y0), int(y1)) for x in range(int(x0), int(x1))}
+
+    previous = theme.NAME
+    try:
+        for name in ("neon", "tactical"):
+            theme.set_theme(name)
+            vp = nd.VitalsPanel()
+            vp.resize(900, 400)
+            vp.set_vitals({"oxygen": {"frac": 0.86}, "hunger": {"frac": 0.78}, "thirst": {"frac": 0.71}})
+            vp.set_law(0, 1284500)
+
+            def render():
+                img = QImage(vp.size(), QImage.Format_ARGB32)
+                img.fill(0)
+                vp.render(img)
+                return img
+
+            img = render()
+            left, right = 15.0, 885.0
+            width = right - left
+            bottom_h = max(92.0, (399.0 - 27.0) * 0.27)
+            by = 399.0 - 6 - bottom_h
+            cw = (width - 20) * 0.36
+            cw2 = (width - 20) * 0.34
+            x = left + cw + 10
+            cell_top = by + 6
+            label = pixels(img, x, cell_top, x + cw2, cell_top + 16)
+            value = pixels(img, x, cell_top + 18, x + cw2, 399.0 - 6 - 4)
+            assert "#e6ebf2" in value, name
+            assert "#e6ebf2" != thirst, name
+            assert thirst not in value and "#b8c0cc" not in value, name
+            assert "#b8c0cc" in label and thirst not in label, name
+            assert thirst in pixels(img, left, 27, right, by - 1), name
+            vp.set_law(0, None)
+            missing = pixels(render(), x, cell_top + 18, x + cw2, 399.0 - 6 - 4)
+            assert nd.C_MUTED.name() in missing and "#e6ebf2" not in missing, name
+    finally:
+        theme.set_theme(previous)
+
+    html = (ROOT / "web" / "apex.html").read_text(encoding="utf-8")
+    web_thirst = html.split('vitRow("THIRST", frac("actor.vitals.thirst"), "', 1)[1].split('"', 1)[0].lower()
+    band = html.split("function vitCard()", 1)[1].split("// FPS environment card", 1)[0]
+    before, after = band.split(">aUEC</span>", 1)
+    web_label = before.rsplit('style="color:', 1)[1].split('"', 1)[0].lower()
+    value_expr = after.split(">", 2)[0]
+    web_value = value_expr.split(':"', 1)[1].split('"', 1)[0].lower()
+    assert web_value == "#e6ebf2" and web_label == "#b8c0cc"
+    assert web_value != web_thirst.lower() and web_label != web_thirst.lower()
+    assert app is not None
+
+
+def test_kindle_pilot_vitals_auec_formatting_and_full_value_tooltip():
+    import shutil
+    import subprocess
+    import pytest
+
+    if shutil.which("node") is None:
+        pytest.skip("node not installed")
+    html = (ROOT / "web" / "apex.html").read_text(encoding="utf-8")
+    code = html[html.index("function fpsAuec(v){"):html.index("// FPS environment card")]
+    cases = [
+        [0, "0"], [52300, "52,300"], [999999, "999,999"],
+        [1000000, "1M"], [1284500, "1.28M"], [98765432, "98.77M"],
+        [1000000000, "1B"], [999999999, "1B"], [1250000000000, "1.25T"],
+        [-1284500, "-1.28M"], [None, "—"],
+    ]
+    script = """
+var vm = require("vm");
+var input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+var current = null, window = {addEventListener:function(){}};
+var ctx = {
+  window:window, document:{}, $:function(){return null;},
+  num:function(k){return k === "actor.state.uec_balance" ? current : null;},
+  frac:function(){return null;},
+  vitRow:function(){return "";}
+};
+vm.createContext(ctx);
+vm.runInContext(input.code, ctx);
+var out = input.cases.map(function(c){ current=c[0]; return [ctx.fpsAuec(current), ctx.vitCard()]; });
+out.push([ctx.fpsAuec(undefined), ctx.fpsAuec(NaN), ctx.fpsAuec(Infinity)]);
+console.log(JSON.stringify(out));
+"""
+    env = dict(os.environ, LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8", LANGUAGE="en_US")
+    res = subprocess.run(["node", "-e", script], input=json.dumps({"code": code, "cases": cases}),
+                         capture_output=True, text=True, encoding="utf-8", timeout=30, env=env)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    for (value, expected), (formatted, card) in zip(cases, out):
+        assert formatted == expected, (value, formatted)
+        column = card.split(">aUEC</span>", 1)
+        assert ">" + expected + "</span>" in column[1]
+        if value is None:
+            assert " title=" not in card
+        else:
+            tooltip = 'title="' + f"{value:,}" + ' aUEC"'
+            assert card.count(tooltip) == 2, (value, card)
+    assert out[-1] == ["—", "—", "—"]

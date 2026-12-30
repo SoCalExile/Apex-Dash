@@ -4143,7 +4143,7 @@ class VitalsPanel(QWidget):
     OXYGEN / HUNGER / THIRST (health is the big ring in the VITALS card above), and a bottom band with CRIMESTAT, aUEC balance and INTOXICATION
     (body temp and heart rate are shown in the VITALS card above, so they are not repeated here)."""
 
-    ROWS = (("oxygen", "OXYGEN", "#28e0ff"),
+    ROWS = (("oxygen", "OXYGEN", "#a66bff"),   # purple, so OXYGEN is distinct from the cyan THIRST bar
             ("hunger", "HUNGER", "#ffaa22"), ("thirst", "THIRST", "#28e0ff"))
     TEMP_LO, TEMP_HI = 30.0, 43.0
 
@@ -4185,11 +4185,11 @@ class VitalsPanel(QWidget):
                                      QPointF(min(x0 + tw, x + w), y + h), QPointF(x0, y + h)]))
 
     @staticmethod
-    def _lab(p, rect, text, size=10, align=Qt.AlignLeft):
+    def _lab(p, rect, text, size=10, align=Qt.AlignLeft, color="#7fa8c6"):
         f = QFont(UI_FONT, size, QFont.Bold)
         f.setLetterSpacing(QFont.AbsoluteSpacing, 1.6)
         p.setFont(f)
-        p.setPen(QColor("#7fa8c6"))
+        p.setPen(QColor(color))
         p.drawText(rect, align | Qt.AlignVCenter, text)
 
     def paintEvent(self, e):
@@ -4263,14 +4263,14 @@ class VitalsPanel(QWidget):
         # aUEC balance
         c = cells[1]
         uec = self.uec
-        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "aUEC", 10)
+        self._lab(p, QRectF(c.left(), c.top(), c.width(), 16), "aUEC", 10, color="#b8c0cc")
         has_uec = isinstance(uec, (int, float)) and not isinstance(uec, bool)
         utxt = f"{int(uec):,}" if has_uec else "—"
         px = big
         while px > 12 and QFontMetrics(QFont(MONO_FONT, px, QFont.Bold)).horizontalAdvance(utxt) > c.width():
             px -= 1
         p.setFont(QFont(MONO_FONT, px, QFont.Bold))
-        p.setPen(THM.col("accent") if (has_uec and THM.on()) else (QColor("#28e0ff") if has_uec else C_MUTED))
+        p.setPen(QColor("#e6ebf2") if has_uec else C_MUTED)   # silver-white, distinct from the cyan THIRST bar
         p.drawText(QRectF(c.left(), vy, c.width(), vh), Qt.AlignLeft | Qt.AlignVCenter, utxt)
         # intoxication
         c = cells[2]
