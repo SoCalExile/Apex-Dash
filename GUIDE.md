@@ -25,17 +25,24 @@ A friendly, plain-language guide to setting up and using Apex Dash. Short sectio
 2. You now have an **Apex Dash** shortcut on your desktop. Double-click it to start the dash with no black window. It starts the dash in the background and opens the Edge screen.
 
 ### 4. Connect your Kindle, iPad or phone
-1. Make sure the tablet is on the **same Wi-Fi / home network** as the PC (not a guest network).
-2. Open the browser (Silk on the Kindle, Safari on the iPad) and type the address from the black window, ending in `:8765/`.
-3. Easier way: on the PC, open the dash in a browser, open **CONFIG**, and scroll to **PAIRING & OVERLAY**. Scan the QR code with the tablet or phone camera to open the dash.
-4. Tip: use "Add to Home screen" so the dash opens like an app.
+1. Make sure the tablet or phone is on the **same Wi-Fi / home network** as the PC (not a guest network).
+2. Open the browser and type the address from the black window, ending in `:8765/`.
+   - **Kindle Fire:** use **Silk**.
+   - **iPhone / iPad:** use **Safari**.
+   - **Android:** use **Chrome**.
+3. Easier way: on the PC, open the dash in a browser, open **CONFIG**, and scroll to **PAIRING & OVERLAY**. Scan the QR code with the tablet or phone camera to open the dash. On an iPhone or iPad, use the **Camera** app, then tap the link that pops up.
+4. Make it open like an app from an icon:
+   - **iPhone / iPad:** tap the **Share** button (the square with an arrow), then **Add to Home Screen**.
+   - **Android:** tap the **⋮** menu in Chrome, then **Add to Home screen** or **Install app**.
+   - **Kindle Fire:** use "Add to Home screen" in Silk.
 
 ### 5. The Edge screen
 - If you have the Xeneon Edge (or another screen set up for it), the **Apex Dash** shortcut opens the dash there automatically.
 - The Edge dash has a **CONFIG** tab on the left edge and a **MODES** tab on the right edge.
 
 ### 6. Turn on telemetry in the game
-- In Star Citizen, go to **Settings > FOIP & Head Tracking > Game Telemetry** and make sure it is on. The dash reads the game's telemetry passphrase by itself.
+- In Star Citizen, go to **Settings > FOIP & Head Tracking > Game Telemetry**, turn it on, apply, and restart Star Citizen. Do this in each game version you play (LIVE, PTU, EPTU).
+- The dash reads the game's telemetry passphrase by itself. You never need to type it, and never post it anywhere.
 
 ---
 
@@ -128,6 +135,18 @@ Don't delete your old folder first, or you'll lose your settings.
 - Check the tablet is on the same network as the PC, not a guest Wi-Fi.
 - Check you typed the address exactly, including `:8765/`.
 - Try the QR code under **CONFIG > PAIRING & OVERLAY**.
+
+**Telemetry: "waiting for the game telemetry passphrase (Star Citizen still starting)"**
+- Where to see it: in the black **start.bat** window, or in `bridge.log` if you started the dash with the **Apex Dash** shortcut. On the dash itself, the status badge only shows a short label like **NO GAME**.
+- This is normal for the first minute while Star Citizen loads. The dash keeps retrying by itself.
+- If it never clears:
+  1. Make sure Star Citizen is past the launcher and at least at the main menu.
+  2. In Star Citizen, open **Settings > FOIP & Head Tracking > Game Telemetry**, turn it on and apply.
+  3. **Restart Star Citizen.** The game only saves the passphrase once Game Telemetry is on.
+  4. PTU and EPTU each need Game Telemetry turned on separately.
+
+**Telemetry: "passphrase rejected"**
+- Turn Game Telemetry off and on again (**Settings > FOIP & Head Tracking > Game Telemetry**), apply, and restart Star Citizen.
 
 **Windows firewall prompt**
 - If Windows asks whether to allow Python, tick **Private networks** and click **Allow**.

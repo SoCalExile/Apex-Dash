@@ -132,11 +132,28 @@ Invoke-GitRepo push origin main | Out-Null
 Invoke-GitRepo push origin $Tag | Out-Null
 
 Step "Creating the GitHub Release"
+# Every release starts with a link to the install steps, unless the notes already have it.
+$InstallLine = "New here? Follow the Install steps: https://github.com/SoCalExile/Apex-Dash#install-5-minutes"
+$TempNotes = $null
 $notes = @()
-if ($NotesFile) { $notes = @("--notes-file", $NotesFile) } else { $notes = @("--generate-notes") }
+if ($NotesFile) {
+    $existing = [IO.File]::ReadAllText((Resolve-Path $NotesFile).Path, [Text.Encoding]::UTF8)
+    if ($existing.Contains($InstallLine)) {
+        $notes = @("--notes-file", $NotesFile)
+    } else {
+        $TempNotes = Join-Path ([IO.Path]::GetTempPath()) ("apex-release-notes-" + [guid]::NewGuid().ToString() + ".md")
+        $body = $existing.TrimStart([char]0xFEFF)
+        [IO.File]::WriteAllText($TempNotes, $InstallLine + "`n`n" + $body, (New-Object Text.UTF8Encoding($false)))
+        $notes = @("--notes-file", $TempNotes)
+    }
+} else {
+    # --notes is prepended to the automatically generated notes
+    $notes = @("--notes", $InstallLine, "--generate-notes")
+}
 $pre = @()
 if ($Prerelease) { $pre = @("--prerelease") }
 $url = & $Gh release create $Tag $Zip --title "Apex Dash $Tag" @notes @pre 2>&1
+if ($TempNotes -and (Test-Path $TempNotes)) { Remove-Item $TempNotes -ErrorAction SilentlyContinue }
 if ($LASTEXITCODE -ne 0) { Fail ("gh release create failed:`n" + ($url -join "`n")) }
 
 Step "Bringing the release back into dev"

@@ -1,5 +1,65 @@
 # Apex Dynamics Flight Dash
 
+## Install (5 minutes)
+
+New here? Follow these steps. The same steps are in **START HERE.txt**, inside the zip.
+
+**Before you start:** you need Windows 10 or 11 and Python 3.10 or newer. If Python is missing, `start.bat` tells you how to install it.
+
+1. **Download.** Open the [latest release](https://github.com/SoCalExile/Apex-Dash/releases/latest) and download **Apex-Dash-Playtest.zip** (under **Assets**).
+2. **Unzip.** Right-click the zip and choose **Extract All...**. Pick a folder you can find again, such as your Desktop or Documents. Don't put it inside `Program Files`, and don't run the dash from inside the zip.
+3. **Start it.** Open the extracted **Apex-Dash** folder and double-click **start.bat**.
+   - The first time, it sets itself up. That takes about a minute and needs internet.
+   - To try the dash without the game, double-click **start-demo.bat** instead.
+4. **Firewall.** If **Windows Defender Firewall** asks about Python, tick **Private networks** and click **Allow**. If you skip this, your tablet or phone can't connect.
+5. **Leave it running.** The black window shows the address to open on your tablet, like `http://192.168.1.160:8765/`. Leave this window open while you play.
+6. **Turn on Game Telemetry in Star Citizen.** Go to **Settings > FOIP & Head Tracking > Game Telemetry**, turn it on, apply, and restart Star Citizen. Do this in each game version you play (LIVE, PTU, EPTU). The dash reads the game's telemetry passphrase by itself, so you never need to type it anywhere. Don't share it with anyone.
+   - If the black `start.bat` window (or `bridge.log`) shows **"waiting for the game telemetry passphrase (Star Citizen still starting)"**, that is normal for the first minute while Star Citizen loads. If it never clears, see **Telemetry problems** below.
+
+### Telemetry problems
+
+- **"waiting for the game telemetry passphrase (Star Citizen still starting)"** (in the black `start.bat` window or `bridge.log`; the dash's status badge just shows NO GAME): normal for the first minute while Star Citizen loads. The dash keeps retrying by itself. If it never clears:
+  1. Make sure Star Citizen is past the launcher and at least at the main menu.
+  2. In Star Citizen, open **Settings > FOIP & Head Tracking > Game Telemetry**, turn it on and apply.
+  3. **Restart Star Citizen.** The game only saves the passphrase once Game Telemetry is on.
+  4. PTU and EPTU each need Game Telemetry turned on separately.
+- **"passphrase rejected"**: turn Game Telemetry off and on again, apply, and restart Star Citizen.
+- The dash reads the passphrase automatically. You never need to type it, and never post it anywhere (not even in a bug report).
+
+### Connect a screen
+
+Your tablet or phone must be on the **same Wi-Fi** as the PC (not a guest network).
+
+**iPhone / iPad**
+1. Open **Safari**.
+2. Type the address from the black window, ending in `:8765/`.
+3. Or scan the QR code: on the PC, open the dash in a browser, open **CONFIG**, and find the QR code under **PAIRING & OVERLAY**. Point the iPhone or iPad **Camera** at it and tap the link that pops up.
+4. Tap the **Share** button (the square with an arrow), then **Add to Home Screen**, so the dash opens from an icon.
+
+**Android**
+1. Open **Chrome**.
+2. Type the address, or scan the QR code under **CONFIG > PAIRING & OVERLAY** with the camera.
+3. Tap the **⋮** menu, then **Add to Home screen** or **Install app**.
+
+**Kindle Fire**
+1. Open **Silk**.
+2. Type the address, or scan the QR code under **CONFIG > PAIRING & OVERLAY**.
+3. Tip: "Add to Home screen" makes the dash open like an app.
+
+**Corsair Xeneon Edge / second monitor**
+1. Run **start.bat** once, then close its window.
+2. Right-click **make-shortcut.ps1** and choose **Run with PowerShell**. This puts an **Apex Dash** shortcut on your desktop.
+3. Double-click the **Apex Dash** shortcut. It starts the dash with no black window and opens the dash window for the Edge.
+4. No Edge? Open `http://localhost:8765/` in a browser on the PC and drag it to your second monitor.
+
+### Updating
+
+Start the dash with the **Apex Dash** desktop shortcut (see above). A small **Apex Dash** window opens on your main screen and shows your version. When a newer version is out, it says **Update available**. Click **UPDATE DASH**. It downloads the update, keeps your settings and restarts the dash. If something looks wrong afterwards, click **ROLL BACK LAST UPDATE**. (**CLOSE** closes only that small window, not the dash.)
+
+For everything else, including a tour of every panel and troubleshooting, read the [Member Guide (GUIDE.md)](GUIDE.md).
+
+---
+
 > **New here? Read the [Member Guide (GUIDE.md)](GUIDE.md)** for first-time setup, a tour of every panel, updating, and troubleshooting.
 
 A Star Citizen flight dashboard for a tablet, a second screen, or a Corsair Xeneon Edge touchscreen (2560x720).

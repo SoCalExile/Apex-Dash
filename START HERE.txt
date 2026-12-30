@@ -1,0 +1,39 @@
+APEX DASH - START HERE
+======================
+
+New here? Follow these steps in order. More help: GUIDE.md (in this folder).
+
+1. Unzip: right-click Apex-Dash-Playtest.zip, choose "Extract All...".
+   Put it somewhere easy to find, like your Desktop. Not inside Program Files.
+2. Open the Apex-Dash folder and double-click start.bat.
+   The first run sets itself up (about a minute, needs internet).
+   If it says Python is missing, follow what that window says, then run start.bat again.
+3. If Windows Firewall asks about Python: tick "Private networks", click Allow.
+4. Leave the black window open while you play. It shows the address for your tablet,
+   like http://192.168.1.160:8765/
+5. In Star Citizen: Settings > FOIP & Head Tracking > Game Telemetry.
+   Turn it on, apply, and restart Star Citizen. Do this in LIVE, PTU and EPTU separately.
+   The dash reads the telemetry passphrase by itself. Never type it or post it anywhere.
+
+CONNECT A SCREEN (same Wi-Fi as the PC, not a guest network)
+- iPhone / iPad: open Safari, type the address (ends in :8765/).
+  Or point the Camera at the QR code in CONFIG > PAIRING & OVERLAY on the PC.
+  Then tap Share (square with an arrow) > Add to Home Screen.
+- Android: open Chrome, type the address or scan the QR code.
+  Then tap the three-dot menu > Add to Home screen / Install app.
+- Kindle Fire: open Silk, type the address or scan the QR code.
+- Xeneon Edge: run start.bat once and close it. Right-click make-shortcut.ps1 >
+  Run with PowerShell. Then use the "Apex Dash" desktop shortcut.
+
+TELEMETRY PROBLEMS
+- "waiting for the game telemetry passphrase (Star Citizen still starting)"
+  (shown in the black start.bat window, or in bridge.log):
+  normal for the first minute while Star Citizen loads. If it never clears:
+  get to at least the main menu, turn on Game Telemetry (step 5), apply,
+  and RESTART Star Citizen.
+- "passphrase rejected": turn Game Telemetry off and on again, apply,
+  and restart Star Citizen.
+
+UPDATING
+Start the dash with the "Apex Dash" desktop shortcut. In the small "Apex Dash"
+window, click UPDATE DASH. Your settings are kept.
