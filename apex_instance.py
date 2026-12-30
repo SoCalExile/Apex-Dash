@@ -110,6 +110,15 @@ def bridge_lock_held(root: Path = HERE) -> bool:
 
 # ------------------------------------------------------------------ ports
 def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.3) -> bool:
+    # On some Windows PCs a closed local port does not refuse the connection; it waits out the
+    # timeout (~0.3 s each). Scanning the fallback ports then takes seconds. A bind check is instant:
+    # if we can bind the port, nothing is listening on it.
+    if os.name == "nt":
+        try:
+            if port_free(int(port)):
+                return False
+        except Exception:
+            pass
     try:
         with socket.create_connection((host, int(port)), timeout=timeout):
             return True

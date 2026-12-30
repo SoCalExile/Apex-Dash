@@ -148,4 +148,5 @@ maps/*.png
 edge-profile/
 .runtime_port
 .runtime_port.tmp
+.dash_quit
 .bridge.lock

@@ -1892,6 +1892,10 @@ def make_app(hub: Hub) -> web.Application:
         if peer not in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or "X-Forwarded-For" in request.headers:
             return web.json_response({"ok": False, "error": "shutdown allowed from loopback only"}, status=403)
         log.info("shutdown requested via /api/shutdown from %s", peer)
+        try:   # tell the launcher this is QUIT DASH, not an UPDATE DASH restart
+            (Path(__file__).resolve().parent / ".dash_quit").write_text("quit", encoding="utf-8")
+        except OSError:
+            pass
         hub.broadcast({"type": "shutdown"})
         ev = getattr(hub, "shutdown_event", None)
         if ev is not None:

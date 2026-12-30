@@ -140,11 +140,21 @@ def _watch_children():
             # QUIT DASH (native window / CONFIG) or the bridge stopped: end the rest and the launcher.
             # UPDATE DASH restarts the bridge, so give a restarted bridge time to come back first.
             back = False
-            for _ in range(45):
+            quit_marker = HERE / ".dash_quit"
+            deadline = time.time() + 45.0   # wall clock: a slow port scan must not stretch this
+            while time.time() < deadline:
+                if quit_marker.exists():
+                    break
                 time.sleep(1.0)
+                if quit_marker.exists():
+                    break
                 if running_dash_port():
                     back = True
                     break
+            try:
+                quit_marker.unlink()
+            except OSError:
+                pass
             if back:
                 _adopt_restarted()
                 continue
@@ -688,6 +698,10 @@ def main():
         _LAUNCHER_LOCK = lk
     except Exception as e:
         log(f"launcher single-instance check: {type(e).__name__}")
+    try:
+        (HERE / ".dash_quit").unlink()
+    except OSError:
+        pass
     try:
         import apex_lifecycle
         apex_lifecycle.create_kill_on_close_job()
