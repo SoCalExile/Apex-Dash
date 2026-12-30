@@ -836,6 +836,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
     <div class="row"><button id="cfgMute" style="height:50px">BETTY ON</button></div>
     <div class="row" id="cfgBettyVoice" style="align-items:center;flex-wrap:wrap"><span class="small" style="flex:0 0 auto;font-weight:800;letter-spacing:.1em" data-i18n="betty.voice">VOICE</span></div>
     <div class="row" id="cfgBettyFx" style="align-items:center;flex-wrap:wrap"><span class="small" style="flex:0 0 auto;font-weight:800;letter-spacing:.1em" data-i18n="betty.voice_fx">VOICE FX</span><button data-fx="deep" style="height:44px" data-i18n="betty.fx_deep">DEEP</button><button data-fx="bass" style="height:44px" data-i18n="betty.fx_bass">BASS</button><button data-fx="robot" style="height:44px" data-i18n="betty.fx_robot">ROBOT</button><button data-fx="comms" style="height:44px" data-i18n="betty.fx_comms">COMMS</button><button data-fx="shimmer" style="height:44px" data-i18n="betty.fx_shimmer">AI SHIMMER</button><button data-fx="reverb" style="height:44px" data-i18n="betty.fx_reverb">REVERB</button><button id="cfgBettyFxClear" style="height:44px;flex:0 0 80px" data-i18n="betty.fx_clear">CLEAR</button><button class="cyan" id="cfgBettyFxTest" style="height:44px;flex:0 0 90px" data-i18n="betty.fx_test">TEST</button></div>
+    <div class="row" id="cfgBettyVolume" style="align-items:center;flex-wrap:wrap"><span class="small" style="flex:0 0 auto;font-weight:800;letter-spacing:.1em">VOLUME</span><input type="range" id="cfgBettyVol" min="0" max="100" step="1" value="100" style="flex:1 1 220px;height:48px"><span class="small" id="cfgBettyVolV" style="flex:0 0 64px;text-align:center;font-weight:800">100%</span></div>
     <div class="row" id="cfgBettyTimbre" style="align-items:center;flex-wrap:wrap"><span class="small" style="flex:0 0 auto;font-weight:800;letter-spacing:.1em" data-i18n="betty.timbre">TIMBRE</span><input type="range" id="cfgBettyPitch" min="-12" max="4" step="1" value="0" style="flex:1 1 200px;height:44px"><span class="small" id="cfgBettyPitchV" style="flex:0 0 64px;text-align:center;font-weight:800">0 st</span><button id="cfgBettyPitchReset" style="height:44px;flex:0 0 60px">0</button></div>
     <div class="h"><span data-i18n="addons.title">ADD-ONS</span></div>
     <div class="addonsTop"><button class="cyan" id="addonsGuide" style="height:44px;padding:0 18px" data-i18n="setup.button">SETUP GUIDE</button><span class="addonHint" data-i18n="addons.hint">Optional extras. Anything you don't set up stays hidden on the dash.</span></div>
@@ -1121,9 +1122,56 @@ function bettyFxList(fx){
   var out=[]; items.forEach(function(v){ (v==="holo"?["shimmer","reverb"]:[v]).forEach(function(w){ if(out.indexOf(w)<0) out.push(w); }); });
   return BETTY_FX_ORDER.filter(function(l){ return out.indexOf(l)>=0; });
 }
+var BETTY_VOL_KEY="apexBettyVolume";
+var bettyCtx=null, bettySrc=null, bettyGain=null;
+function bettyVolumePct(){
+  var raw=null;
+  try{ raw=localStorage.getItem(BETTY_VOL_KEY); }catch(e){}
+  if(raw!==null && raw!==""){
+    var n=Number(raw);
+    if(isFinite(n)) return Math.max(0,Math.min(100,Math.round(n)));
+  }
+  var nv=bettyState().volume;
+  if(nv!==undefined && nv!==null && isFinite(Number(nv))) return Math.max(0,Math.min(100,Math.round(Number(nv))));
+  return 100;
+}
+function bettyApplyVolume(){
+  var g=bettyVolumePct()/100;
+  if(bettyGain){ bettyGain.gain.value=g; return; }
+  if(bettyPreview){ try{ bettyPreview.volume=g; }catch(e){} }
+}
+function bettyEnsureGraph(){
+  if(!bettyPreview) bettyPreview=new Audio();
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC){ bettyApplyVolume(); return; }
+  if(!bettyCtx) bettyCtx=new AC();
+  if(bettyCtx.state==="suspended" && bettyCtx.resume){ var rr=bettyCtx.resume(); if(rr&&rr.catch) rr.catch(function(){}); }
+  if(!bettySrc){
+    try{
+      bettySrc=bettyCtx.createMediaElementSource(bettyPreview);
+      bettyGain=bettyCtx.createGain();
+      bettySrc.connect(bettyGain);
+      bettyGain.connect(bettyCtx.destination);
+    }catch(e){ bettySrc=null; bettyGain=null; }
+  }
+  bettyApplyVolume();
+}
+function bettyVolumeShow(v){
+  if($("cfgBettyVol")) $("cfgBettyVol").value=v;
+  if($("cfgBettyVolV")) $("cfgBettyVolV").textContent=v+"%";
+}
+function bettyVolumeSet(v, save){
+  v=Math.round(Number(v));
+  if(!isFinite(v)) v=100;
+  v=Math.max(0,Math.min(100,v));
+  if(save){ try{ localStorage.setItem(BETTY_VOL_KEY, String(v)); }catch(e){} }
+  bettyVolumeShow(v);
+  bettyEnsureGraph();
+}
 function bettyPreviewPlay(fx){
   try{
     if(!bettyPreview) bettyPreview=new Audio();
+    bettyEnsureGraph();
     var l=bettyFxList(fx);
     var ps=(arguments.length>1&&arguments[1]!==undefined)?bettyPitchNorm(arguments[1]):bettyPitchNorm(bettyState().pitch_st);
     bettyPreview.src="/api/betty/sound/calibrated?fx="+encodeURIComponent(l.length?l.join("+"):"off")+"&pitch="+ps+"&t="+Date.now();
@@ -1136,6 +1184,12 @@ function bettyPitchShow(v){ if($("cfgBettyPitchV")) $("cfgBettyPitchV").textCont
 function bettyPitchSend(v){ v=bettyPitchNorm(v); if($("cfgBettyPitch")) $("cfgBettyPitch").value=v; bettyPitchShow(v);
   send({type:"apex",cmd:"betty_pitch",semitones:v,test:false}); bettyPreviewPlay(undefined,v); }
 (function(){
+  var vs=$("cfgBettyVol");
+  if(vs){
+    bettyVolumeShow(bettyVolumePct());
+    vs.oninput=function(){ bettyVolumeSet(vs.value, true); };
+    vs.onchange=function(){ bettyVolumeSet(vs.value, true); bettyPreviewPlay(); };
+  }
   var s=$("cfgBettyPitch"); if(!s) return;
   s.oninput=function(){ bettyPitchShow(bettyPitchNorm(s.value)); };
   s.onchange=function(){ bettyPitchSend(s.value); };
@@ -1156,6 +1210,8 @@ function renderBettyCfg(){
   Array.prototype.forEach.call(document.querySelectorAll("#cfgBettyVoice [data-voice]"),function(el){ var on=el.getAttribute("data-voice")===voice; el.classList.toggle("on",on); el.classList.toggle("cyan",on); });
   Array.prototype.forEach.call(document.querySelectorAll("#cfgBettyFx [data-fx]"),function(el){ var on=fx.indexOf(el.getAttribute("data-fx"))>=0; el.classList.toggle("on",on); el.classList.toggle("cyan",on); });
   var s=$("cfgBettyPitch");
+  var vs=$("cfgBettyVol");
+  if(vs && document.activeElement!==vs) bettyVolumeShow(bettyVolumePct());
   if(s && document.activeElement!==s){ var ps=bettyPitchNorm(b.pitch_st||0); if(Number(s.value)!==ps) s.value=ps; bettyPitchShow(ps); }
 }
 // ---------------- Add-Ons panel (Wingman skill install, Discord QRF, Star Comms auto-launch, PlanetFab maps) + QRF panic button

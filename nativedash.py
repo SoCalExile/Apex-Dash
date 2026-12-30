@@ -6644,6 +6644,18 @@ class NativeDash(QWidget):
         fv = QVBoxLayout(self.fpsRight)
         fv.setContentsMargins(0, 4, 0, 0)
         fv.setSpacing(8)
+        self.fpsPosFixBtn = Btn("POS FIX", "cyan", cut=8.0)
+        self.fpsPosFixBtn.setObjectName("fpsPosFixBtn")
+        self.fpsPosFixBtn.setMinimumHeight(64)
+        self.fpsPosFixBtn.setToolTip("Manual position fix: runs /showlocation in chat to grab planetary lat/lon.")
+        self.fpsPosFixBtn.clicked.connect(self.fps_pos_fix)
+        fv.addWidget(self.fpsPosFixBtn, 0)
+        self.fpsPosLbl = lab("NO POSITION FIX", "tstrip")
+        self.fpsPosLbl.setObjectName("fpsPosLbl")
+        self.fpsPosLbl.setWordWrap(True)
+        self.fpsPosLbl.setAlignment(Qt.AlignCenter)
+        self.fpsPosLbl.setStyleSheet("color:#9fd3ea;font-size:14px;font-weight:800;")
+        fv.addWidget(self.fpsPosLbl, 0)
         self.fpsAfkBtn = Btn("AFK", cut=8.0)
         self.fpsAfkBtn.setObjectName("fpsAfkBtn")
         self.fpsAfkBtn.setMinimumHeight(60)
@@ -9237,10 +9249,43 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         if cfg is not None and hasattr(cfg, "refresh_wingman"):
             cfg.refresh_wingman()
 
+    def fps_pos_fix(self):
+        """FPS POS FIX: same manual /showlocation path as the NAV POS FIX button."""
+        nav = getattr(self, "navPanel", None)
+        if nav is not None and hasattr(nav, "pos_fix"):
+            nav.pos_fix()
+            return
+        self.extras_call("/api/nav/pos-fix", {})
+
+    def _refresh_fps_pos(self):
+        lbl = getattr(self, "fpsPosLbl", None)
+        if lbl is None:
+            return
+        vg = getattr(self, "vg", None) or {}
+        spot = vg.get("spot") if isinstance(vg, dict) else None
+        link = vg.get("link") if isinstance(vg, dict) else None
+        text = "NO POSITION FIX"
+        if isinstance(spot, dict) and spot.get("lat_deg") is not None and spot.get("lon_deg") is not None:
+            body = spot.get("body_name") or ""
+            try:
+                coords = f"LAT {float(spot['lat_deg']):.4f}  LON {float(spot['lon_deg']):.4f}"
+            except (TypeError, ValueError):
+                coords = ""
+            hint = ""
+            if isinstance(link, dict) and link.get("hint"):
+                hint = str(link.get("hint"))
+            bits = [b for b in (body, coords, hint) if b]
+            text = " · ".join(bits) if bits else text
+        elif isinstance(link, dict) and link.get("hint"):
+            text = str(link.get("hint"))
+        if lbl.text() != text:
+            lbl.setText(text)
+
     def apply_vg(self, vg):
         if not isinstance(vg, dict):
             return
         self.vg = vg
+        self._refresh_fps_pos()
         for c in (getattr(self, "compass", None), getattr(self, "fpsCompass", None)):
             if c is not None:
                 c.set_vg(vg)

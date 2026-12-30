@@ -56,11 +56,26 @@ ACTION_ALLOW_PREFIXES = (
 )
 ACTION_DENY_HINTS = ("fire", "launch", "eject", "self_destruct", "selfdestruct", "countermeasure", "decoy", "noise",
                      "missile_armed", "shoot")
+# On-foot / FPS buttons use names that do not start with the ship-action prefixes.
+ACTION_ALLOW_NAMES = {
+    "toggleequiphelmet",
+    "toggle_flashlight",
+    "mobiglas",
+    "pc_pit_inventory",
+    "visor_wipe",
+    "headtrack_recenter_device",
+    "hmd_recenter",
+    "v_flight_advanced_hud_toggle",
+}
 
 
 def action_allowed(name: str) -> bool:
     n = str(name or "").lower()
-    if not n or any(d in n for d in ACTION_DENY_HINTS):
+    if not n:
+        return False
+    if n in ACTION_ALLOW_NAMES:
+        return True
+    if any(d in n for d in ACTION_DENY_HINTS):
         return False
     return n.startswith(ACTION_ALLOW_PREFIXES)
 
