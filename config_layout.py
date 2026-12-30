@@ -511,9 +511,39 @@ def fit_buttons(root):
             b.setMinimumHeight(need_h)
 
 
+def fit_nav(cfg):
+    """Size the left section buttons from the widest label, using the stylesheet font.
+
+    They start at a fixed floor (px(24), 173 px at 720p). On Windows the bold label of
+    ADVANCED is wider than that, so the column grows to fit the widest label.
+    """
+    nav = getattr(cfg, "newNav", None) or {}
+    if not nav:
+        return
+    widest = 0
+    for b in nav.values():
+        b.ensurePolished()
+        need_w, _need_h = _text_need(b)
+        widest = max(widest, need_w)
+    floor = 173
+    try:
+        floor = max(floor, int(cfg.d.px(24)))
+    except Exception:
+        pass
+    width = max(floor, widest)
+    for b in nav.values():
+        if b.minimumWidth() != width:
+            b.setMinimumWidth(width)
+        if b.maximumWidth() < width:
+            b.setMaximumWidth(width)
+
+
 def fit_config(cfg):
     fit_buttons(cfg)
+    fit_nav(cfg)
     fit_buttons(getattr(cfg.d, "configDrawer", None))
+    # The stylesheet font can be applied after the first layout pass; size the nav again then.
+    QTimer.singleShot(0, lambda: fit_nav(cfg))
 
 
 def show(cfg, key, tab=None):
