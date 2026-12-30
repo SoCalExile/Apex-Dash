@@ -347,6 +347,7 @@ def install(cfg):
             if lb.text().strip().upper() == "LANGUAGE" and lb.parentWidget() is not None:
                 lb.hide()
     for code, b in (getattr(cfg, "langBtns", {}) or {}).items():
+        b.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         lang_row.addWidget(b)
     if getattr(cfg, "langStat", None) is not None:
         lang_row.addWidget(cfg.langStat)
@@ -436,6 +437,7 @@ def install(cfg):
     cfg._user_picked = False
     show(cfg, "setup")
     refresh_status(cfg)
+    fit_config(cfg)
 
 
 def _near_folder(cfg, b):
@@ -466,6 +468,54 @@ def _check_update(cfg):
     threading.Thread(target=work, daemon=True).start()
 
 
+def _text_need(b):
+    """Width and height a button needs so its label is not clipped (bold text, letter spacing, chamfer padding)."""
+    from PySide6.QtGui import QFont, QFontMetrics
+    f = QFont(b.font())
+    f.setBold(True)
+    fm = QFontMetrics(f)
+    lines = (b.text() or "").split("\n")
+    spacing = 1.0 * max((len(ln) for ln in lines), default=0)   # stylesheet letter-spacing: 1px
+    tw = max((fm.horizontalAdvance(ln) for ln in lines), default=0) + spacing
+    th = fm.height() * max(1, len(lines))
+    return int(tw + 28), int(th + 14)
+
+
+def fm_height(b):
+    from PySide6.QtGui import QFont, QFontMetrics
+    f = QFont(b.font())
+    f.setBold(True)
+    lines = max(1, len((b.text() or "").split("\n")))
+    return QFontMetrics(f).height() * lines
+
+
+def fit_buttons(root):
+    """Make every button under root at least as big as its label. Safe to call again after text changes."""
+    from PySide6.QtWidgets import QPushButton
+    if root is None:
+        return
+    for b in root.findChildren(QPushButton):
+        if not (b.text() or "").strip():
+            continue
+        need_w, need_h = _text_need(b)
+        if b.minimumWidth() < need_w:
+            b.setMinimumWidth(need_w)
+        if b.maximumWidth() < need_w:
+            b.setMaximumWidth(max(need_w, b.maximumWidth()))
+        pol = b.sizePolicy()
+        if pol.horizontalPolicy() == QSizePolicy.Ignored:
+            b.setSizePolicy(QSizePolicy.Minimum, pol.verticalPolicy())
+        # Only grow a button that is actually shorter than its label; extra height pushes
+        # later rows (ADD-ONS) below the 720 px panel.
+        if b.height() < fm_height(b) and b.minimumHeight() < need_h and b.maximumHeight() >= need_h:
+            b.setMinimumHeight(need_h)
+
+
+def fit_config(cfg):
+    fit_buttons(cfg)
+    fit_buttons(getattr(cfg.d, "configDrawer", None))
+
+
 def show(cfg, key, tab=None):
     if key in OLD_TO_NEW:
         key, tab = OLD_TO_NEW[key][0], tab or OLD_TO_NEW[key][1]
@@ -480,6 +530,7 @@ def show(cfg, key, tab=None):
         tabs.setCurrentIndex(i)
     if key == "setup":
         refresh_status(cfg)
+    fit_config(cfg)
 
 
 def refresh_status(cfg):

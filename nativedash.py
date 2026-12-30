@@ -7009,6 +7009,11 @@ class NativeDash(QWidget):
         ob.clicked.connect(lambda _=False: self._open_config_section(None))
         lay.addWidget(ob)
         self.configDrawerBtns["open"] = ob
+        try:
+            import config_layout
+            config_layout.fit_buttons(self.configDrawer)
+        except Exception:
+            pass
 
     # ---- CONFIG drawer: relocated Speed Wall + countermeasure config + overlay opacity + BFS alarm
     THEME_COLS = 3          # 3 per row keeps 9+ themes readable in the 400 px CONFIG drawer
