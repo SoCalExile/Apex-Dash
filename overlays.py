@@ -1360,10 +1360,18 @@ class OverlayManager(QObject):
         if not vis:
             return 0
         data = build_overlay_data(M, snap, combat, vg, flash_on, preset)
+        updated = 0
         for k in vis:
-            self.windows[k].set_data(data[k])
+            # fpsmap is fed by its own path and is not in build_overlay_data().
+            if k not in data:
+                continue
+            try:
+                self.windows[k].set_data(data[k])
+            except Exception:
+                continue
+            updated += 1
         self.update_count += 1
-        return len(vis)
+        return updated
 
     def close_all(self):
         try:

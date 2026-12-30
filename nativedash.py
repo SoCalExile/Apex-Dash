@@ -22,6 +22,7 @@ from PySide6.QtGui import (QPixmap, QIcon, QGuiApplication, QPainter, QPainterPa
 from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QSlider, QHBoxLayout, QVBoxLayout,
                                QGridLayout, QFrame, QScrollArea, QScroller, QSizePolicy, QStackedWidget, QLineEdit)
 
+import shiboken6
 import dashmodel as dm
 import dash_theme as THM
 import fps_panels as FP
@@ -346,6 +347,8 @@ class Btn(QPushButton):
         super().setText(L(text))
 
     def set_st(self, st):
+        if not shiboken6.isValid(self):
+            return
         if self.property("st") != st:
             self.setProperty("st", st)
             self.update()
@@ -6887,7 +6890,10 @@ class NativeDash(QWidget):
         self._drawer_open[name] = on
         if name == "config":
             if on:
-                self._rebuild_config_drawer()
+                try:
+                    self._rebuild_config_drawer()
+                except Exception as ex:
+                    log(f"config drawer rebuild failed: {ex}")
             self.configDrawer.setVisible(on)
             self.configTab.set_base("cyan" if on else "")
         elif name == "modes":
@@ -6940,12 +6946,18 @@ class NativeDash(QWidget):
     }
 
     def _clear_layout(self, lay):
+        keep = getattr(self, "drawerThemeBox", None)
         while lay.count():
             it = lay.takeAt(0)
             w = it.widget()
-            if w is not None:
-                w.hide()
-                w.deleteLater()
+            if w is None:
+                continue
+            # The theme box is reused on the next rebuild. Deleting it leaves a dead
+            # reference, and the next CONFIG drawer open raises "already deleted".
+            if keep is not None and w is keep:
+                continue
+            w.hide()
+            w.deleteLater()
 
     def _ensure_config_layout(self):
         try:
@@ -6986,7 +6998,8 @@ class NativeDash(QWidget):
         self.configDrawerBtns = {}
         # Quick toggles only; everything else lives in the CONFIG panel (OPEN CONFIG).
         self._ensure_config_layout()
-        if getattr(self, "drawerThemeBox", None) is None:
+        box = getattr(self, "drawerThemeBox", None)
+        if box is None or not shiboken6.isValid(box):
             self.drawerThemeBox = self._build_drawer_theme()
         lay.addWidget(self.drawerThemeBox)
         self._refresh_drawer_theme()
