@@ -86,3 +86,30 @@ def test_bridge_overlay_endpoint_relays_to_native_dash():
     assert 'm.get("type") == "fps_map_overlay"' in nd
     assert "MAP OVERLAY ON" in nd and "MAP OVERLAY OFF" in nd
     assert "fpsMapOverlay" not in nd          # the in-dash big map overlay is gone
+
+
+def test_ring_shows_health_and_pilot_vitals_drops_health_bar():
+    """FPS ring shows HEALTH (actor.vitals.health); the HEALTH bar is gone from PILOT VITALS,
+    which keeps the OXYGEN bar, so O2 is shown once."""
+    _app()
+    import nativedash as nd
+    keys = [k for k, _, _ in nd.VitalsPanel.ROWS]
+    assert "health" not in keys
+    assert keys == ["oxygen", "hunger", "thirst"]
+    src = Path(nd.__file__).read_text(encoding="utf-8")
+    body = src[src.index("class VitalsPanel"):src.index("class EnvPanel")]
+    assert '"HEALTH"' not in body
+    fp_src = (ROOT / "fps_panels.py").read_text(encoding="utf-8")
+    ring = fp_src[fp_src.index("class VitalsRing"):]
+    assert 'd.get("health_frac")' in ring and '"HEALTH"' in ring
+    assert 'd.get("o2_frac")' not in ring
+    html = (ROOT / "web" / "apex.html").read_text(encoding="utf-8")
+    card = html[html.index("function vitCard()"):]
+    card = card[:card.index("\n}\n")]
+    assert 'vitRow("HEALTH"' not in card
+    assert 'vitRow("OXYGEN", frac("actor.vitals.oxygen")' in card
+    up = html[html.index("function renderFpsUpgrade()"):]
+    up = up[:up.index("fpsEcgSync();")]
+    assert 'fpsGaugeFrac("actor.vitals.health")' in up
+    assert 'fpsGaugeFrac("actor.vitals.oxygen")' not in up
+    assert 'id="fpsHpLbl">HEALTH' in html

@@ -4140,10 +4140,10 @@ def _fps_card_paint(w):
 
 class VitalsPanel(QWidget):
     """FPS PILOT VITALS card styled like the Environment card: slanted segmented mini-bars for
-    HEALTH / OXYGEN / HUNGER / THIRST, and a bottom band with CRIMESTAT, aUEC balance and INTOXICATION
+    OXYGEN / HUNGER / THIRST (health is the big ring in the VITALS card above), and a bottom band with CRIMESTAT, aUEC balance and INTOXICATION
     (body temp and heart rate are shown in the VITALS card above, so they are not repeated here)."""
 
-    ROWS = (("health", "HEALTH", "#2de88a"), ("oxygen", "OXYGEN", "#28e0ff"),
+    ROWS = (("oxygen", "OXYGEN", "#28e0ff"),
             ("hunger", "HUNGER", "#ffaa22"), ("thirst", "THIRST", "#28e0ff"))
     TEMP_LO, TEMP_HI = 30.0, 43.0
 
@@ -4208,7 +4208,7 @@ class VitalsPanel(QWidget):
         top = r.top() + 6 + hh
         bottom_h = max(92.0, (r.bottom() - top) * 0.27)
         rows_h = r.bottom() - 8 - bottom_h - top
-        rh = rows_h / 4.0
+        rh = rows_h / float(len(self.ROWS))
         for i, (k, label, base) in enumerate(self.ROWS):
             y = top + i * rh
             f = self.frac[k]
@@ -8976,6 +8976,46 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.emoteDlg = EmoteDialog(self)
         self.emoteDlg.open_for()
 
+    def update_helmet_flash(self):
+        """Flash the FPS HELMET button red while the bridge reports the on-foot 'Check Helmet!' warning
+        (no breathable atmosphere and suit O2 falling)."""
+        b = self.fpsBtns.get("helmet")
+        if b is None:
+            return
+        on = bool((self.m.APEX or {}).get("check_helmet"))
+        if on and not hasattr(self, "_helmetFlashTimer"):
+            self._helmetFlashTimer = QTimer(self)
+            self._helmetFlashTimer.setInterval(350)
+            self._helmetFlashTimer.timeout.connect(self._helmet_flash_tick)
+            self._helmetFlashPhase = False
+        if on:
+            if not self._helmetFlashTimer.isActive():
+                self._helmetFlashPhase = True
+                self._helmetFlashTimer.start()
+                self._helmet_flash_apply(True)
+        elif getattr(self, "_helmetFlashTimer", None) is not None and self._helmetFlashTimer.isActive():
+            self._helmetFlashTimer.stop()
+            b.setProperty("helmetWarn", False)
+            b.set_st(b.base)
+            b.style().unpolish(b); b.style().polish(b)
+            b.update()
+
+    def _helmet_flash_tick(self):
+        if not bool((self.m.APEX or {}).get("check_helmet")):
+            self.update_helmet_flash()
+            return
+        self._helmetFlashPhase = not self._helmetFlashPhase
+        self._helmet_flash_apply(self._helmetFlashPhase)
+
+    def _helmet_flash_apply(self, lit: bool):
+        b = self.fpsBtns.get("helmet")
+        if b is None:
+            return
+        b.setProperty("helmetWarn", bool(lit))
+        b.set_st("off" if lit else b.base)
+        b.style().unpolish(b); b.style().polish(b)
+        b.update()
+
     def render_fps(self, loc):
         M = self.m
         vt = M.vitals()
@@ -9011,6 +9051,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.squadPanel.set_pins(self.active_qrf_pins())
             self.vitalsPanel.set_law(cs, uec)
             self.sync_fps_map_overlay()
+            self.update_helmet_flash()
         except Exception as ex:
             log(f"fps panels: {ex}")
 

@@ -87,9 +87,11 @@ def test_jurisdiction_state_and_vitals_availability():
     class M:
         def vitals(self):
             return {"oxygen": {"frac": 0.4, "current": 0.4, "max": 1.0},
+                    "health": {"frac": 0.8, "current": 80, "max": 100},
                     "body_temperature": {"current": 36.8}}
     d = fp.vitals_from_model(M())
     assert d["o2_frac"] == 0.4
+    assert d["health_frac"] == 0.8       # actor.vitals.health -> ring
     assert "suit_temp" not in d and "air_frac" not in d          # not in 5.0 telemetry -> not shown at all
     assert d["heart"] is None
     assert d["body_temp"] == 36.8
@@ -110,10 +112,15 @@ def test_badge_flashes_on_armistice_change_and_lawless():
     b._flash_until = 0
     b.set_state(fp.jurisdiction_state({"armistice": True, "jurisdiction": "UEE"}), 0)
     assert b.flashing() and b.flash_text == "ENTERING ARMISTICE"
+    # ring shows HEALTH: low pulse follows health, not O2
     r = fp.VitalsRing()
-    r.set_data({"o2_frac": 0.2})
+    r.set_data({"health_frac": 0.2, "o2_frac": 0.9})
     assert r.low()
-    r.set_data({"o2_frac": 0.9})
+    r.set_data({"health_frac": 0.9, "o2_frac": 0.2})
+    assert not r.low()
+    r.set_data({"health_frac": 0.25})
+    assert r.low()
+    r.set_data({"o2_frac": 0.1})          # no health data -> no low pulse
     assert not r.low()
     assert app is not None
 

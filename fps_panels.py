@@ -24,7 +24,7 @@ C_AMBER = "#ffaa22"
 C_RED = "#ff3b4e"
 C_CYAN = "#28e0ff"
 
-LOW_FRAC = 0.25          # O2 at or below this fraction pulses
+LOW_FRAC = 0.25          # ring value (health) at or below this fraction pulses
 FOOT_MAYDAY = "HOLD MAYDAY · ON FOOT"
 FLASH_S = 6.0            # jurisdiction badge flash duration after a change
 ECG_FPS_MS = 33          # ~30 fps, only while the FPS view is visible and a heart rate is known
@@ -197,8 +197,10 @@ class EcgTrace(QWidget):
 
 
 class VitalsRing(QWidget):
-    """VITALS card: big O2 ring on the left; BODY TEMP, HEART RATE and the animated ECG trace on the
-    right. Only real telemetry fields are shown. The ring pulses when O2 is low."""
+    """VITALS card: big HEALTH ring on the left; BODY TEMP, HEART RATE and the animated ECG trace on the
+    right. Only real telemetry fields are shown. The ring shows actor.vitals.health (the same field the
+    PILOT VITALS health bar used) and pulses red when health is low. O2 is shown once, as the OXYGEN bar
+    in PILOT VITALS."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -223,7 +225,7 @@ class VitalsRing(QWidget):
         self.update()
 
     def low(self) -> bool:
-        v = self.data.get("o2_frac")
+        v = self.data.get("health_frac")
         return isinstance(v, (int, float)) and v <= LOW_FRAC
 
     def _tick(self):
@@ -276,7 +278,7 @@ class VitalsRing(QWidget):
         area = QRectF(r.left() + 6, r.top() + 26, left_w - 6, r.height() - 32)
         R = max(20.0, min(area.width(), area.height()) / 2.0 - 6)
         cx, cy = area.center().x(), area.center().y()
-        o2 = d.get("o2_frac")
+        hp = d.get("health_frac")
         low = self.low()
         pulse = 0.5 + 0.5 * math.sin((time.monotonic() - self._pulse_t0) * 2 * math.pi / 0.9) if low else 0.0
         ring_w = max(8.0, R * 0.16)
@@ -284,20 +286,21 @@ class VitalsRing(QWidget):
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(QColor("#0d2236"), ring_w, Qt.SolidLine, Qt.FlatCap))
         p.drawArc(track, 0, 360 * 16)
-        if isinstance(o2, (int, float)):
-            col = QColor(C_RED if o2 <= LOW_FRAC else (C_AMBER if o2 < 0.5 else C_CYAN))
+        if isinstance(hp, (int, float)):
+            col = QColor(C_RED if hp <= LOW_FRAC else (C_AMBER if hp < 0.5 else C_CYAN))
             if low:
                 col = QColor(255, 59, 78, int(140 + 115 * pulse))
                 halo = QColor(255, 59, 78, int(30 + 70 * pulse))
                 p.setPen(QPen(halo, ring_w + 10 + 6 * pulse))
                 p.drawArc(track, 0, 360 * 16)
             p.setPen(QPen(col, ring_w, Qt.SolidLine, Qt.FlatCap))
-            p.drawArc(track, 90 * 16, -int(360 * 16 * max(0.0, min(1.0, o2))))
+            p.drawArc(track, 90 * 16, -int(360 * 16 * max(0.0, min(1.0, hp))))
         p.setFont(QFont(mono, max(18, int(R * 0.52)), QFont.Bold))
-        p.setPen(QColor(C_RED) if low else (C_TEXT if isinstance(o2, (int, float)) else C_MUTED))
-        p.drawText(QRectF(cx - R, cy - R * 0.55, 2 * R, R * 0.8), Qt.AlignCenter, self._fmt_pct(o2))
-        _lab(p, QRectF(cx - R, cy + R * 0.18, 2 * R, R * 0.32), "LOW O₂" if low else "O₂",
-             max(9, int(R * 0.17)), Qt.AlignCenter, QColor(C_RED) if low else None)
+        p.setPen(QColor(C_RED) if low else (C_TEXT if isinstance(hp, (int, float)) else C_MUTED))
+        p.drawText(QRectF(cx - R, cy - R * 0.55, 2 * R, R * 0.8), Qt.AlignCenter, self._fmt_pct(hp))
+        _lab(p, QRectF(cx - R, cy + R * 0.18, 2 * R, R * 0.32), "LOW HEALTH" if low else "HEALTH",
+             max(8, int(R * (0.13 if low else 0.17))), Qt.AlignCenter, QColor(C_RED) if low else None,
+             spacing=1.0 if low else 1.6)
         # divider
         dx = r.left() + left_w + 4
         p.setPen(QPen(QColor("#14354d"), 1.0))

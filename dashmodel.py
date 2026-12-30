@@ -723,7 +723,8 @@ BETTY_ROWS = [
     [("power", "Power failure"), ("weapons", "Weapons fault"), ("thrusters", "Thruster fault"),
      ("shield_fault", "Shield fault"), ("coolers", "Overheat"), ("quantum", "Quantum fault"), ("crimestat", "Crime stat")],
     [("bingo_fuel", "Bingo fuel"), ("qt_fuel_low", "QT fuel low"), ("health_low", "Health low"),
-     ("body_temp", "Body temp"), ("door_open", "Door open"), ("mining_mode", "Mining mode"), ("calibrated", "Calibrated")],
+     ("body_temp", "Body temp"), ("door_open", "Door open"), ("mining_mode", "Mining mode"), ("calibrated", "Calibrated"),
+     ("check_helmet", "Check helmet")],
 ]
 BETTY_PRESETS = [("all", "ALL ON"), ("combat", "COMBAT"), ("mining_quiet", "MINING QUIET"), ("essentials", "ESSENTIALS ONLY")]
 

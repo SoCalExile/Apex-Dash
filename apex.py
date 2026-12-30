@@ -257,6 +257,7 @@ ALERTS = {
     "calibrated": ("Calibrated.", 1),
     "mining_mode": ("Mining mode.", 5),
     "interdiction": ("Quantum interdiction detected.", 8),   # Game.log quantum interdiction / dampening notice
+    "check_helmet": ("Check Helmet!", 5),   # on foot, no breathable atmo and O2 falling (repeats every ~5 s)
 }
 ANNUN = {"hit": "hit", "prox": "proximity", "radr": "radar", "pwr": "power",
          "wpn": "weapons", "thr": "thrusters", "shld": "shield_fault", "cool": "coolers", "qdrv": "quantum"}
@@ -268,13 +269,13 @@ PRESETS = {
     "combat": {      # combat + flight safety; drops housekeeping chatter (gear, doors, body temp, mining mode, QT fuel); speed wall on
         "pull_up", "terrain", "sink_rate", "bingo_fuel", "missile", "hit", "proximity", "radar", "power", "weapons",
         "thrusters", "shield_fault", "coolers", "quantum", "over_g", "boost_critical", "hull_50", "hull_25",
-        "shields_down", "crimestat", "health_low", "calibrated", "interdiction", "speed_wall"},
+        "shields_down", "crimestat", "health_low", "calibrated", "interdiction", "speed_wall", "check_helmet"},
     "mining_quiet": {  # no combat chatter; keeps terrain / collision / fuel / hull / systems and the mining ones
         "pull_up", "terrain", "sink_rate", "gear_up", "bingo_fuel", "qt_fuel_low", "proximity", "power", "thrusters",
-        "coolers", "quantum", "hull_50", "hull_25", "health_low", "mining_mode", "calibrated"},
+        "coolers", "quantum", "hull_50", "hull_25", "health_low", "mining_mode", "calibrated", "check_helmet"},
     "essentials": {  # only what can kill you or strand you
         "pull_up", "terrain", "sink_rate", "missile", "proximity", "power", "shield_fault", "shields_down",
-        "hull_50", "hull_25", "health_low", "bingo_fuel", "interdiction"},
+        "hull_50", "hull_25", "health_low", "bingo_fuel", "interdiction", "check_helmet"},
 }
 PRESET_LABELS = {"all": "ALL ON", "combat": "COMBAT", "mining_quiet": "MINING QUIET", "essentials": "ESSENTIALS ONLY"}
 
@@ -1362,6 +1363,59 @@ class Betty:
         return act
 
 
+class CheckHelmet:
+    """On-foot 'Check Helmet!' warning. Telemetry has no helmet-on field, so the warning triggers when
+    ALL of these hold:
+      - on foot (actor.state.locomotion ON_FOOT),
+      - atmosphere NOT breathable (actor.environment.breathable_atmosphere is False, the field behind
+        the "NO ATMO - HELMET REQ" banner),
+      - suit O2 is dropping: at least DROP_FRAC lower than it was about WINDOW_S seconds ago.
+    It stops as soon as O2 stops falling, the atmosphere becomes breathable, or the player is no longer
+    on foot. While it holds, Betty says "Check Helmet!" every REPEAT_S seconds (through Betty.say, so
+    the Betty mute, volume and per-callout toggle apply)."""
+
+    WINDOW_S = 4.0        # compare O2 with the sample about this many seconds ago
+    DROP_FRAC = 0.015     # O2 must have fallen by >= 1.5 % of full over that window
+    REPEAT_S = 5.0
+    KEEP_S = 12.0
+
+    def __init__(self):
+        self.hist: list = []      # [(t, o2_frac)]
+        self.active = False
+
+    @staticmethod
+    def on_foot(t) -> bool:
+        v = t.get("actor.state.locomotion")
+        if isinstance(v, bool) or v is None:
+            return False
+        if isinstance(v, (int, float)):
+            return int(v) == 1
+        return "ON_FOOT" in str(v).upper()
+
+    def update(self, t, now: float) -> bool:
+        o2 = t.frac("actor.vitals.oxygen")
+        foot = self.on_foot(t)
+        breath = t.get("actor.environment.breathable_atmosphere")
+        if not foot or breath is not False or o2 is None:
+            self.hist = []
+            self.active = False
+            return False
+        if self.hist and now < self.hist[-1][0]:
+            self.hist = []
+        self.hist.append((now, float(o2)))
+        self.hist = [(ts, v) for ts, v in self.hist if now - ts <= self.KEEP_S]
+        # reference: the newest sample at least WINDOW_S old; if none yet, the oldest sample once it is
+        # at least half the window old
+        ref = None
+        for ts, v in self.hist:
+            if now - ts >= self.WINDOW_S:
+                ref = v
+        if ref is None and self.hist and now - self.hist[0][0] >= self.WINDOW_S / 2:
+            ref = self.hist[0][1]
+        self.active = ref is not None and (ref - float(o2)) >= self.DROP_FRAC - 1e-9
+        return self.active
+
+
 # --------------------------------------------------------------------------- mining laser power
 class MiningPower:
     """Telemetry has no mining laser power value (5.0 PTU field reference), so the slider keeps an
@@ -1500,6 +1554,15 @@ class Apex:
         except Exception as e:
             log.warning("radr chime: %s", e)
         alerts = self.betty.evaluate(t, wall, now)
+        check_helmet = False
+        try:                                  # on-foot "Check Helmet!" warning (no breathable atmo + O2 falling)
+            if getattr(self, "check_helmet", None) is None:
+                self.check_helmet = CheckHelmet()
+            check_helmet = self.check_helmet.update(t, time.monotonic() if now is None else now)
+            if check_helmet and self.betty.say("check_helmet", now):
+                alerts = list(alerts) + ["check_helmet"]
+        except Exception as e:
+            log.warning("check helmet: %s", e)
         self.betty._radr_red_now = False
         if radr_played:
             alerts = list(alerts) + ["radr_chime"]
@@ -1522,7 +1585,7 @@ class Apex:
             except Exception as e:
                 log.warning("missile detector: %s", e)
         return {"type": "apex", "wall": wall, "alerts": alerts, "muted": self.betty.cfg["muted"], **seeker,
-                "betty": self.betty.snapshot(), "op": op, "manual_mode": manual, "op_source": "telemetry" if tel_op else ("manual" if manual else None),
+                "betty": self.betty.snapshot(), "check_helmet": check_helmet, "op": op, "manual_mode": manual, "op_source": "telemetry" if tel_op else ("manual" if manual else None),
                 "telemetry": bool(live), "mining_power": self.mining.snapshot(self.hub.state)}
 
     async def loop(self, hz=5.0):
