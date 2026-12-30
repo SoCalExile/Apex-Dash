@@ -1676,6 +1676,24 @@ class ConfigPanel(QFrame):
 
 
     # ------------------------------------------------------------ ADD-ONS (Wingman AI, Discord QRF, Star Comms, PlanetFab maps)
+    def eventFilter(self, obj, ev):
+        """CONFIG text fields: a tap / click on one lets the dash window take keyboard focus."""
+        try:
+            if obj in getattr(self, "_typing_fields", ()):
+                t = ev.type()
+                if t in (QEvent.MouseButtonPress, QEvent.TouchBegin):
+                    self.d.set_typing_mode(True, obj)
+                elif t == QEvent.FocusIn:
+                    self.d.set_typing_mode(True, obj)
+                elif t == QEvent.FocusOut:
+                    QTimer.singleShot(0, self.d.end_typing_if_idle)
+                elif t == QEvent.KeyPress and ev.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+                    obj.clearFocus()
+                    QTimer.singleShot(0, lambda: self.d.set_typing_mode(False))
+        except Exception:
+            pass
+        return super().eventFilter(obj, ev)
+
     def _addons_page(self):
         outer = QWidget()
         ov = QVBoxLayout(outer)
@@ -1780,8 +1798,16 @@ class ConfigPanel(QFrame):
         cv.addWidget(rl)
         rr = QHBoxLayout()
         rr.setSpacing(8)
+        if not hasattr(self, "_typing_fields"):
+            self._typing_fields = []
         self.qrfRelay = edit(L("Org Relay URL (from your Discord admin)"))
+        self.qrfRelay.setFocusPolicy(Qt.StrongFocus)
+        self.qrfRelay.setReadOnly(False)
         rr.addWidget(self.qrfRelay, 5)
+        self.qrfRelayPaste = btn(L("PASTE"), "cyan")
+        self.qrfRelayPaste.setToolTip(L("Paste the Org Relay URL from the clipboard"))
+        self.qrfRelayPaste.clicked.connect(self.paste_qrf_relay)
+        rr.addWidget(self.qrfRelayPaste, 1)
         self.qrfRelaySave = btn(L("SAVE"), "on")
         self.qrfRelaySave.clicked.connect(self.save_qrf_relay)
         rr.addWidget(self.qrfRelaySave, 1)
@@ -1807,6 +1833,14 @@ class ConfigPanel(QFrame):
         qr.addWidget(self.qrfRole, 2)
         self.qrfCall = edit(L("Callsign (optional)"))
         qr.addWidget(self.qrfCall, 2)
+        # Text fields that need the keyboard: the dash window is normally never activated (so Star Citizen
+        # keeps focus), which also stops these fields from receiving keystrokes. Tapping one lets the
+        # window take focus until the field is done (see NativeDash.set_typing_mode).
+        for _e in (self.qrfRelay, self.qrfUrl, self.qrfRole, self.qrfCall):
+            _e.setFocusPolicy(Qt.StrongFocus)
+            _e.setAttribute(Qt.WA_InputMethodEnabled, True)
+            _e.installEventFilter(self)
+            self._typing_fields.append(_e)
         cv.addLayout(qr)
         qb = QHBoxLayout()
         qb.setSpacing(8)
@@ -1826,6 +1860,14 @@ class ConfigPanel(QFrame):
         tb.addWidget(self.qrfTest, 2)
         tb.addStretch(5)
         cv.addLayout(tb)
+        ap = QHBoxLayout()
+        ap.setSpacing(8)
+        self.qrfAutoping = btn(L("AUTO-PING LOCATION ON MAYDAY") + ": " + L("ON"), "on")
+        self.qrfAutoping.setToolTip(L("After a MAYDAY is posted, paste /showlocation into game chat (only while Star Citizen is focused) and add the position + PIN ON MY DASH link to the same alert."))
+        self.qrfAutoping.clicked.connect(self.toggle_qrf_autoping)
+        ap.addWidget(self.qrfAutoping, 3)
+        ap.addStretch(4)
+        cv.addLayout(ap)
 
         # 3) Star Comms
         cv, self.scDot = card("STAR COMMS")
@@ -1946,6 +1988,27 @@ class ConfigPanel(QFrame):
         self.refresh_qrf()
         self.d.apply_qrf(getattr(self.d, "qrf", None))
 
+    def paste_qrf_relay(self):
+        """PASTE: put the clipboard text into the Org Relay URL field (works without keyboard focus)."""
+        txt = ""
+        try:
+            txt = (QGuiApplication.clipboard().text() or "").strip()
+        except Exception:
+            txt = ""
+        txt = txt.splitlines()[0].strip() if txt else ""
+        if not txt:
+            self.qrfRelayStat.setText(L("Clipboard is empty."))
+            return
+        self.qrfRelay.setText(txt)
+        self.qrfRelayStat.setText(L("Pasted. Tap SAVE."))
+
+    def toggle_qrf_autoping(self):
+        cur = bool((getattr(self.d, "qrf", None) or {}).get("mayday_autoping", True))
+
+        def done(res):
+            self._qrf_merge(res or {})
+        self.d.extras_call("/api/qrf/config", {"mayday_autoping": not cur}, done=done)
+
     def save_qrf_relay(self):
         def done(res):
             res = res or {}
@@ -2035,6 +2098,10 @@ class ConfigPanel(QFrame):
         ok = bool(q.get("configured")) and bool(q.get("enabled", True))
         self._set_dot(self.qrfDot, ok, L("READY") if ok else L("NOT SET UP"))
         self.qrfTest.setEnabled(bool(q.get("configured")))
+        if hasattr(self, "qrfAutoping"):
+            ap_on = bool(q.get("mayday_autoping", True))
+            self.qrfAutoping.setText(L("AUTO-PING LOCATION ON MAYDAY") + ": " + (L("ON") if ap_on else L("OFF")))
+            self.qrfAutoping.set_base("on" if ap_on else "")
         self.qrfClear.setVisible(bool(q.get("webhook_masked")))
         conn = bool(q.get("relay_connected"))
         self.qrfDisconnect.setVisible(conn)
@@ -7963,6 +8030,50 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         for ms in (0, 150, 500, 1500):
             QTimer.singleShot(ms, self.enforce_geometry)
 
+    # ---- keyboard typing in CONFIG text fields -------------------------------------------------
+    # The dash window is created with Qt.WindowDoesNotAcceptFocus + WS_EX_NOACTIVATE and answers
+    # WM_MOUSEACTIVATE / WM_POINTERACTIVATE with MA_NOACTIVATE, so Windows never gives it keyboard focus
+    # (Star Citizen keeps it). A QLineEdit inside a window that cannot be activated never receives key
+    # presses, which is why the Org Relay URL field could not be typed into. While a CONFIG text field is
+    # being edited, typing mode temporarily lifts that: clears WS_EX_NOACTIVATE, lets the activation
+    # messages through, and activates the window. It is restored as soon as the field loses focus.
+    def set_typing_mode(self, on: bool, field=None):
+        on = bool(on)
+        if on == bool(getattr(self, "_typing_mode", False)) and not (on and field is not None):
+            if on and field is not None:
+                field.setFocus(Qt.MouseFocusReason)
+            return
+        self._typing_mode = on
+        if os.name == "nt":
+            try:
+                import ctypes
+                u = ctypes.windll.user32
+                hwnd = int(self.winId())
+                get = getattr(u, "GetWindowLongPtrW", u.GetWindowLongW)
+                setl = getattr(u, "SetWindowLongPtrW", u.SetWindowLongW)
+                get.restype = ctypes.c_ssize_t
+                setl.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t)
+                ex = get(ctypes.c_void_p(hwnd), GWL_EXSTYLE)
+                ex = (ex & ~WS_EX_NOACTIVATE) if on else (ex | WS_EX_NOACTIVATE)
+                setl(ctypes.c_void_p(hwnd), GWL_EXSTYLE, ex)
+                if on:
+                    u.SetForegroundWindow(ctypes.c_void_p(hwnd))
+            except Exception as ex:
+                log(f"typing mode: {ex}")
+        if on:
+            self.activateWindow()
+            if field is not None:
+                field.setFocus(Qt.MouseFocusReason)
+
+    def end_typing_if_idle(self):
+        """Leave typing mode unless a CONFIG text field still has focus."""
+        fw = QApplication.focusWidget()
+        fields = getattr(getattr(self, "config", None), "_typing_fields", []) or []
+        if fw is not None and fw in fields:
+            return
+        if getattr(self, "_typing_mode", False):
+            self.set_typing_mode(False)
+
     def harden(self):
         try:
             import ctypes
@@ -8056,7 +8167,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                 import ctypes.wintypes
                 msg = ctypes.wintypes.MSG.from_address(int(message))
                 r = activate_reply(msg.message)
-                if r[0]:
+                if r[0] and not getattr(self, "_typing_mode", False):
                     return r
                 if msg.message in (WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED):
                     if self._handle_win_touch_pointer(msg):

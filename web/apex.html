@@ -815,7 +815,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
       <div class="addonSub" data-i18n="qrf.webhook_title" style="font-weight:900;letter-spacing:.06em;color:#6d8aa5;margin-top:6px">DIRECT WEBHOOK (TESTING / SOLO)</div>
       <div class="row"><input class="cfgin" id="qrfUrl" type="password" autocomplete="off" placeholder="Discord webhook URL" style="flex:3"><input class="cfgin" id="qrfRole" type="text" inputmode="numeric" placeholder="@QRF Role ID (optional)" style="flex:2"><input class="cfgin" id="qrfCall" type="text" placeholder="Callsign (optional)" style="flex:2"></div>
       <div class="row"><button class="on" id="qrfSave" style="height:44px;flex:0 0 120px" data-i18n="act.save">SAVE</button><button id="qrfClear" style="height:44px;flex:0 0 120px;display:none" data-i18n="qrf.remove">REMOVE</button><span class="addonStat" id="qrfStat" style="flex:1"></span></div>
-      <div class="row"><button class="cyan" id="qrfTest" style="height:44px;flex:0 0 220px" data-i18n="qrf.test">SEND TEST ALERT</button><span style="flex:1"></span></div>
+      <div class="row"><button class="cyan" id="qrfTest" style="height:44px;flex:0 0 220px" data-i18n="qrf.test">SEND TEST ALERT</button><button class="on" id="qrfAutoping" style="height:44px;flex:0 0 380px">AUTO-PING LOCATION ON MAYDAY: ON</button><span style="flex:1"></span></div>
     </div>
     <div class="addon" id="addonStarComms">
       <div class="addonHd"><span>STAR COMMS</span><span class="addonDot" id="scDot">○ NOT SET UP</span></div>
@@ -1123,6 +1123,7 @@ function setQrf(q){ if(!q||typeof q!=="object") return; for(var k in q) QRF[k]=q
   qrfBtns().forEach(function(b){ b.classList.toggle("qrfshow", show); }); if(!show && qrfTap!=="idle") qrfReset();
   var ok=show; dot("qrfDot", ok, ok?tr("addons.ready","READY"):tr("addons.not_setup","NOT SET UP"));
   if($("qrfTest")) $("qrfTest").disabled=!QRF.configured;
+  if($("qrfAutoping")){ var apOn=QRF.mayday_autoping!==false; $("qrfAutoping").textContent=tr("qrf.autoping","AUTO-PING LOCATION ON MAYDAY")+": "+(apOn?tr("state.on","ON"):tr("state.off","OFF")); $("qrfAutoping").className=apOn?"on":""; }
   if($("qrfClear")) $("qrfClear").style.display=QRF.webhook_masked?"":"none";
   if($("qrfRelay") && QRF.relay_url && !$("qrfRelay").value && document.activeElement!==$("qrfRelay")) $("qrfRelay").value=QRF.relay_url;
   var rc=!!QRF.relay_connected, rs=$("qrfRelayStat");
@@ -1286,6 +1287,7 @@ if($("qrfClear")) $("qrfClear").onclick=function(){ post("/api/qrf/config",{webh
 function qrfRelaySaveThen(cb){ var el=$("qrfRelay"), typed=el?el.value.trim():"";
   if(typed && typed.replace(/\/+$/,"")!==(QRF.relay_url||"")) post("/api/qrf/config",{relay_url:typed}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf); cb(j); });
   else cb({ok:true}); }
+if($("qrfAutoping")) $("qrfAutoping").onclick=function(){ post("/api/qrf/config",{mayday_autoping:QRF.mayday_autoping===false}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf); }); };
 if($("qrfRelaySave")) $("qrfRelaySave").onclick=function(){ post("/api/qrf/config",{relay_url:$("qrfRelay").value.trim()}).then(function(j){ j=j||{}; if(j.qrf) setQrf(j.qrf);
   if(!j.ok) $("qrfRelayStat").textContent=j.error||"Save failed"; else if(!QRF.relay_connected) $("qrfRelayStat").textContent=tr("qrf.saved_ok","Saved."); }); };
 if($("qrfConnect")) $("qrfConnect").onclick=function(){ var local=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);

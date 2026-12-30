@@ -25,7 +25,8 @@ HERE = Path(__file__).resolve().parent
 CONFIG_FILE = HERE / "qrf.json"
 
 DEFAULTS = {"webhook_url": "", "role_id": "", "callsign": "", "enabled": True,
-            "relay_url": "", "relay_token": "", "discord_user": ""}
+            "relay_url": "", "relay_token": "", "discord_user": "",
+            "mayday_autoping": True}   # auto /showlocation after a MAYDAY (AUTO-PING LOCATION ON MAYDAY)
 LOGIN_TTL_S = 600.0
 COOLDOWN_S = 5.0
 TIMEOUT_S = 8.0
@@ -35,6 +36,22 @@ COLOR_TEST = 0x2E7D32
 _WEBHOOK_RE = re.compile(
     r"^https://(?:discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com|"
     r"ptb\.discordapp\.com|canary\.discordapp\.com)/api/(?:v\d+/)?webhooks/(\d{5,25})/([A-Za-z0-9_-]{20,})/?$")
+
+
+def _as_bool(v, default: bool = True) -> bool:
+    """Tolerant bool for config values (true/false, 1/0, "on"/"off")."""
+    if v is None:
+        return default
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    t = str(v).strip().lower()
+    if t in ("1", "true", "yes", "on"):
+        return True
+    if t in ("0", "false", "no", "off", ""):
+        return False
+    return default
 
 
 def validate_webhook(url) -> tuple[bool, str]:
@@ -100,6 +117,7 @@ class QrfManager:
         self.port = 8765              # NB-77: local bridge port for the 127.0.0.1 pin link
         self.local_pins = []          # NB-77: pins dropped from links on this Dash
         self._pin_hits = []           # NB-77: /pin request times (rate limit)
+        self.edit_lock = None         # serializes edits of the open MAYDAY (threat chips vs position update)
         self.load()
 
     # -- config ------------------------------------------------------------
@@ -118,6 +136,7 @@ class QrfManager:
             self.cfg["relay_url"] = ru if ok else ""
             self.cfg["relay_token"] = str(d.get("relay_token") or "").strip()[:2048]
             self.cfg["discord_user"] = str(d.get("discord_user") or "").strip()[:64]
+            self.cfg["mayday_autoping"] = _as_bool(d.get("mayday_autoping"), True)
         return self.cfg
 
     def save(self) -> bool:
@@ -171,6 +190,8 @@ class QrfManager:
             self.cfg["callsign"] = str(body.get("callsign") or "").strip()[:40]
         if "enabled" in body:
             self.cfg["enabled"] = bool(body.get("enabled"))
+        if "mayday_autoping" in body:
+            self.cfg["mayday_autoping"] = _as_bool(body.get("mayday_autoping"), True)
         self.last_error = ""
         self.save()
         return {"ok": True, "qrf": self.public_status()}
@@ -233,6 +254,7 @@ class QrfManager:
                 "relay_connected": bool(ru and tok), "token_masked": mask_token(tok),
                 "role_id": self.cfg.get("role_id", ""), "callsign": self.cfg.get("callsign", ""),
                 "webhook_masked": mask_webhook(self.cfg.get("webhook_url", "")),
+                "mayday_autoping": bool(self.cfg.get("mayday_autoping", True)),
                 "last_sent": self.last_sent, "last_error": self.last_error}
 
     # -- NB-76: open alert (ALL CLEAR + threat chips) -------------------------
@@ -329,21 +351,20 @@ class QrfManager:
         self.last_error = err
         return {"ok": False, "error": err, "qrf": self.public_status()}
 
-    async def update_threat(self, chip: str) -> dict:
-        """Edit the open MAYDAY so THREAT shows the tapped chip."""
-        chip = str(chip or "").strip().lower()
-        a = self.open_alert
-        if not a or self.clock() - a["at"] > ALERT_OPEN_S:
-            return {"ok": False, "error": "No open MAYDAY to update.", "qrf": self.public_status()}
-        if chip == "auto":
-            chip = ""
-        elif chip not in THREAT_CHIPS:
-            return {"ok": False, "error": "Unknown threat option.", "qrf": self.public_status()}
+    def _edit_lock(self) -> asyncio.Lock:
+        if self.edit_lock is None:
+            self.edit_lock = asyncio.Lock()
+        return self.edit_lock
+
+    async def _edit_open_alert(self, a: dict) -> int:
+        """Re-send the open MAYDAY embed (rebuilt from the stored alert) as an edit. Never pings.
+        Webhook mode: PATCH the webhook message with allowed_mentions cleared.
+        Relay mode: kind threat_update (the relay edits the message and never adds the role ping).
+        Returns the HTTP status (0 on failure / setup changed)."""
         mid = a.get("message_id")
-        if not mid:
-            return {"ok": False, "error": "This alert can't be edited.", "qrf": self.public_status()}
         payload = self.build_embed(a["model"], a["vg"], note=a.get("note", ""), combat=a["combat"],
-                                   shard=a.get("shard"), threat_override=chip, alert_id=a.get("alert_id", ""),
+                                   shard=a.get("shard"), threat_override=a.get("override", ""),
+                                   alert_id=a.get("alert_id", ""),
                                    status_hint=a.get("status_hint", ""))
         pin = payload.pop("pin", None)
         proto = payload.pop("_protocol", {}) or {}
@@ -363,19 +384,75 @@ class QrfManager:
                 status, _ = await asyncio.to_thread(fn, _webhook_msg_url(self.cfg["webhook_url"], mid),
                                                     payload, "PATCH", "")
             else:
-                return {"ok": False, "error": "QRF setup changed since the MAYDAY.", "qrf": self.public_status()}
+                return -1
         except Exception:
             status = 0
-        status = int(status or 0)
+        return int(status or 0)
+
+    async def update_threat(self, chip: str) -> dict:
+        """Edit the open MAYDAY so THREAT shows the tapped chip."""
+        chip = str(chip or "").strip().lower()
+        a = self.open_alert
+        if not a or self.clock() - a["at"] > ALERT_OPEN_S:
+            return {"ok": False, "error": "No open MAYDAY to update.", "qrf": self.public_status()}
+        if chip == "auto":
+            chip = ""
+        elif chip not in THREAT_CHIPS:
+            return {"ok": False, "error": "Unknown threat option.", "qrf": self.public_status()}
+        mid = a.get("message_id")
+        if not mid:
+            return {"ok": False, "error": "This alert can't be edited.", "qrf": self.public_status()}
+        async with self._edit_lock():
+            if self.open_alert is not a:
+                return {"ok": False, "error": "No open MAYDAY to update.", "qrf": self.public_status()}
+            status = await self._edit_open_alert({**a, "override": chip})
+        if status == -1:
+            return {"ok": False, "error": "QRF setup changed since the MAYDAY.", "qrf": self.public_status()}
         if 200 <= status < 300:
             a["override"] = chip
             return {"ok": True, "message": "Threat updated: " + THREAT_CHIPS.get(chip, "AUTO"), "qrf": self.public_status()}
         return {"ok": False, "error": "Could not update the alert.", "qrf": self.public_status()}
 
+    def autoping_target(self) -> dict | None:
+        """The open MAYDAY an auto-ping position may be added to (None when it can't be edited)."""
+        a = self.open_alert
+        if not a or self.clock() - a["at"] > ALERT_OPEN_S or not a.get("message_id"):
+            return None
+        return a
+
+    async def update_position(self, target: dict, model_snapshot, vg_snapshot) -> dict:
+        """Auto-ping on MAYDAY: edit the SAME MAYDAY so it carries the new Position + PIN ON MY DASH link.
+        Uses the threat-chip edit path (never pings). Only edits if `target` is still the open MAYDAY
+        (not cleared by ALL CLEAR, not replaced by a newer MAYDAY). Keeps the tapped threat chip."""
+        a = self.open_alert
+        if not a or a is not target or self.clock() - a["at"] > ALERT_OPEN_S:
+            return {"ok": False, "error": "No open MAYDAY to update.", "qrf": self.public_status()}
+        if not a.get("message_id"):
+            return {"ok": False, "error": "This alert can't be edited.", "qrf": self.public_status()}
+        async with self._edit_lock():
+            if self.open_alert is not a:
+                return {"ok": False, "error": "No open MAYDAY to update.", "qrf": self.public_status()}
+            status = await self._edit_open_alert({**a, "model": model_snapshot, "vg": vg_snapshot})
+        if status == -1:
+            return {"ok": False, "error": "QRF setup changed since the MAYDAY.", "qrf": self.public_status()}
+        if 200 <= status < 300:
+            a["model"], a["vg"] = model_snapshot, vg_snapshot
+            a["position_updated"] = True
+            try:
+                proto = build_protocol(model_snapshot, vg_snapshot, a.get("combat"), callsign=self.cfg.get("callsign", ""),
+                                       shard=a.get("shard"), override=a.get("override", ""),
+                                       status_hint=a.get("status_hint", ""))
+                a["location"] = proto.get("location", a.get("location", UNKNOWN_LOCATION))
+            except Exception:
+                pass
+            return {"ok": True, "message": "Position added to the MAYDAY", "qrf": self.public_status()}
+        return {"ok": False, "error": "Could not update the alert.", "qrf": self.public_status()}
+
     def compact(self) -> dict:
         return {"alert": self.alert_state(), "configured": self.configured, "enabled": bool(self.cfg.get("enabled", True)),
                 "mode": self.mode, "relay_connected": self.mode == "relay",
-                "discord_user": self.cfg.get("discord_user", ""), "last_sent": self.last_sent}
+                "discord_user": self.cfg.get("discord_user", ""), "last_sent": self.last_sent,
+                "mayday_autoping": bool(self.cfg.get("mayday_autoping", True))}
 
     # -- payload -------------------------------------------------------------
     def pin_link_for(self, pin, alert_id: str = "") -> str:

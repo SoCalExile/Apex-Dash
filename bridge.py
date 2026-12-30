@@ -2392,7 +2392,25 @@ def make_app(hub: Hub) -> web.Application:
             # also drop a QRF pin on every orgmate's NAV / mini radar (Org Relay beacon, 15 min)
             pin = await _publish_qrf_pin()
             res = {**res, "nav_pin": pin}
+            # MAYDAY auto location ping: runs in the background AFTER the alert is posted (no added delay)
+            try:
+                _mayday_autoping_start()
+            except Exception as e:
+                log.debug("mayday autoping not started: %s", type(e).__name__)
         return web.json_response(res, status=200 if res.get("ok") else (429 if res.get("cooldown") else 409))
+
+    def _mayday_autoping_start():
+        """Start at most one auto-ping for the MAYDAY that was just posted."""
+        q = _qrf()
+        a = q.autoping_target()
+        if a is None or a.get("autoping_started"):
+            return None
+        if not bool(q.cfg.get("mayday_autoping", True)):
+            return None
+        a["autoping_started"] = True
+        t = asyncio.create_task(mayday_autoping(hub, q, a))
+        hub._mayday_autoping_task = t
+        return t
 
     async def qrf_all_clear(request):
         """NB-76: post 'All clear' (no role ping) for the open MAYDAY."""
@@ -2821,6 +2839,97 @@ async def verseguide_push_loop(hub: "Hub", hz: float = 10.0):
                     hub.broadcast({"type": "verseguide", "vg": snap})
         except Exception as e:
             log.debug("verseguide push: %s", e)
+
+
+MAYDAY_AUTOPING_WINDOW_S = 20.0     # a fix this soon after the MAYDAY is added to the same Discord alert
+
+
+async def _mayday_sc_focused(hub) -> bool:
+    """True only when StarCitizen.exe is the foreground window (same check as AUTO POS; never refocuses)."""
+    keys = getattr(hub, "keys", None)
+    if keys is None or not getattr(keys, "platform_ok", False):
+        return False
+    win = getattr(keys, "_win", None)
+    if win is None:
+        from keysender import _Win
+        keys._win = win = _Win()
+    if not hasattr(win, "foreground_exe"):
+        return False
+    fg = await asyncio.to_thread(win.foreground_exe)
+    return (fg or "").lower() == str(getattr(keys, "process", "StarCitizen.exe")).lower()
+
+
+def _mayday_fix_marker(vg):
+    """Identity of NAV's current /showlocation fix (changes whenever a new fix is applied)."""
+    fix = getattr(vg, "fix", None) if vg is not None else None
+    if not isinstance(fix, dict):
+        return None
+    return (fix.get("t"), fix.get("lat"), fix.get("lon"), fix.get("x"), fix.get("y"), fix.get("z"))
+
+
+async def mayday_autoping(hub, q, target, *, window_s: float = MAYDAY_AUTOPING_WINDOW_S,
+                          ping=None, focused=None, sleep=None, clock=time.monotonic) -> str:
+    """After a MAYDAY was posted: paste /showlocation into game chat once (the same safe clipboard paste
+    AUTO POS / POS FIX use), and when the fix arrives within `window_s` of the MAYDAY, edit that same
+    Discord alert to add Position + PIN ON MY DASH (threat_update edit path: never pings again).
+
+    Skips silently when the setting is off, in demo mode, or when Star Citizen is not focused.
+    Returns a short outcome string (for logs / tests)."""
+    sleep = sleep or asyncio.sleep
+    focused = focused or _mayday_sc_focused
+    try:
+        if not bool(q.cfg.get("mayday_autoping", True)):
+            return "off"
+        d = getattr(hub, "demo", None)
+        if d is not None and getattr(d, "enabled", False):
+            return "demo"
+        vg = getattr(hub, "vg", None)
+        keys = getattr(hub, "keys", None)
+        if vg is None or keys is None:
+            return "unavailable"
+        if not await focused(hub):
+            return "not_focused"                  # skip silently
+        if q.open_alert is not target:
+            return "closed"
+        import verseguide as vgm
+        if ping is None:
+            ping = vgm.send_showlocation_ex
+        before = _mayday_fix_marker(vg)
+        t0 = float(target.get("at", q.clock()))
+        lk = getattr(hub, "_nav_ping_lock", None)
+        if lk is None:
+            lk = hub._nav_ping_lock = asyncio.Lock()
+        async with lk:                            # never overlap AUTO POS / POS FIX clipboard use
+            hub._nav_ping_t = time.monotonic()
+            r = await ping(keys, vg)
+        got = bool((r or {}).get("fix")) or _mayday_fix_marker(vg) != before
+        # the game may copy the coordinates a little after the paste returns: keep watching NAV's fix
+        while not got and q.clock() - t0 < window_s:
+            await sleep(0.25)
+            got = _mayday_fix_marker(vg) != before
+        if not got:
+            log.info("MAYDAY auto-ping: no position fix came back (%s)", (r or {}).get("text", ""))
+            return "no_fix"
+        if q.clock() - t0 > window_s + 5.0:
+            return "late"
+        if q.open_alert is not target:
+            return "closed"                       # ALL CLEAR posted, or a newer MAYDAY replaced it
+        try:
+            snap = vg.snapshot()
+        except Exception:
+            return "unavailable"
+        res = await q.update_position(target, dict(hub.state), snap)
+        if res.get("ok"):
+            hub.broadcast({"type": "qrf", "qrf": q.compact()})
+            log.info("MAYDAY auto-ping: position added to the MAYDAY alert")
+            return "edited"
+        log.info("MAYDAY auto-ping: alert not updated (%s)", res.get("error"))
+        return "edit_failed"
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        log.debug("mayday autoping: %s", type(e).__name__)
+        return "error"
 
 
 AUTOPING_MAX_MISSES = 2
