@@ -2,6 +2,26 @@
 
 ## Install (5 minutes)
 
+### Easiest: the installer (Setup.exe)
+
+1. **Download.** Open the [latest release](https://github.com/SoCalExile/Apex-Dash/releases/latest) and download **Apex-Dash-Setup.exe** (under **Assets**).
+2. **Windows warning.** The installer is not code-signed, so Windows may show a blue **"Windows protected your PC"** box. Click **More info**, then **Run anyway**.
+3. **Install.** Click **Next** a few times, then **Install**. No administrator password is needed, and Python is included, so there is nothing else to install.
+   - If you used the Dash before from a zip folder, Setup asks **"Bring your settings from an older Apex Dash?"** and fills in the old folder when it finds it. Choose **Yes** to copy your settings.
+4. **Finish.** Leave **Launch Apex Dash** ticked and click **Finish**. The first-run setup opens on the Dash.
+5. **Open it later** from the **Apex Dash** shortcut on your desktop or in the Start menu.
+
+Then continue with **Firewall** (step 4) and **Turn on Game Telemetry** (step 6) below.
+
+**Updating:** open **CONFIG** and tap **CHECK FOR UPDATE**, then **UPDATE**. The Dash downloads the new Setup.exe, closes, updates itself and opens again. Your settings are kept. You can also just download the new Setup.exe and run it.
+
+**Uninstall:** Windows **Settings > Apps > Installed apps > Apex Dash > Uninstall**. It asks whether to keep your settings.
+
+The zip method below still works.
+
+### Or: the zip
+
+
 New here? Follow these steps. The same steps are in **START HERE.txt**, inside the zip.
 
 **Before you start:** you need Windows 10 or 11 and Python 3.10 or newer. If Python is missing, `start.bat` tells you how to install it.

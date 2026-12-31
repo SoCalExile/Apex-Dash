@@ -34,6 +34,8 @@ class SetupWizard(QFrame):
         self.steps = [s for s in STEPS if s != "testers"]
         self.tester_invite = ""
         self.joined_testers = False
+        self.old_folder = ""
+        self.import_note = ""
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 16, 28, 16)
@@ -148,6 +150,8 @@ class SetupWizard(QFrame):
             else:
                 self.index = min(self.index, len(self.steps) - 1)
         self.tester_invite = str(res.get("tester_invite") or "")
+        if "old_folder" in res and not self.import_note:
+            self.old_folder = str(res.get("old_folder") or "")
         self.render()
 
     def _lan(self, res):
@@ -220,7 +224,13 @@ class SetupWizard(QFrame):
         if key == "welcome":
             self.title.setText(_L("Let's get you set up — about 2 minutes"))
             self.body.setText(_L("We will check your game folder, Game Telemetry, phone or tablet, Discord and Betty. You can skip anything and change it later."))
-            self.live.setText("")
+            self.live.setText(self.import_note)
+            if self.import_note:
+                self.live.setStyleSheet("color:#7ff0a8;font-size:22px;font-weight:800;")
+            if self.old_folder and not self.import_note:
+                self.body.setText(_L("Used the Dash before from a zip folder? Bring your settings over, or just start fresh.")
+                                  + "\n" + self.old_folder)
+                self._btn("IMPORT MY OLD SETTINGS", self._import_old)
         elif key == "folder":
             self.title.setText(_L("Star Citizen folder"))
             self.body.setText(_L("The Dash looks for Star Citizen by itself."))
@@ -371,6 +381,20 @@ class SetupWizard(QFrame):
         self.d.send({"type": "apex", "cmd": "mute", "on": not muted})
         self.betty["muted"] = not muted
         self.render()
+
+    def _import_old(self):
+        src = self.old_folder
+        if not src:
+            return
+
+        def done(res):
+            if isinstance(res, dict) and res.get("ok"):
+                self.import_note = _L("Your old settings were imported.") + " " + str(res.get("message") or "")
+                self.old_folder = ""
+            else:
+                self.import_note = str((res or {}).get("message") or _L("Could not import the old settings."))
+            self.render()
+        self.d.extras_call("/api/setup-wizard", {"import_settings": src}, done=done, method="POST")
 
     def _browse(self):
         cfg = getattr(self.d, "config", None)

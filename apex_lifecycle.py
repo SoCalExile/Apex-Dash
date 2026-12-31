@@ -55,7 +55,7 @@ def create_kill_on_close_job():
                         ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
                         ("PeakJobMemoryUsed", ctypes.c_size_t)]
         info = EXT()
-        info.BasicLimitInformation.LimitFlags = 0x2000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        info.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800   # KILL_ON_JOB_CLOSE | BREAKAWAY_OK (lets the updater start Setup.exe outside the job)
         if not k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
             k.CloseHandle(h)
             return None

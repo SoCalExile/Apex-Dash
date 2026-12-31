@@ -1,0 +1,54 @@
+name: Build installer
+
+# Builds Apex-Dash-Setup.exe on Windows and attaches it to the GitHub Release.
+# Runs when a release is published, or by hand (Actions > Build installer > Run workflow).
+# It never creates a release and never changes whether a release is Latest or a pre-release.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach Setup.exe to (leave empty to only build)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Apex-Dash-Setup.exe
+        run: python tools/build_installer.py --out dist
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Apex-Dash-Setup
+          path: |
+            dist/Apex-Dash-Setup.exe
+            dist/Apex-Dash-Setup.exe.sha256
+
+      - name: Attach Setup.exe to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = ""
+          if ("${{ github.event_name }}" -eq "release") { $tag = "${{ github.event.release.tag_name }}" }
+          elseif ("${{ inputs.tag }}" -ne "") { $tag = "${{ inputs.tag }}" }
+          if ($tag -eq "") { Write-Host "No release tag given; Setup.exe is only saved as an artifact."; exit 0 }
+          gh release upload $tag dist/Apex-Dash-Setup.exe dist/Apex-Dash-Setup.exe.sha256 --clobber
+          Write-Host "Attached Apex-Dash-Setup.exe to $tag"

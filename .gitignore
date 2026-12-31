@@ -154,3 +154,8 @@ setup_wizard.json
 
 .dash_show_request
 .dash_show_ack
+
+# Installer build output (tools/build_installer.py)
+installer/staging/
+installer/.cache/
+*.exe

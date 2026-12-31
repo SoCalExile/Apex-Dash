@@ -3,6 +3,15 @@ setlocal
 title Apex Dynamics Flight Dash - bridge
 cd /d "%~dp0"
 
+rem ---- Setup.exe installs bring their own Python in the python folder ------
+if exist "%~dp0python\python.exe" (
+  "%~dp0python\python.exe" bridge.py %*
+  echo.
+  echo Apex Dynamics Flight Dash stopped.
+  pause
+  exit /b 0
+)
+
 rem ---- find Python 3.10+ -------------------------------------------------
 set "PY="
 py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)" >nul 2>nul

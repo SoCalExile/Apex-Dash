@@ -2468,8 +2468,17 @@ def make_app(hub: Hub) -> web.Application:
             invite = setup_checklist.tester_invite()
         except Exception:
             invite = ""
+        old_folder = ""
+        try:
+            import apex_userdata
+            if apex_userdata.is_installer_install(HERE) and not apex_userdata.personal_items(HERE):
+                found = await asyncio.to_thread(apex_userdata.find_old_folders, HERE)
+                old_folder = found[0]["path"] if found else ""
+        except Exception:
+            old_folder = ""
         decision.update({
             "ok": True,
+            "old_folder": old_folder,
             "status": status,
             "lan_client": lan_client,
             "betty": betty,
@@ -2488,6 +2497,15 @@ def make_app(hub: Hub) -> web.Application:
             body = {}
         if not isinstance(body, dict):
             body = {}
+        if body.get("import_settings"):
+            # First-run wizard: copy settings from an old zip folder (never overwrites files already here).
+            import apex_userdata
+            peer = request.remote or ""
+            if peer not in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or "X-Forwarded-For" in request.headers:
+                return web.json_response({"ok": False, "message": "Import is only available on the PC."}, status=403)
+            src = str(body.get("import_settings") or "")
+            res = await asyncio.to_thread(apex_userdata.import_settings, Path(src), HERE)
+            return web.json_response(res, headers={"Cache-Control": "no-store"})
         if body.get("done", True):
             res = await asyncio.to_thread(setup_wizard.mark_done, HERE)
         else:

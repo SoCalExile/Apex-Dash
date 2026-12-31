@@ -284,6 +284,9 @@ def open_edge_window():
 
 
 def venv_pythonw() -> Path:
+    bundled = HERE / "python" / "pythonw.exe"      # Setup.exe installs: Python ships in the python folder
+    if bundled.exists():
+        return bundled
     py = HERE / ".venv" / "Scripts" / "pythonw.exe"
     return py if py.exists() else Path(sys.executable)
 

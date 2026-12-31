@@ -152,6 +152,53 @@ def pick_latest_release(releases):
     return best
 
 
+def pick_latest_setup_release(releases):
+    """Newest published release that has the Windows installer (Setup.exe) attached."""
+    best = None
+    for rel in releases or []:
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        tag = rel.get("tag_name") or ""
+        if parse_version(tag) is None:
+            continue
+        asset = next((a for a in rel.get("assets") or [] if a.get("name") == SETUP_ASSET_NAME), None)
+        if asset is None:
+            continue
+        if best is None or is_newer(tag, best["version"]):
+            best = {
+                "version": tag.lstrip("vV"),
+                "tag": tag,
+                "name": rel.get("name") or tag,
+                "url": asset.get("browser_download_url"),
+                "size": asset.get("size"),
+                "digest": asset.get("digest"),
+                "page": rel.get("html_url") or RELEASES_PAGE,
+            }
+    return best
+
+
+def _releases(fetch):
+    try:
+        raw = fetch(RELEASES_API)
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            raise UpdateError("GitHub is limiting update checks right now. Please try again in a little while.")
+        raise UpdateError(f"GitHub answered with an error ({e.code}). Please try again later.")
+    except (urllib.error.URLError, socket.timeout, OSError):
+        raise UpdateError("Could not reach GitHub. Check your internet connection and try again.")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        raise UpdateError("GitHub sent an answer the updater could not read. Please try again later.")
+
+
+def latest_setup_release(fetch=_http_get):
+    rel = pick_latest_setup_release(_releases(fetch))
+    if rel is None:
+        raise UpdateError("No installer download was found on GitHub.")
+    return rel
+
+
 def latest_release(fetch=_http_get):
     try:
         raw = fetch(RELEASES_API)
@@ -174,13 +221,29 @@ def latest_release(fetch=_http_get):
 def check_for_update(root=HERE, fetch=_http_get):
     """Returns (current_version, latest_release, update_available)."""
     cur = local_version(root)
+    if is_installer_install(root) and not is_git_clone(root):
+        rel = latest_setup_release(fetch)
+        return cur, rel, is_newer(rel["version"], cur)
     rel = latest_release(fetch)
     return cur, rel, is_newer(rel["version"], cur)
 
 
 # ---------------------------------------------------------------- install kind
+INSTALL_MARKER = "apex-install.json"     # written by Setup.exe
+SETUP_ASSET_NAME = "Apex-Dash-Setup.exe"
+
+
 def is_git_clone(root=HERE):
     return (Path(root) / ".git").exists()
+
+
+def is_installer_install(root=HERE):
+    """True when this folder was installed with Setup.exe (apex-install.json marker)."""
+    try:
+        data = json.loads((Path(root) / INSTALL_MARKER).read_text(encoding="utf-8-sig"))
+        return isinstance(data, dict) and data.get("kind") == "installer"
+    except Exception:
+        return False
 
 
 def _git(root, *args, runner=subprocess.run, timeout=120):
@@ -495,7 +558,8 @@ def _launcher_cfg(root):
 
 def _pythonw(root):
     root = Path(root)
-    for c in (root / ".venv" / "Scripts" / "pythonw.exe", root / ".venv" / "bin" / "python"):
+    for c in (root / "python" / "pythonw.exe", root / ".venv" / "Scripts" / "pythonw.exe",
+              root / ".venv" / "bin" / "python"):
         if c.exists():
             return str(c)
     return sys.executable
@@ -593,6 +657,81 @@ def restart_dash(root=HERE, say=lambda m: None, list_procs=None, kill=_kill, spa
     return {"restarted": True, "killed": killed, "native": bool(found["native"]), "edge": bool(found["edge"])}
 
 
+# ---------------------------------------------------------------- installer installs
+def download_setup(release, dest, fetch=_http_get, say=lambda m: None):
+    """Download Setup.exe from the release and check its size, checksum and that it is a Windows program."""
+    if not release.get("url"):
+        raise UpdateError("The latest release has no installer download.")
+    say(f"Downloading {display_version(release['version'])}...")
+    try:
+        data = fetch(release["url"], timeout=300, max_bytes=600 * 1024 * 1024)
+    except UpdateError:
+        raise
+    except Exception:
+        raise UpdateError("The download failed. Check your internet connection and try again.")
+    dest = Path(dest)
+    dest.write_bytes(data)
+    if release.get("size") and dest.stat().st_size != int(release["size"]):
+        raise UpdateError("The download was incomplete. Please try the update again.")
+    digest = release.get("digest") or ""
+    if digest.startswith("sha256:"):
+        if hashlib.sha256(data).hexdigest().lower() != digest.split(":", 1)[1].lower():
+            raise UpdateError("The download did not match GitHub's checksum. Please try the update again.")
+    if not data.startswith(b"MZ"):
+        raise UpdateError("The downloaded installer is damaged. Please try the update again.")
+    return dest
+
+
+def launch_setup(setup_path, root=HERE, spawn=None):
+    """Start Setup.exe silently, outside the Dash's process group, so it keeps running after the Dash closes.
+
+    Setup.exe closes this install's Dash itself, replaces the program files, keeps every settings
+    file and starts the Dash again (/RELAUNCHDASH=1)."""
+    setup_path = Path(setup_path)
+    args = [str(setup_path), "/SILENT", "/SP-", "/NORESTART", "/SUPPRESSMSGBOXES", "/RELAUNCHDASH=1",
+            f"/DIR={Path(root)}", f"/LOG={setup_path.parent / 'setup-update.log'}"]
+    if spawn is not None:
+        spawn(args)
+        return args
+    flags = 0
+    if os.name == "nt":
+        # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB
+        flags = 0x00000008 | 0x00000200 | 0x01000000
+    try:
+        subprocess.Popen(args, cwd=str(setup_path.parent), close_fds=True, creationflags=flags)
+    except OSError:
+        if os.name != "nt":
+            raise
+        # The job refused breakaway: ask the WMI service to start Setup.exe, so it is not part of the Dash.
+        line = subprocess.list2cmdline(args).replace("'", "''")
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                        "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
+                        "@{CommandLine='" + line + "'} | Out-Null"],
+                       check=True, capture_output=True, creationflags=0x08000000, timeout=60)
+    return args
+
+
+def update_dir():
+    d = Path(tempfile.gettempdir()) / "ApexDashSetup"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def perform_installer_update(root=HERE, say=lambda m: None, fetch=_http_get, launch=launch_setup):
+    root = Path(root)
+    cur = local_version(root)
+    rel = latest_setup_release(fetch)
+    if not is_newer(rel["version"], cur):
+        return {"ok": True, "changed": False,
+                "message": f"The Dash is already up to date ({display_version(cur)})."}
+    setup = download_setup(rel, update_dir() / SETUP_ASSET_NAME, fetch=fetch, say=say)
+    say("Installing the update. The Dash will close and open again by itself...")
+    launch(setup, root)
+    return {"ok": True, "changed": True, "installer_started": True,
+            "message": f"Installing {display_version(rel['version'])}. The Dash will close and open again "
+                       "by itself. Your settings are kept."}
+
+
 # ---------------------------------------------------------------- one-click flows
 def perform_update(root=HERE, say=lambda m: None, fetch=_http_get, runner=subprocess.run, restart=True,
                    restart_fn=None):
@@ -610,6 +749,8 @@ def perform_update(root=HERE, say=lambda m: None, fetch=_http_get, runner=subpro
             restart_fn(root, say=say)
         return {"ok": True, "changed": True,
                 "message": f"Updated to {display_version(new)} (branch {res['branch']}). Your settings were kept."}
+    if is_installer_install(root):
+        return perform_installer_update(root, say=say, fetch=fetch)
     rel = latest_release(fetch)
     if not is_newer(rel["version"], cur):
         return {"ok": True, "changed": False,

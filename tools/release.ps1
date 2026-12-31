@@ -16,7 +16,8 @@ What it does:
   3. Writes VERSION, commits it, tags v<Version> and pushes main and the tag.
   4. Builds Apex-Dash-Playtest.zip with git archive (top folder Apex-Dash/, tracked files only)
      and scans the zip again.
-  5. Creates the GitHub Release with gh and attaches the zip, then prints the release URL.
+  5. Creates the GitHub Release with gh (always as Latest, never a pre-release) and attaches the zip
+     and, if it was built, dist\Apex-Dash-Setup.exe. Then prints the release URL.
 Star Citizen and the running Dash are never touched.
 #>
 [CmdletBinding()]
@@ -150,9 +151,18 @@ if ($NotesFile) {
     # --notes is prepended to the automatically generated notes
     $notes = @("--notes", $InstallLine, "--generate-notes")
 }
-$pre = @()
-if ($Prerelease) { $pre = @("--prerelease") }
-$url = & $Gh release create $Tag $Zip --title "Apex Dash $Tag" @notes @pre 2>&1
+# Releases are always published as Latest, never as a pre-release (a pre-release does not get the Latest badge).
+if ($Prerelease) { Write-Host "   -Prerelease is ignored: releases are always published as Latest." -ForegroundColor Yellow }
+$assets = @($Zip)
+$Setup = Join-Path $OutDir "Apex-Dash-Setup.exe"
+if (Test-Path $Setup) {
+    $assets += $Setup
+    Write-Host "   Attaching $Setup"
+} else {
+    Write-Host "   No dist\Apex-Dash-Setup.exe found. Build it with: python tools\build_installer.py" -ForegroundColor Yellow
+    Write-Host "   or let the GitHub Actions 'Build installer' workflow attach it after the release is published."
+}
+$url = & $Gh release create $Tag @assets --title "Apex Dash $Tag" @notes --latest 2>&1
 if ($TempNotes -and (Test-Path $TempNotes)) { Remove-Item $TempNotes -ErrorAction SilentlyContinue }
 if ($LASTEXITCODE -ne 0) { Fail ("gh release create failed:`n" + ($url -join "`n")) }
 

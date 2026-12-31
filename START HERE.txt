@@ -3,6 +3,19 @@ APEX DASH - START HERE
 
 New here? Follow these steps in order. More help: GUIDE.md (in this folder).
 
+EASIEST WAY: THE INSTALLER (Apex-Dash-Setup.exe)
+1. Download Apex-Dash-Setup.exe from the latest release on GitHub.
+2. If Windows shows a blue "Windows protected your PC" box:
+   click "More info", then "Run anyway". (The installer is not code-signed.)
+3. Click Next, then Install. No admin password needed. Python is included.
+   If you used the zip before, Setup offers to copy your old settings.
+4. Leave "Launch Apex Dash" ticked and click Finish.
+5. Open it later with the "Apex Dash" shortcut (desktop or Start menu).
+Updating: CONFIG > CHECK FOR UPDATE > UPDATE. Your settings are kept.
+Uninstall: Windows Settings > Apps > Installed apps > Apex Dash.
+
+ZIP WAY (Apex-Dash-Playtest.zip)
+
 1. Unzip: right-click Apex-Dash-Playtest.zip, choose "Extract All...".
    Put it somewhere easy to find, like your Desktop. Not inside Program Files.
 2. Open the Apex-Dash folder and double-click start.bat.
