@@ -167,7 +167,8 @@ def test_drawer_has_only_quick_toggles_and_open_config(dash):
     dash.set_drawer("config", True)
     keys = set(dash.configDrawerBtns)
     assert "open" in keys
-    assert keys <= {"open", "betty_mute", "overlays", "afk"}
+    assert keys <= {"open", "betty_mute", "overlays", "afk", "update"}
+    assert "update" in keys
     labels = [b.text() for b in dash.configDrawerBtns.values()]
     assert not any("GUIDE" in t for t in labels)
     assert dash.drawerThemeBtns, "theme quick toggle stays in the drawer"

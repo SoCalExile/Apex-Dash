@@ -7027,6 +7027,12 @@ class NativeDash(QWidget):
             b.clicked.connect(lambda _=False, f=fn: (f(), self._rebuild_config_drawer()))
             lay.addWidget(b)
             self.configDrawerBtns[key] = b
+        ub = self._drawer_btn(self._drawer_update_label(), 44)
+        ub.setToolTip("Checks the latest GitHub release. Tap again when an update is available to install it.")
+        ub.clicked.connect(lambda _=False: self._drawer_update_click())
+        lay.addWidget(ub)
+        self.configDrawerBtns["update"] = ub
+        self.drawerUpdateBtn = ub
         ob = self._drawer_btn("OPEN CONFIG", 52)
         ob.set_base("cyan")
         ob.clicked.connect(lambda _=False: self._open_config_section(None))
@@ -7037,6 +7043,133 @@ class NativeDash(QWidget):
             config_layout.fit_buttons(self.configDrawer)
         except Exception:
             pass
+        self._constrain_drawer_update_btn()
+
+    def _constrain_drawer_update_btn(self):
+        """Keep CHECK FOR UPDATE inside the drawer viewport at 2560x720.
+
+        Sibling quick toggles can make the drawer contents wider than the viewport,
+        and horizontal scrolling is off. A button stretched to that content width
+        centers its label past the visible edge. Cap this button to the viewport
+        so the label wraps instead of clipping.
+        """
+        b = getattr(self, "drawerUpdateBtn", None)
+        if b is None:
+            return
+        try:
+            import shiboken6
+            if not shiboken6.isValid(b):
+                return
+        except Exception:
+            pass
+        from PySide6.QtWidgets import QScrollArea
+        sa = b.parentWidget()
+        while sa is not None and not isinstance(sa, QScrollArea):
+            sa = sa.parentWidget()
+        vis = 360
+        if sa is not None and sa.viewport().width() > 40:
+            vis = sa.viewport().width()
+        b.setMinimumWidth(0)
+        b.setMaximumWidth(vis)
+        b.setMinimumHeight(44)
+        b.setMaximumHeight(72)
+        b.setFixedHeight(64)
+
+    def _drawer_update_label(self):
+        st = getattr(self, "_drawer_upd", None) or {}
+        return st.get("text") or "CHECK FOR UPDATE"
+
+    def _set_drawer_update(self, text, phase, latest=None):
+        self._drawer_upd = {"text": text, "phase": phase, "latest": latest}
+        b = getattr(self, "drawerUpdateBtn", None)
+        if b is None:
+            return
+        try:
+            import shiboken6
+            if not shiboken6.isValid(b):
+                return
+        except Exception:
+            pass
+        b.setText(text)
+        try:
+            import config_layout
+            config_layout.fit_buttons(self.configDrawer)
+        except Exception:
+            pass
+        self._constrain_drawer_update_btn()
+
+    def _drawer_update_click(self):
+        st = getattr(self, "_drawer_upd", None) or {}
+        phase = st.get("phase") or "idle"
+        if phase in ("checking", "updating"):
+            return
+        if phase == "available":
+            self._drawer_apply_update()
+            return
+        self._drawer_start_check()
+
+    def _drawer_start_check(self):
+        """Same GitHub Latest release check the CONFIG header uses (updater.check_for_update)."""
+        self._set_drawer_update("CHECKING...", "checking")
+        import threading
+
+        def work():
+            try:
+                import updater
+                cur, latest, avail = updater.check_for_update()
+                lv = latest.get("version") if isinstance(latest, dict) else latest
+                cur_s = str(cur or "").lstrip("vV")
+                lv_s = str(lv or "").lstrip("vV")
+                if avail and lv_s:
+                    text, phase = f"Update available: v{lv_s}", "available"
+                else:
+                    text, phase = f"Up to date (v{cur_s})", "current"
+            except Exception:
+                text, phase, lv_s = "Update check failed", "error", None
+            def done():
+                self._set_drawer_update(text, phase, lv_s if phase == "available" else None)
+            try:
+                QTimer.singleShot(0, self, done)
+            except Exception:
+                done()
+        threading.Thread(target=work, daemon=True).start()
+
+    def _drawer_apply_update(self):
+        """One-tap UPDATE: the same updater.perform_update the launcher UPDATE DASH button runs."""
+        self._set_drawer_update("UPDATING...", "updating")
+        import threading
+
+        def work():
+            try:
+                import updater
+                res = updater.perform_update()
+                msg = (res or {}).get("message") or ""
+                if res and res.get("ok") and not res.get("changed"):
+                    text, phase = self._drawer_update_label_from_message(msg), "current"
+                elif res and res.get("ok"):
+                    text, phase = "UPDATE INSTALLED", "done"
+                else:
+                    text, phase = "Update failed", "error"
+            except Exception:
+                text, phase = "Update failed", "error"
+            def done():
+                self._set_drawer_update(text, phase)
+            try:
+                QTimer.singleShot(0, self, done)
+            except Exception:
+                done()
+        threading.Thread(target=work, daemon=True).start()
+
+    def _drawer_update_label_from_message(self, msg):
+        import re
+        m = re.search(r"v?(\d+(?:\.\d+)+(?:-[A-Za-z0-9.]+)?)", msg or "")
+        if m:
+            return f"Up to date (v{m.group(1).lstrip('vV')})"
+        try:
+            import updater
+            return f"Up to date (v{str(updater.local_version()).lstrip('vV')})"
+        except Exception:
+            return "Up to date"
 
     # ---- CONFIG drawer: relocated Speed Wall + countermeasure config + overlay opacity + BFS alarm
     THEME_COLS = 3          # 3 per row keeps 9+ themes readable in the 400 px CONFIG drawer
