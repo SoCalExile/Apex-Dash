@@ -652,6 +652,78 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
   #cfgModal .row{flex-wrap:wrap}
   #cfgModal .row button{flex:1 1 140px!important;width:auto!important}
 }
+
+/* iPad / tablet ALL: stacked grouped cards instead of three squeezed columns.
+   Portrait tablets already stack at <=1024px, but POWER/SYSTEMS were given a
+   420px slot, which crushed the SYSTEMS buttons. Landscape iPads from 1025px
+   to 1199px still used the three-column desk layout, so each column was narrow.
+   Kindle Fire landscape is 1280px and stays on the existing three-column layout. */
+@media (max-width:1024px), (orientation:landscape) and (min-width:1025px) and (max-width:1199px){
+  #app.V-ALL .main{flex-direction:column;overflow:auto;-webkit-overflow-scrolling:touch}
+  #app.V-ALL #left,#app.V-ALL #center,#app.V-ALL #right{
+    flex:0 0 auto;width:100%;max-width:100%;min-width:0;
+  }
+  #app.V-ALL #left{min-height:520px}
+  #app.V-ALL #center{min-height:680px}
+  #app.V-ALL #right{min-height:980px}
+  #app.V-ALL #shipBank #sysGrid button,
+  #app.V-ALL #shipBank #togGrid button{
+    min-height:44px;height:auto;font-size:16px;
+  }
+  #app.V-ALL #sysWpn .mslsub button,
+  #app.V-ALL #sysWpn .fc button{min-height:44px;height:auto}
+  #app.V-ALL .qrfbtn{min-height:48px;height:48px}
+  #app.V-ALL .umid .combatmode{min-height:44px;height:44px}
+  #app.V-ALL .u{min-height:420px}
+}
+
+/* Landscape iPad ALL: two columns. POWER beside FLIGHT, SYSTEMS full width underneath. */
+@media (orientation:landscape) and (min-width:1025px) and (max-width:1199px), (orientation:landscape) and (min-width:1300px) and (max-width:1400px){
+  #app.V-ALL .main{
+    display:grid;
+    grid-template-columns:minmax(300px,36%) 1fr;
+    grid-auto-rows:auto;
+    align-content:start;
+    gap:6px;
+  }
+  #app.V-ALL #left{grid-column:1;grid-row:1;min-height:560px}
+  #app.V-ALL #center{grid-column:2;grid-row:1;min-height:560px}
+  #app.V-ALL #right{grid-column:1 / 3;grid-row:2;min-height:720px}
+}
+
+/* Tablet ALL touch targets. Includes iPad Pro 12.9 landscape (1366), which uses
+   the two-column layout above, and leaves Kindle Fire landscape (1280) alone. */
+@media (max-width:1024px), (orientation:landscape) and (min-width:1025px) and (max-width:1199px), (orientation:landscape) and (min-width:1300px) and (max-width:1400px){
+  #app.V-ALL #shipBank #sysGrid button,
+  #app.V-ALL #shipBank #togGrid button{
+    min-height:44px;height:auto;font-size:16px;
+  }
+  #app.V-ALL #sysWpn .mslsub button,
+  #app.V-ALL #sysWpn .fc button{min-height:44px;height:auto}
+  #app.V-ALL .qrfbtn{min-height:48px;height:48px}
+  #app.V-ALL .umid .combatmode{min-height:44px;height:44px}
+  #app.V-ALL .clog .ch .clr,
+  #app.V-ALL .clog .ch .sync{min-height:44px;height:44px}
+  #app.V-ALL #calib{min-height:44px;height:44px}
+  #app.V-ALL .whead button{min-width:44px;width:44px;min-height:44px;height:44px}
+}
+
+/* Landscape iPad SYSTEMS tab: the utility buttons were squeezed to about 23px,
+   so LAMP ran into LIGHTS. Give those rows a touch height and let the page scroll.
+   Kindle Fire landscape (1280px) is outside this range. */
+@media (orientation:landscape) and (min-width:1025px) and (max-width:1199px){
+  #app.V-RIGHT #right{overflow:auto;-webkit-overflow-scrolling:touch}
+  #app.V-RIGHT #shipBank{overflow:visible;min-height:min-content}
+  #app.V-RIGHT #shipBank #sysGrid,
+  #app.V-RIGHT #shipBank #togGrid{flex:0 0 auto;grid-auto-rows:minmax(52px,auto)}
+  #app.V-RIGHT #shipBank #sysGrid{min-height:120px}
+  #app.V-RIGHT #shipBank #togGrid{min-height:120px}
+  #app.V-RIGHT #shipBank #sysGrid button,
+  #app.V-RIGHT #shipBank #togGrid button{min-height:48px;height:auto;font-size:18px}
+  #app.V-RIGHT #sysWpn .whead button{min-width:44px;width:44px;min-height:44px;height:44px}
+  #app.V-RIGHT #sysWpn .mslsub button,
+  #app.V-RIGHT #sysWpn .fc button{min-height:44px;height:44px}
+}
 </style>
 <link rel="stylesheet" href="/static/setup_wizard.css">
 </head>
@@ -1610,12 +1682,17 @@ function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,
   x.fillStyle=hull===null?"#6f9fc4":hcol; x.font="bold "+Math.max(10,Math.min(30,Math.round(hr*0.46)))+"px Consolas, monospace"; x.fillText(pctT(hull), cx, cy+hr*0.08);
 }
 function drawFuel(){ var f=fit($("fuel")); if(!f) return; var x=f.x,w=f.w,hh=f.h; x.clearRect(0,0,w,hh);
-  x.textBaseline="middle"; x.textAlign="left"; x.font="bold 11px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.fillText(tr("hdr.boost_fuel_wall","BOOST / FUEL / WALL"), 10, 14);
+  x.textBaseline="middle"; x.textAlign="left"; x.font="bold "+(w<220?9:11)+"px 'Segoe UI', sans-serif"; x.fillStyle="#6f9fc4"; x.fillText(tr("hdr.boost_fuel_wall","BOOST / FUEL / WALL"), 6, 12);
   var wall=APEX.wall||{}; var spd=num(I+"speed");
   var cols=[["BOOST",frac(I+"boost.reserves"),null],["H2",frac(I+"hydrogenFuel"),null],["QT",frac(I+"quantumFuel"),null],["WALL", typeof wall.frac==="number"?wall.frac:null, typeof wall.threshold==="number"?wall.threshold:0.9]];
   var cw=w/4, top=46, bot=hh-34, segs=hh>300?18:12;
   cols.forEach(function(c,i){ var cx=cw*i+cw/2, v=c[1];
-    x.textAlign="center"; x.font="900 "+(hh>300?20:15)+"px Consolas, monospace";
+    x.textAlign="center";
+    var pctFont=hh>300?20:15;
+    x.font="900 "+pctFont+"px Consolas, monospace";
+    var pctTxt=i===3 && v!==null ? Math.round(v*100)+"%" : pctT(v);
+    while(pctFont>9 && x.measureText(pctTxt).width > cw-4){ pctFont--; x.font="900 "+pctFont+"px Consolas, monospace"; }
+
     var col = i===3 ? (v!==null && v>=c[2] ? (v>=1?"#ff4a3c":"#ffb62e") : "#3fd8ff") : (i===1 && v!==null && v<0.15 ? "#ff4a3c" : lvlColor(v));
     if(i===0 && v!==null && v<0.3) col="#ffb62e";
     x.fillStyle=v===null?"#6f9fc4":col; x.fillText(i===3 && v!==null ? Math.round(v*100)+"%" : pctT(v), cx, 32);
