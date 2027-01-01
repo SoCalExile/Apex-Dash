@@ -172,7 +172,12 @@ async function alert(req, env) {
   const aid = String((body && body.alert_id) || "");
   if (!allClear && PIN_ID_RE.test(aid)) {
     const pin = cleanPin(body && body.pin);
-    if (pin) { pin.owner = String(tok.uid); await pinStore(env, "put", { id: aid, pin }); }
+    if (pin) {
+      pin.owner = String(tok.uid);
+      // Discord already accepted the alert. A pin-store failure must not turn that into HTTP 500,
+      // or the Dash treats the MAYDAY as failed and never opens the popup / ALL CLEAR.
+      try { await pinStore(env, "put", { id: aid, pin }); } catch (e) {}
+    }
   }
   return json({ ok: true, test, message_id: id });
 }

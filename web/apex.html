@@ -1375,6 +1375,7 @@ function qrfSend(){ if(qrfTap==="sending") return;
   post("/api/qrf/send",qrfFootSrc?{test:false,status:"foot"}:{test:false}).then(function(j){ j=j||{}; var ok=!!j.ok;
     qrfLbl(ok?(tr("qrf.sent","QRF SENT")+" ✓"):tr("qrf.failed","QRF FAILED")); qrfCls(ok?"sent":"failed");
     toast(ok?tr("qrf.sent_toast","QRF alert sent to Discord"):(j.error||j.message||tr("qrf.failed","QRF FAILED")));
+    if(j.qrf) setQrf(j.qrf);
     qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); }, function(){ qrfLbl(tr("qrf.failed","QRF FAILED")); qrfCls("failed"); qrfTap="sent"; qrfTapT=setTimeout(qrfReset,2500); });
 }
 // NB-76: after a MAYDAY - optional THREAT chips + ALL CLEAR (top strip) + MINIMIZE (NB-76c)

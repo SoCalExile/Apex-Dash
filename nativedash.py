@@ -8790,6 +8790,10 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
         def done(res):
             res = res or {}
             ok = bool(res.get("ok"))
+            # The send reply already carries the open-alert state. Apply it here so the
+            # MAYDAY SENT panel and ALL CLEAR appear even if the websocket update is missed.
+            if isinstance(res.get("qrf"), dict):
+                self.apply_qrf(res["qrf"])
             for b in self._qrf_buttons():
                 b.setText((L("QRF SENT") + " ✓") if ok else L("QRF FAILED"))
                 b.set_mode("sent" if ok else "failed")
