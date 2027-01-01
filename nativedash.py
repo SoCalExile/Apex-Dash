@@ -9292,6 +9292,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.set_status(str((m.get("status") or {}).get("text", "")), (m.get("status") or {}).get("level"))
         elif m.get("type") == "sync_controls_result":
             self.config.on_sync_result(m)
+        elif m.get("type") == "action_result" and m.get("ok") is False and m.get("text"):
+            self.toast(str(m.get("text")))
         elif m.get("type") == "wingman":
             self.apply_wingman(m.get("wingman"))
         elif m.get("type") == "qrf":

@@ -155,8 +155,10 @@ if ($NotesFile) {
 if ($Prerelease) { Write-Host "   -Prerelease is ignored: releases are always published as Latest." -ForegroundColor Yellow }
 $assets = @($Zip)
 $Setup = Join-Path $OutDir "Apex-Dash-Setup.exe"
-if (Test-Path $Setup) {
+$SetupAttached = $false
+if (Test-Path -LiteralPath $Setup) {
     $assets += $Setup
+    $SetupAttached = $true
     Write-Host "   Attaching $Setup"
 } else {
     Write-Host "   No dist\Apex-Dash-Setup.exe found. Build it with: python tools\build_installer.py" -ForegroundColor Yellow
@@ -165,6 +167,20 @@ if (Test-Path $Setup) {
 $url = & $Gh release create $Tag @assets --title "Apex Dash $Tag" @notes --latest 2>&1
 if ($TempNotes -and (Test-Path $TempNotes)) { Remove-Item $TempNotes -ErrorAction SilentlyContinue }
 if ($LASTEXITCODE -ne 0) { Fail ("gh release create failed:`n" + ($url -join "`n")) }
+# gh can create the release and still drop an asset. Confirm Apex-Dash-Setup.exe is actually attached.
+if ($SetupAttached) {
+    $listed = & $Gh release view $Tag --json assets --jq ".assets[].name" 2>&1
+    $names = @($listed | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    if ($names -notcontains "Apex-Dash-Setup.exe") {
+        Write-Host "   Setup.exe was not on the release after create; uploading Apex-Dash-Setup.exe"
+        & $Gh release upload $Tag $Setup --clobber
+        if ($LASTEXITCODE -ne 0) { Fail "Could not attach Apex-Dash-Setup.exe to $Tag." }
+        $listed = & $Gh release view $Tag --json assets --jq ".assets[].name" 2>&1
+        $names = @($listed | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+        if ($names -notcontains "Apex-Dash-Setup.exe") { Fail "Apex-Dash-Setup.exe is still missing from $Tag." }
+    }
+    Write-Host "   Apex-Dash-Setup.exe is attached to $Tag"
+}
 
 Step "Bringing the release back into dev"
 & git rev-parse -q --verify dev *> $null

@@ -129,6 +129,63 @@ class _Win:
         if self.u32.SendInput(len(events), arr, self.ct.sizeof(self.INPUT)) != len(events):
             raise OSError(f"SendInput (unicode) failed (error {self.ct.get_last_error()})")
 
+    def cursor_pos(self) -> tuple[int, int] | None:
+        pt = self.wt.POINT()
+        if not self.u32.GetCursorPos(self.ct.byref(pt)):
+            return None
+        return int(pt.x), int(pt.y)
+
+    def set_cursor(self, x: int, y: int) -> None:
+        self.u32.SetCursorPos(int(x), int(y))
+
+    def _exe_of_hwnd(self, hwnd) -> str | None:
+        if not hwnd:
+            return None
+        pid = self.wt.DWORD()
+        self.u32.GetWindowThreadProcessId(hwnd, self.ct.byref(pid))
+        h = self.k32.OpenProcess(0x1000, False, pid.value)
+        if not h:
+            return None
+        try:
+            buf = self.ct.create_unicode_buffer(512)
+            size = self.wt.DWORD(512)
+            if self.k32.QueryFullProcessImageNameW(h, 0, buf, self.ct.byref(size)):
+                return buf.value.replace("/", "\\").rsplit("\\", 1)[-1]
+        finally:
+            self.k32.CloseHandle(h)
+        return None
+
+    def window_exe_at(self, x: int, y: int) -> str | None:
+        pt = self.wt.POINT(int(x), int(y))
+        hwnd = self.u32.WindowFromPoint(pt)
+        if not hwnd:
+            return None
+        root = self.u32.GetAncestor(hwnd, 2)  # GA_ROOT
+        return self._exe_of_hwnd(root or hwnd)
+
+    def game_window_rect(self, process: str) -> tuple[int, int, int, int] | None:
+        """Screen rect of the largest visible top-level window of the game process."""
+        best = None
+        best_area = -1
+        found = []
+
+        @self.ct.WINFUNCTYPE(self.wt.BOOL, self.wt.HWND, self.wt.LPARAM)
+        def cb(hwnd, _lp):
+            if self.u32.IsWindowVisible(hwnd):
+                exe = self._exe_of_hwnd(hwnd)
+                if exe and exe.lower() == process.lower():
+                    r = self.wt.RECT()
+                    self.u32.GetWindowRect(hwnd, self.ct.byref(r))
+                    found.append((int(r.left), int(r.top), int(r.right), int(r.bottom)))
+            return True
+
+        self.u32.EnumWindows(cb, 0)
+        for rect in found:
+            area = max(0, rect[2] - rect[0]) * max(0, rect[3] - rect[1])
+            if area > best_area:
+                best, best_area = rect, area
+        return best
+
     def foreground_exe(self) -> str | None:
         hwnd = self.u32.GetForegroundWindow()
         if not hwnd:
@@ -256,6 +313,16 @@ class KeySender:
         keys = b["keys"]
         mods = [k for k in keys[:-1]]
         main = keys[-1]
+        wheel = main in _WHEEL
+        saved_cursor = None
+        parked = False
+        if wheel and self.platform_ok:
+            # Wheel events go to the window under the cursor, not the focused window.
+            # A tap on the Dash (Xeneon Edge, or a tablet) can leave the cursor off the game.
+            ok_park, why_park, saved_cursor = await asyncio.to_thread(self._park_cursor_over_game)
+            if not ok_park:
+                return False, why_park
+            parked = True
         async with self._lock:
             if self.require_focus:      # last look right before key-down: never type into the Dash
                 fg2 = await asyncio.to_thread(self._win.foreground_exe)
@@ -283,8 +350,40 @@ class KeySender:
                     except Exception:
                         pass
                 return False, f"keypress failed: {e}"
+            finally:
+                if parked and saved_cursor is not None and self._win is not None:
+                    try:
+                        self._win.set_cursor(*saved_cursor)
+                    except Exception:
+                        pass
         log.info("pressed %s for %s", desc, name)
         return True, f"key: {desc}"
+
+    def _park_cursor_over_game(self) -> tuple[bool, str, tuple[int, int] | None]:
+        """Move the cursor onto the game window so a wheel notch reaches Star Citizen."""
+        if self._win is None:
+            self._win = _Win()
+        saved = self._win.cursor_pos()
+        rect = self._win.game_window_rect(self.process)
+        if not rect:
+            return False, f"not sent: {self.process} window not found, so the mouse wheel cannot reach the game", saved
+        left, top, right, bottom = rect
+        if right - left < 40 or bottom - top < 40:
+            return False, f"not sent: {self.process} window is too small for the mouse wheel", saved
+        candidates = [
+            ((left + right) // 2, (top + bottom) // 2),
+            (left + (right - left) // 3, top + (bottom - top) // 3),
+            (left + 2 * (right - left) // 3, top + (bottom - top) // 3),
+            ((left + right) // 2, top + (bottom - top) // 3),
+        ]
+        for x, y in candidates:
+            self._win.set_cursor(x, y)
+            under = self._win.window_exe_at(x, y)
+            if (under or "").lower() == self.process.lower():
+                return True, "cursor over game", saved
+        if saved is not None:
+            self._win.set_cursor(*saved)
+        return False, "not sent: the mouse wheel would not land on Star Citizen (another window is over the game)", saved
 
 
 _chat_clip_lock: "asyncio.Lock | None" = None
