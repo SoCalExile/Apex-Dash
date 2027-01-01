@@ -1708,6 +1708,16 @@ def _ask_native_to_show(timeout: float = 2.6) -> dict:
     return {}
 
 
+def shield_faces_actions():
+    import shield_faces
+    return set(shield_faces.SHIELD_ACTIONS.values())
+
+
+def shield_faces_binds():
+    import shield_faces
+    return shield_faces.SHIELD_BIND_NAMES
+
+
 def make_app(hub: Hub) -> web.Application:
     combat_mode_for(hub)
     def set_native(delta):
@@ -1759,6 +1769,9 @@ def make_app(hub: Hub) -> web.Application:
                         ok, text = await hub.keys.press(fb_bind, 1)
                     else:
                         ok, text = False, f"{act_name}: unavailable (5.0 telemetry not connected)"
+                    if (not ok) and (act_name in shield_faces_actions() or fb_bind in shield_faces_binds()):
+                        import shield_faces
+                        text = shield_faces.not_sent(text)
                     log.info("action %s -> ok=%s (%s)", act_name, ok, text)
                     await ws.send_str(json.dumps({"type": "action_result", "id": act_name, "bind": fb_bind or None,
                                                   "ok": ok, "text": text}))
@@ -3039,6 +3052,11 @@ async def sync_controls(hub: "Hub", data: dict) -> dict:
                                "verified": bool(b.get("verified"))}
             hub.keys.set_binds(binds)          # live: new keys take effect immediately
             hub.meta["keybinds"] = hub.keys.status_text()
+            try:
+                import shield_faces
+                shield_faces.install_shield_binds(hub.keys)
+            except Exception as e:
+                log.warning("shield face binds not loaded: %s", e)
         except Exception as e:
             res["message"] += f" (saved, but live reload failed: {e})"
     hub.meta["actionmaps"] = res.get("message", "")
@@ -3275,6 +3293,11 @@ async def main_async(args):
         hub.keys = KeySender(Path(args.keybinds_file), force_enable=args.keybinds,
                              force_dry_run=args.keybinds_dry_run)
         hub.meta["keybinds"] = hub.keys.status_text()
+        try:
+            import shield_faces
+            shield_faces.install_shield_binds(hub.keys)
+        except Exception as e:
+            log.warning("shield face binds not loaded: %s", e)
     except Exception as e:
         log.warning("keybinds.json not loaded: %s", e)
         hub.meta["keybinds"] = f"not loaded: {e}"

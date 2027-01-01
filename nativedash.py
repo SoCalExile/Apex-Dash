@@ -2207,6 +2207,16 @@ class ConfigPanel(QFrame):
         ah.setWordWrap(True)
         arow.addWidget(ah, 5)
         right.addLayout(arow)
+        amrow = QHBoxLayout()
+        self.amtBtn = Btn("AUTO MINING TAB: ON")
+        self.amtBtn.setObjectName("cfgpreset")
+        self.amtBtn.setMinimumHeight(44)
+        self.amtBtn.clicked.connect(self.toggle_auto_mining_tab)
+        amrow.addWidget(self.amtBtn, 2)
+        amh = lab("Show the MINING tab while the ship is in mining mode or scan mode, then return to the previous tab", "cfghint")
+        amh.setWordWrap(True)
+        amrow.addWidget(amh, 5)
+        right.addLayout(amrow)
         drow = QHBoxLayout()
         self.demoBtn = Btn("DEMO MODE: OFF")
         self.demoBtn.setObjectName("cfgpreset")
@@ -2260,6 +2270,13 @@ class ConfigPanel(QFrame):
             self.obsCopy.setText(L("COPIED"))
             self.obsCopy.set_base("on")
             QTimer.singleShot(1500, lambda: (self.obsCopy.setText(L("COPY")), self.obsCopy.set_base("cyan")))
+
+    def toggle_auto_mining_tab(self):
+        d = self.d
+        d.prefs["auto_mining_tab"] = not d.auto_mining_tab_on()
+        save_prefs(d.prefs)
+        self.refresh_ux()
+        d.dirty = True
 
     def toggle_auto_view(self):
         d = self.d
@@ -2320,6 +2337,10 @@ class ConfigPanel(QFrame):
         on = bool(self.d.prefs.get("auto_view"))
         self.avBtn.setText(L("AUTO-VIEW") + ": " + (L("ON") if on else L("OFF")))
         self.avBtn.set_base("on" if on else "")
+        if hasattr(self, "amtBtn"):
+            am_on = self.d.auto_mining_tab_on()
+            self.amtBtn.setText(L("AUTO MINING TAB") + ": " + (L("ON") if am_on else L("OFF")))
+            self.amtBtn.set_base("on" if am_on else "")
         dm_ = getattr(self.d, "demo", None) or {}
         den = bool(dm_.get("enabled"))
         self.demoBtn.setText(L("DEMO MODE") + ": " + (L("ON") if den else L("OFF")))
@@ -5564,6 +5585,10 @@ class NativeDash(QWidget):
         import demo_sim
         self._demo_sim = demo_sim
         self.auto_view = demo_sim.AutoView()
+        import auto_mining_tab as amt
+        self._amt_mod = amt
+        self.auto_mining = amt.AutoMiningTab()
+        self._amt_loco = None
         self.demo: dict = {}
         self.overlays = None
         if ov is not None and not probe:
@@ -5992,7 +6017,13 @@ class NativeDash(QWidget):
         u.setSpacing(8)
         self.bottomCards = BottomCards(part="shields")
         self.shieldLeg = self.bottomCards
-        u.addWidget(self.shieldLeg, 25)      # Edge redesign: wider leg for the labelled shield ring
+        shieldCol = QWidget()
+        shieldLay = QVBoxLayout(shieldCol)
+        shieldLay.setContentsMargins(0, 0, 0, 0)
+        shieldLay.setSpacing(4)
+        shieldLay.addWidget(self.shieldLeg, 1)
+        shieldLay.addWidget(self._build_shield_pad(), 0)
+        u.addWidget(shieldCol, 25)      # Edge redesign: wider leg for the labelled shield ring
 
         stack = QVBoxLayout()
         stack.setSpacing(6)
@@ -9050,6 +9081,63 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.toast(f"WEAPON GROUP {label}: needs a keyboard bind in Star Citizen + keybinds.json")
         return True
 
+
+    def _build_shield_pad(self):
+        """FLIGHT shield face pad: FRONT/BACK/LEFT/RIGHT/TOP/BOTTOM plus RESET."""
+        import shield_faces
+        box = QFrame()
+        box.setObjectName("shieldPad")
+        box.setStyleSheet("#shieldPad{background:#050e19;border:1px solid #1b5c7d;}")
+        g = QGridLayout(box)
+        g.setContentsMargins(4, 2, 4, 4)
+        g.setSpacing(4)
+        title = lab("SHIELDS", "h3")
+        title.setAlignment(Qt.AlignCenter)
+        g.addWidget(title, 0, 0, 1, 3)
+        self.shieldFaceBtns = {}
+        spots = {"TOP": (1, 1), "LEFT": (2, 0), "FRONT": (2, 1), "RIGHT": (2, 2),
+                 "BACK": (3, 1), "BOTTOM": (4, 1)}
+        for face, (r, c) in spots.items():
+            b = Btn(face, cut=5.0)
+            b.setMinimumSize(44, 44)
+            b.setStyleSheet("font-size:13px;font-weight:900;")
+            b.clicked.connect(lambda _=False, f=face: self.send_shield_face(f))
+            g.addWidget(b, r, c)
+            self.shieldFaceBtns[face] = b
+        reset = Btn("RESET", "warn", cut=5.0)
+        reset.setMinimumHeight(48)
+        reset.setStyleSheet("font-size:16px;font-weight:900;")
+        reset.setToolTip("Recycle shields: balance every face")
+        reset.clicked.connect(lambda: self.send_shield_face("RESET"))
+        g.addWidget(reset, 5, 0, 1, 3)
+        self.shieldResetBtn = reset
+        self.shieldPadStatus = lab("", "dim")
+        self.shieldPadStatus.setAlignment(Qt.AlignCenter)
+        self.shieldPadStatus.setWordWrap(True)
+        g.addWidget(self.shieldPadStatus, 6, 0, 1, 3)
+        self._shield_faces_mod = shield_faces
+        return box
+
+    def send_shield_face(self, face: str):
+        import shield_faces
+        action = shield_faces.SHIELD_ACTIONS[face]
+        bind = shield_faces.SHIELD_BINDS[face]
+        self.action(action, fallback_bind=bind)
+        if hasattr(self, "shieldPadStatus"):
+            self.shieldPadStatus.setText(face if face != "RESET" else "RESET")
+
+    def refresh_shield_pad(self):
+        btns = getattr(self, "shieldFaceBtns", None)
+        if not btns:
+            return
+        import shield_faces
+        levels = shield_faces.face_levels(self.m.S)
+        for face, b in btns.items():
+            if face in levels:
+                b.setText(f"{face}\n{round(levels[face] * 100)}%")
+            else:
+                b.setText(face)
+
     def action(self, action_name: str, hold_ms: int | None = None, fallback_bind: str | None = None):
         msg = {"type": "action", "action_name": action_name}
         if hold_ms is not None:
@@ -9105,6 +9193,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
     def set_view_mode(self, mode: str):
         """Top-bar FLIGHT / MINING / FPS selector (manual view choice)."""
         self.auto_view.manual(time.monotonic())
+        if getattr(self, "auto_mining", None) is not None:
+            self.auto_mining.manual()
         self.view_override = mode
         if mode in ("FLIGHT", "MINING"):
             self.m.APEX["manual_mode"] = mode
@@ -9118,6 +9208,9 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
 
     def auto_view_on(self) -> bool:
         return bool(self.prefs.get("auto_view"))
+
+    def auto_mining_tab_on(self) -> bool:
+        return bool(self.prefs.get("auto_mining_tab", True))
 
     def open_demo_config(self):
         if self.config.isHidden():
@@ -9189,8 +9282,31 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
     def view_mode(self) -> str:
         base = self._view_mode_base()
         if self.auto_view_on():
-            return self.auto_view.choose(self.m.S, base, time.monotonic(), True, self.m.live(), "edge",
+            base = self.auto_view.choose(self.m.S, base, time.monotonic(), True, self.m.live(), "edge",
                                          self.m.APEX.get("manual_mode") or "")
+        return self._auto_mining_view(base)
+
+    def _auto_mining_view(self, base: str) -> str:
+        """AUTO MINING TAB: display only. Never sends a mode command or a game key."""
+        ctl = getattr(self, "auto_mining", None)
+        if ctl is None:
+            return base
+        loco = self.m.locomotion()
+        if loco and self._amt_loco and loco != self._amt_loco:
+            ctl.locomotion_changed()
+        if loco:
+            self._amt_loco = loco
+        shown = ctl.hold_view or base
+        kind = self._amt_mod.ship_mode_kind(
+            self.m.tel_op(), self.m.en(dm.V + "masterMode.mode"), self.m.ship_names(), loco)
+        enabled = self.auto_mining_tab_on()
+        want = ctl.update(time.monotonic(), enabled, kind, shown)
+        if want:
+            return want
+        # The older base rule opens MINING by itself for mining mode. With AUTO MINING TAB off,
+        # leave that choice to the user.
+        if not enabled and base == "MINING" and self.view_override != "MINING":
+            return "FLIGHT"
         return base
 
     def _view_mode_base(self) -> str:
@@ -9222,6 +9338,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
 
     def toggle_mode(self):
         self.auto_view.manual(time.monotonic())
+        if getattr(self, "auto_mining", None) is not None:
+            self.auto_mining.manual()
         nxt = "FLIGHT" if self.m.APEX.get("manual_mode") == "MINING" else "MINING"
         self.view_override = nxt
         self.m.APEX["manual_mode"] = nxt
@@ -9294,6 +9412,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             self.config.on_sync_result(m)
         elif m.get("type") == "action_result" and m.get("ok") is False and m.get("text"):
             self.toast(str(m.get("text")))
+            if hasattr(self, "shieldPadStatus") and "not sent" in str(m.get("text")).lower():
+                self.shieldPadStatus.setText(str(m.get("text")))
         elif m.get("type") == "wingman":
             self.apply_wingman(m.get("wingman"))
         elif m.get("type") == "qrf":
@@ -9830,6 +9950,7 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                 log(f"overlay update failed: {ex}")
         self.shipMfd.set_snapshot(snap)
         self.bottomCards.set_snapshot(snap)
+        self.refresh_shield_pad()
         self.navCard.set_snapshot(snap)
         self.fuelLeg.set_snapshot(snap)
         self.ribbon.set_snapshot(snap)

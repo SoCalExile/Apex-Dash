@@ -613,6 +613,13 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 #fpsView #fpsVitals .vb2 + .vb2{padding-left:9px;padding-right:0}
 #fpsView #fpsVitals .vb2 .l,#fpsView #fpsVitals .vb2 .v{display:block;min-width:0;max-width:100%;width:100%;white-space:nowrap;overflow:hidden;text-overflow:clip}
 #fpsView #fpsVitals .vb2 .l{letter-spacing:.06em}
+
+#shieldPad{flex:0 0 auto;padding:2px 4px 4px;display:flex;flex-direction:column;gap:3px}
+#shieldPad .shpTitle{text-align:center;font-weight:900;letter-spacing:.12em;color:#7fd8ff;font-size:13px}
+#shieldPad .shpGrid{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-areas:" . top . " "left front right" ". back ." ". bottom .";gap:3px}
+#shieldPad .shp,#shieldPad .shpReset{min-width:44px;min-height:44px;font-weight:900;font-size:12px;padding:2px;white-space:pre-line;line-height:1.05}
+#shieldPad .shpReset{width:100%;min-height:48px;font-size:18px;color:#ffd27a;border-color:#a87820}
+#shieldPadMsg{min-height:14px;text-align:center;font-size:11px;color:#ff9aa1;font-weight:800}
 </style>
 <style id="cfgMenuCss">
 #cfgModal .dlg{width:min(1100px,96vw)}
@@ -767,7 +774,21 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
       </div>
       <div class="ribbon" id="ribbon"></div>
       <div class="u">
-        <div class="card uleg"><canvas class="fill" id="shields"></canvas></div>
+        <div class="card uleg" style="display:flex;flex-direction:column"><canvas class="fill" id="shields" style="flex:1;min-height:0"></canvas>
+          <div id="shieldPad" aria-label="SHIELDS">
+            <div class="shpTitle">SHIELDS</div>
+            <div class="shpGrid">
+              <button class="shp" data-shield="TOP" style="grid-area:top">TOP</button>
+              <button class="shp" data-shield="LEFT" style="grid-area:left">LEFT</button>
+              <button class="shp" data-shield="FRONT" style="grid-area:front">FRONT</button>
+              <button class="shp" data-shield="RIGHT" style="grid-area:right">RIGHT</button>
+              <button class="shp" data-shield="BACK" style="grid-area:back">BACK</button>
+              <button class="shp" data-shield="BOTTOM" style="grid-area:bottom">BOTTOM</button>
+            </div>
+            <button class="shpReset" id="shieldReset" data-shield="RESET">RESET</button>
+            <div id="shieldPadMsg"></div>
+          </div>
+        </div>
         <div class="umid">
           <button class="combatmode" id="combatMode" title="COMBAT MODE: Decoupled, G-Safe OFF, Lead Pip, Gimbals Fixed, Speed Limiter OFF, Proximity Assist OFF. Tap again to restore your previous settings.">COMBAT MODE</button>
           <button class="qrfbtn" id="qrfBtn" title="QRF / MAYDAY: press and hold for 1.5 s to send your location to the org #qrf Discord channel"><i class="qrfFill"></i><span class="qrfLbl">HOLD FOR QRF / MAYDAY</span></button>
@@ -951,6 +972,7 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
       </div></div>
     <div class="h"><span data-i18n="auto.title">AUTOMATION &amp; DEMO</span></div>
     <div class="row"><button id="avBtn" style="height:46px;flex:0 0 230px">AUTO-VIEW: OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.view_hint">Switch views automatically by flight state: on foot, combat, quantum, landing gear (pauses 15 s after a manual tap)</span></div>
+    <div class="row"><button id="amtBtn" style="height:46px;flex:0 0 230px">AUTO MINING TAB: ON</button><span class="cfghint2" style="flex:1">Show the MINING tab while the ship is in mining mode or scan mode, then return to the previous tab</span></div>
     <div class="row"><button id="demoBtn" style="height:46px;flex:0 0 230px">DEMO MODE: OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.demo_hint">Simulate live telemetry without Star Citizen running (real game telemetry always takes over)</span></div>
     <div class="row"><button id="aaDecoy" style="height:46px;flex:0 0 230px">AUTO-DECOY (IR / CS MISSILE): OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.decoy_missile_hint">Launch decoys when an incoming IR or CS missile is detected (never on shields down)</span></div>
     <div class="row"><button id="aaNoise" style="height:46px;flex:0 0 230px">AUTO-NOISE (EM MISSILE): OFF</button><span class="cfghint2" style="flex:1" data-i18n="auto.noise_missile_hint">Launch noise when an incoming EM missile is detected (never on shields down)</span></div>
@@ -1078,7 +1100,7 @@ view=VIEW_ALIAS[view]||view;
 if(q.view) viewManual=true;
 if(!view){ view = (window.innerWidth<=1366 && !q.layout) ? "CENTER" : "ALL"; }   // tablets: single readable panel
 if(VIEWS.indexOf(view)<0) view="ALL";
-function setView(v, manual){ v=VIEW_ALIAS[v]||v; view=v; if(manual) AV.manualAt=Date.now(); if(manual){ viewManual=true; try{localStorage.setItem("apexView",v); localStorage.setItem("apexViewManual","1");}catch(e){} }
+function setView(v, manual){ v=VIEW_ALIAS[v]||v; view=v; if(manual) AV.manualAt=Date.now(); if(manual && typeof AMT!=="undefined") AMT.manual(); if(manual){ viewManual=true; try{localStorage.setItem("apexView",v); localStorage.setItem("apexViewManual","1");}catch(e){} }
   VIEWS.forEach(function(x){ $("app").classList.remove("V-"+x); }); $("app").classList.add("V-"+v);
   Array.prototype.forEach.call(document.querySelectorAll("[data-view]"),function(b){ b.classList.toggle("sel", b.getAttribute("data-view")===v); });
   layoutRight(); dirty=true; setTimeout(drawAll,30); if(v==="NAV"){ setTimeout(function(){ try{ renderNav(); drawNavMap(); }catch(e){} },40); }
@@ -1583,7 +1605,7 @@ function connect(){
     else if(m.type==="keybinds") KEYS=m.keybinds||KEYS;
     else if(m.type==="sync_controls_result"){ $("syncStatus").textContent=m.message||(m.ok?"Sync complete":"Sync failed"); toast($("syncStatus").textContent); }
     else if(m.type==="shutdown"){ stopped=true; toast("Bridge shut down"); try{ws.close();}catch(x){} return; }
-    else if(m.type==="action_result" && m.text && m.ok===false) toast(m.text);
+    else if(m.type==="action_result" && m.text && m.ok===false){ toast(m.text); if(String(m.text).toLowerCase().indexOf("not sent")>=0 && $("shieldPadMsg")) $("shieldPadMsg").textContent=m.text; }
     dirty=true; };
 }
 // keybind descriptions: hello carries describe(); reduce to names with keys
@@ -1613,6 +1635,25 @@ function drawCompassOn(c){ if(!c) return; var f=fit(c); if(!f) return; var x=f.x
   x.fillStyle="#ffb62e"; x.beginPath(); x.moveTo(w/2-6,1); x.lineTo(w/2+6,1); x.lineTo(w/2,8); x.closePath(); x.fill();
   x.fillStyle="#ffe3a8"; x.font="bold 12px Consolas, monospace"; x.fillText(String(Math.round(hdg)).padStart(3,"0")+"°", w/2, 8);
 }
+
+var SHIELD_FACE={FRONT:["v_shield_raise_level_forward","shield_front"],BACK:["v_shield_raise_level_back","shield_back"],LEFT:["v_shield_raise_level_left","shield_left"],RIGHT:["v_shield_raise_level_right","shield_right"],TOP:["v_shield_raise_level_up","shield_top"],BOTTOM:["v_shield_raise_level_down","shield_bottom"],RESET:["v_shield_reset_level","shield_reset"]};
+function shieldFaceLevels(){
+  var faces=[]; for(var i=0;i<6;i++){ var v=num(V+"shields.faces."+i); if(v===null) break; faces.push(Math.max(0,Math.min(1,v>1.5?v/100:v))); }
+  var names=faces.length===2?["FRONT","BACK"]:faces.length===4?["FRONT","BACK","LEFT","RIGHT"]:faces.length===6?["FRONT","BACK","LEFT","RIGHT","TOP","BOTTOM"]:null;
+  var out={}; if(!names) return out; for(var k=0;k<names.length;k++) out[names[k]]=faces[k]; return out;
+}
+function renderShieldPad(){
+  var lv=shieldFaceLevels();
+  Array.prototype.forEach.call(document.querySelectorAll("#shieldPad [data-shield]"),function(b){
+    var f=b.getAttribute("data-shield"); if(f==="RESET") return;
+    var t=f; if(lv[f]!==undefined) t=f+"\n"+Math.round(lv[f]*100)+"%";
+    if(b.textContent!==t) b.textContent=t;
+  });
+}
+Array.prototype.forEach.call(document.querySelectorAll("#shieldPad [data-shield]"),function(b){
+  b.onclick=function(){ var f=b.getAttribute("data-shield"), a=SHIELD_FACE[f]; if(!a) return; act(a[0], a[1]); var m=$("shieldPadMsg"); if(m) m.textContent=""; };
+});
+
 function shieldData(){ var lvl=frac(V+"shields.level"), faces=[]; for(var i=0;i<4;i++){ var v=num(V+"shields.faces."+i); if(v===null) break; faces.push(Math.max(0,Math.min(1,v>1.5?v/100:v))); }
   var n=faces.length; if(!n && lvl!==null){ faces=[lvl,lvl,lvl,lvl]; } else if(n===1){ faces=[faces[0],faces[0],faces[0],faces[0]]; } else if(n===2){ faces=[faces[0],faces[1],faces[0],faces[1]]; }
   return {lvl:lvl, faces:faces.slice(0,4), n:n, on:powerState("shields")}; }
@@ -2056,6 +2097,7 @@ function render(){
     fr.style.display="flex"; fr.style.width=wpx+"px"; fr.style.height="150px"; fr.style.left=(c.left-a.left+(c.width-wpx)/2)+"px"; fr.style.top=(c.top-a.top+c.height*0.42)+"px"; }
   else fr.style.display="none";
   layoutRight();
+  try{ renderShieldPad(); }catch(e){}
   drawAll();
 }
 function renderOre(){
@@ -2666,6 +2708,68 @@ function loadDemo(){ fetch("/api/demo",{cache:"no-store"}).then(function(r){ ret
 $("cfgBtn").addEventListener("click", function(){ loadLanInfo(); loadDemo(); });
 loadLanInfo(); loadDemo(); renderAutoView(); renderDemo();
 setInterval(function(){ autoViewTick(); }, 500);
+
+var AMT={on:true, hold:1500, stable:"", cand:null, since:0, manual:false, previous:null, holdView:null, seen:null, loco:""};
+try{ AMT.on=localStorage.getItem("apexAutoMiningTab")!=="0"; }catch(e){}
+function amtKind(){
+  var op=opMode(), loco=locoName();
+  var foot=!!loco && loco.indexOf("SEATED")<0 && (loco.indexOf("ON_FOOT")>=0 || loco.indexOf("EVA")>=0);
+  if(op==="SCANNING") return foot ? "" : "SCANNING";
+  if(miningReal(op)) return "MINING";
+  return "";
+}
+AMT.manual=function(){ AMT.holdView=null; if(AMT.stable==="MINING"||AMT.stable==="SCANNING") AMT.manualHold=true; };
+function amtCommit(next, current){
+  var old=AMT.stable; AMT.stable=next;
+  var was=old==="MINING"||old==="SCANNING", on=next==="MINING"||next==="SCANNING";
+  if(on && (!was || old!==next)){
+    AMT.manualHold=false;
+    if(AMT.on){
+      if(current!=="MINING") AMT.previous=current;
+      else if(!was) AMT.previous=AMT.holdView||"CENTER";
+      AMT.holdView=null;
+    }
+  } else if(was && !on){
+    if(AMT.on && !AMT.manualHold && AMT.previous) AMT.holdView=AMT.previous;
+    AMT.manualHold=false; AMT.previous=null;
+  }
+}
+function amtTick(){
+  if(OBS.on || q.view) return;
+  var loco=locoName();
+  if(loco && AMT.loco && loco!==AMT.loco) AMT.holdView=null;
+  if(loco) AMT.loco=loco;
+  if(AMT.seen===null) AMT.seen=AMT.on;
+  else if(!AMT.seen && AMT.on){
+    if((AMT.stable==="MINING"||AMT.stable==="SCANNING") && !AMT.manualHold){
+      if(view!=="MINING") AMT.previous=view;
+      else if(!AMT.previous) AMT.previous=AMT.holdView||"CENTER";
+      AMT.holdView=null;
+    }
+  } else if(AMT.seen && !AMT.on){
+    if((AMT.stable==="MINING"||AMT.stable==="SCANNING") && !AMT.manualHold && AMT.previous && view==="MINING") AMT.holdView=AMT.previous;
+    AMT.manualHold=false;
+  }
+  AMT.seen=AMT.on;
+  var kind=amtKind(), now=Date.now();
+  if(AMT.cand===null){ AMT.cand=kind; AMT.since=now; if(!kind) AMT.stable=""; }
+  if(kind!==AMT.cand){ AMT.cand=kind; AMT.since=now; }
+  var shown=AMT.holdView||view;
+  if(AMT.cand!==AMT.stable && now-AMT.since>=AMT.hold) amtCommit(AMT.cand, shown);
+  var want=null;
+  if(!AMT.on) want=AMT.holdView;
+  else if((AMT.stable==="MINING"||AMT.stable==="SCANNING") && !AMT.manualHold) want="MINING";
+  else want=AMT.holdView;
+  if(want && want!==view) setView(want, false);
+}
+function renderAmt(){
+  var b=$("amtBtn"); if(!b) return;
+  b.textContent="AUTO MINING TAB: "+(AMT.on?"ON":"OFF"); b.className=AMT.on?"on":"";
+}
+if($("amtBtn")) $("amtBtn").onclick=function(){ AMT.on=!AMT.on; try{ localStorage.setItem("apexAutoMiningTab", AMT.on?"1":"0"); }catch(e){} renderAmt(); amtTick(); };
+renderAmt();
+setInterval(amtTick, 400);
+
 
 // ---------------- built-in SETUP GUIDE (shared content from GET /api/setup-guide)
 var GUIDE=null;
