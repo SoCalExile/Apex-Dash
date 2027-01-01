@@ -614,12 +614,13 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
 #fpsView #fpsVitals .vb2 .l,#fpsView #fpsVitals .vb2 .v{display:block;min-width:0;max-width:100%;width:100%;white-space:nowrap;overflow:hidden;text-overflow:clip}
 #fpsView #fpsVitals .vb2 .l{letter-spacing:.06em}
 
-#shieldPad{flex:0 0 auto;padding:2px 4px 4px;display:flex;flex-direction:column;gap:3px}
-#shieldPad .shpTitle{text-align:center;font-weight:900;letter-spacing:.12em;color:#7fd8ff;font-size:13px}
-#shieldPad .shpGrid{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-areas:" . top . " "left front right" ". back ." ". bottom .";gap:3px}
-#shieldPad .shp,#shieldPad .shpReset{min-width:44px;min-height:44px;font-weight:900;font-size:12px;padding:2px;white-space:pre-line;line-height:1.05}
-#shieldPad .shpReset{width:100%;min-height:48px;font-size:18px;color:#ffd27a;border-color:#a87820}
-#shieldPadMsg{min-height:14px;text-align:center;font-size:11px;color:#ff9aa1;font-weight:800}
+#shieldCard{position:relative}
+#shieldPad{position:absolute;inset:0;pointer-events:none}
+#shieldPad button{pointer-events:auto;position:absolute}
+#shieldPad .shp,#shieldPad .shpReset{min-width:44px;min-height:44px;width:62px;height:44px;font-weight:900;font-size:12px;padding:1px;white-space:pre-line;line-height:1.05}
+#shieldPad [data-shield="FRONT"],#shieldPad [data-shield="BACK"],#shieldPad [data-shield="LEFT"],#shieldPad [data-shield="RIGHT"],#shieldPad [data-shield="TOP"],#shieldPad [data-shield="BOTTOM"]{transform:none}
+#shieldPad .shpReset{width:72px;height:44px;transform:none;font-size:14px;color:#ffd27a;border-color:#a87820}
+#shieldPadMsg{position:absolute;left:6px;top:2px;max-width:46%;font-size:11px;color:#ff9aa1;font-weight:800;pointer-events:none}
 </style>
 <style id="cfgMenuCss">
 #cfgModal .dlg{width:min(1100px,96vw)}
@@ -774,17 +775,14 @@ html.obs-panel .card,html.obs-panel .rc,html.obs-panel .nav{background:transpare
       </div>
       <div class="ribbon" id="ribbon"></div>
       <div class="u">
-        <div class="card uleg" style="display:flex;flex-direction:column"><canvas class="fill" id="shields" style="flex:1;min-height:0"></canvas>
+        <div class="card uleg" id="shieldCard"><canvas class="fill" id="shields"></canvas>
           <div id="shieldPad" aria-label="SHIELDS">
-            <div class="shpTitle">SHIELDS</div>
-            <div class="shpGrid">
-              <button class="shp" data-shield="TOP" style="grid-area:top">TOP</button>
-              <button class="shp" data-shield="LEFT" style="grid-area:left">LEFT</button>
-              <button class="shp" data-shield="FRONT" style="grid-area:front">FRONT</button>
-              <button class="shp" data-shield="RIGHT" style="grid-area:right">RIGHT</button>
-              <button class="shp" data-shield="BACK" style="grid-area:back">BACK</button>
-              <button class="shp" data-shield="BOTTOM" style="grid-area:bottom">BOTTOM</button>
-            </div>
+            <button class="shp" data-shield="FRONT">FRONT</button>
+            <button class="shp" data-shield="BACK">BACK</button>
+            <button class="shp" data-shield="LEFT">LEFT</button>
+            <button class="shp" data-shield="RIGHT">RIGHT</button>
+            <button class="shp" data-shield="TOP">TOP</button>
+            <button class="shp" data-shield="BOTTOM">BOTTOM</button>
             <button class="shpReset" id="shieldReset" data-shield="RESET">RESET</button>
             <div id="shieldPadMsg"></div>
           </div>
@@ -1642,13 +1640,54 @@ function shieldFaceLevels(){
   var names=faces.length===2?["FRONT","BACK"]:faces.length===4?["FRONT","BACK","LEFT","RIGHT"]:faces.length===6?["FRONT","BACK","LEFT","RIGHT","TOP","BOTTOM"]:null;
   var out={}; if(!names) return out; for(var k=0;k<names.length;k++) out[names[k]]=faces[k]; return out;
 }
+function shieldFaceCount(){
+  var n=0; for(var i=0;i<6;i++){ if(num(V+"shields.faces."+i)===null) break; n++; }
+  return n;
+}
+function visibleShieldFaces(){
+  var n=shieldFaceCount();
+  if(n===1) return [];
+  if(n===4) return ["FRONT","BACK","LEFT","RIGHT"];
+  if(n===6) return ["FRONT","BACK","LEFT","RIGHT","TOP","BOTTOM"];
+  return ["FRONT","BACK"];
+}
 function renderShieldPad(){
-  var lv=shieldFaceLevels();
+  var lv=shieldFaceLevels(), shown=visibleShieldFaces();
   Array.prototype.forEach.call(document.querySelectorAll("#shieldPad [data-shield]"),function(b){
-    var f=b.getAttribute("data-shield"); if(f==="RESET") return;
+    var f=b.getAttribute("data-shield");
+    if(f!=="RESET") b.style.display = shown.indexOf(f)>=0 ? "" : "none";
+    if(f==="RESET") return;
     var t=f; if(lv[f]!==undefined) t=f+"\n"+Math.round(lv[f]*100)+"%";
     if(b.textContent!==t) b.textContent=t;
   });
+  placeShieldPad();
+}
+function placeShieldPad(){
+  var ring=window._shieldRing; if(!ring) return;
+  var ang={FRONT:90,BACK:270,LEFT:180,RIGHT:0,TOP:45,BOTTOM:315};
+  Object.keys(ang).forEach(function(f){
+    var b=document.querySelector('#shieldPad [data-shield="'+f+'"]'); if(!b) return;
+    var bw=b.offsetWidth||62, bh=b.offsetHeight||44;
+    var a=ang[f]*Math.PI/180;
+    var pad=document.getElementById("shieldPad");
+    var pw=pad?pad.clientWidth:0, ph=pad?pad.clientHeight:0;
+    var x=ring.cx+ring.R*Math.cos(a)-bw/2, y=ring.cy-ring.R*Math.sin(a)-bh/2;
+    if(pw) x=Math.max(2, Math.min(x, pw-bw-2));
+    if(ph) y=Math.max(2, Math.min(y, ph-bh-2));
+    b.style.left=Math.round(x)+"px"; b.style.top=Math.round(y)+"px"; b.style.right="auto"; b.style.bottom="auto";
+  });
+  var rb=document.getElementById("shieldReset");
+  if(rb){
+    var pad=document.getElementById("shieldPad");
+    var pw=pad?pad.clientWidth:0, ph=pad?pad.clientHeight:0;
+    var rw=rb.offsetWidth||72, rh=rb.offsetHeight||44;
+    var back=document.querySelector('#shieldPad [data-shield="BACK"]');
+    var bh=(back && back.offsetHeight)||44;
+    var x=ring.cx-rw/2, y=ring.cy+ring.R+bh/2+6;
+    if(pw) x=Math.max(2, Math.min(x, pw-rw-2));
+    if(ph) y=Math.max(2, Math.min(y, ph-rh-2));
+    rb.style.left=Math.round(x)+"px"; rb.style.top=Math.round(y)+"px"; rb.style.right="auto"; rb.style.bottom="auto"; rb.style.transform="none";
+  }
 }
 Array.prototype.forEach.call(document.querySelectorAll("#shieldPad [data-shield]"),function(b){
   b.onclick=function(){ var f=b.getAttribute("data-shield"), a=SHIELD_FACE[f]; if(!a) return; act(a[0], a[1]); var m=$("shieldPadMsg"); if(m) m.textContent=""; };
@@ -1681,6 +1720,10 @@ function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,
   x.font="bold 10px Consolas, monospace"; x.fillStyle=arm===null?"#8a7a55":"#ffc24a"; x.fillText(arm===null?"ARM --":"ARM "+Math.round(arm*100)+"%", w-10-sw-12, 14);
   // strip
   var stripTop=tall?24:20, stripH=tall?46:26;
+  var shownFaces=visibleShieldFaces();
+  var stripFaces=sd.n===1?["ALL"]: sd.n===2?["FRONT","BACK"]: ["LEFT","FRONT","BACK","RIGHT"];
+  var stripCovered=stripFaces.length>0 && stripFaces.every(function(nm){ return nm!=="ALL" && shownFaces.indexOf(nm)>=0; });
+  if(stripCovered) stripH=0;
   var faces = sd.n===1?[["ALL",sd.faces[0]]]: sd.n===2?[["F",sd.faces[0]],["A",sd.faces[1]]]: [["P",sd.faces[2]],["F",sd.faces[0]],["A",sd.faces[1]],["S",sd.faces[3]]];
   var gl=8, gw=w-16, cw=gw/faces.length;
   var size=Math.round(stripH*0.8);
@@ -1690,7 +1733,7 @@ function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,
       x.font="bold "+ts+"px 'Segoe UI', sans-serif"; if(vw0+5+x.measureText(faces[q][0]).width+12>cw) return false; }
     return true; }
   while(size>9 && !stripFits()){ size--; }
-  for(var k=0;k<faces.length;k++){
+  for(var k=0;k<faces.length && !stripCovered;k++){
     if(k){ x.strokeStyle="#153a54"; x.lineWidth=1; x.beginPath(); x.moveTo(gl+k*cw, stripTop+6); x.lineTo(gl+k*cw, stripTop+stripH-6); x.stroke(); }
     var v=sd.on===false?null:faces[k][1], txt=sd.on===false?"OFF":pctT(v);
     x.font="900 "+size+"px Consolas, monospace"; var vw=x.measureText(txt).width;
@@ -1702,6 +1745,7 @@ function drawShields(){ var f=fit($("shields")); if(!f) return; var x=f.x,w=f.w,
   // rings
   var top=stripTop+stripH+2, availH=hh-6-top, maxR=Math.min(availH/2-6, w/2-10), R=Math.max(24, Math.floor((maxR-3)/1.075)), cx=w/2, cy=top+availH/2;
   var ringW=Math.max(6,R*0.13);
+  window._shieldRing={cx:cx,cy:cy,R:R};
   function face(i){ var v=sd.faces.length>i?sd.faces[i]:sd.lvl; return sd.on===false?null:v; }
   function segArc(a0, span, val, segs){ x.lineCap="butt"; x.strokeStyle="#0d2538"; x.lineWidth=ringW; x.beginPath(); x.arc(cx,cy,R, -a0*Math.PI/180, -(a0+span)*Math.PI/180, span<0); x.stroke();
     if(val===null||val<=0.005) return; var col=lvlColor(val), lit=Math.max(1,Math.round(val*segs)), step=span/segs, dir=span>=0?1:-1, gap=Math.min(1.6,Math.abs(step)*0.25);

@@ -3753,6 +3753,13 @@ class BottomCards(_FlashMixin, ShipMfdWidget):
             R = min(area.height() / 2.0 - badge_lh / 2.0 - 4.0, area.width() / 2.0 - side_bw / 2.0 + 6.0)
             R = max(28.0, R)
             cx, cy = area.center().x(), area.center().y()
+            if getattr(self, "part", "all") == "shields":
+                prev = getattr(self, "_shield_ring", None)
+                self._shield_ring = (cx, cy, R)
+                if prev != self._shield_ring:
+                    win = self.window()
+                    if hasattr(win, "_place_shield_buttons"):
+                        QTimer.singleShot(0, win._place_shield_buttons)
 
             def face(i):
                 v = sh_faces[i] if len(sh_faces) > i else sh_lvl
@@ -3828,7 +3835,11 @@ class BottomCards(_FlashMixin, ShipMfdWidget):
                 seg_arc(R, a0, span, v, ring_w, segs)
             # readable per-face badges sitting on the ring (F top, P left, A bottom, S right)
             p.setFont(f_badge)
+            covered = getattr(self, "_shield_button_faces", set()) if getattr(self, "part", "all") == "shields" else set()
+            badge_face = {"F": "FRONT", "A": "BACK", "P": "LEFT", "S": "RIGHT"}
             for nm_, v, a0, span, _segs in arcs:
+                if badge_face.get(nm_) in covered:
+                    continue
                 mid = math.radians(90.0 if nfaces == 1 else a0 + span / 2.0)
                 bx, by = cx + R * math.cos(mid), cy - R * math.sin(mid)
                 side = nm_ in ("P", "S")
@@ -6017,13 +6028,8 @@ class NativeDash(QWidget):
         u.setSpacing(8)
         self.bottomCards = BottomCards(part="shields")
         self.shieldLeg = self.bottomCards
-        shieldCol = QWidget()
-        shieldLay = QVBoxLayout(shieldCol)
-        shieldLay.setContentsMargins(0, 0, 0, 0)
-        shieldLay.setSpacing(4)
-        shieldLay.addWidget(self.shieldLeg, 1)
-        shieldLay.addWidget(self._build_shield_pad(), 0)
-        u.addWidget(shieldCol, 25)      # Edge redesign: wider leg for the labelled shield ring
+        u.addWidget(self.shieldLeg, 25)      # Edge redesign: wider leg for the labelled shield ring
+        self._build_shield_pad()
 
         stack = QVBoxLayout()
         stack.setSpacing(6)
@@ -8333,6 +8339,8 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
                 pass
         if obj is getattr(self, "flightWrap", None) and ev.type() in (QEvent.Resize, QEvent.Show):
             self._place_flight_ready_overlay()
+        if obj is getattr(self, "shieldLeg", None) and ev.type() in (QEvent.Resize, QEvent.Show):
+            self._place_shield_buttons()
         return super().eventFilter(obj, ev)
 
     def _place_flight_ready_overlay(self):
@@ -9083,40 +9091,71 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
 
 
     def _build_shield_pad(self):
-        """FLIGHT shield face pad: FRONT/BACK/LEFT/RIGHT/TOP/BOTTOM plus RESET."""
+        """Face buttons sit around the shield dial, which keeps its full size."""
         import shield_faces
-        box = QFrame()
-        box.setObjectName("shieldPad")
-        box.setStyleSheet("#shieldPad{background:#050e19;border:1px solid #1b5c7d;}")
-        g = QGridLayout(box)
-        g.setContentsMargins(4, 2, 4, 4)
-        g.setSpacing(4)
-        title = lab("SHIELDS", "h3")
-        title.setAlignment(Qt.AlignCenter)
-        g.addWidget(title, 0, 0, 1, 3)
+        host = self.shieldLeg
         self.shieldFaceBtns = {}
-        spots = {"TOP": (1, 1), "LEFT": (2, 0), "FRONT": (2, 1), "RIGHT": (2, 2),
-                 "BACK": (3, 1), "BOTTOM": (4, 1)}
-        for face, (r, c) in spots.items():
+        for face in ("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM"):
             b = Btn(face, cut=5.0)
+            b.setParent(host)
             b.setMinimumSize(44, 44)
-            b.setStyleSheet("font-size:13px;font-weight:900;")
+            b.setFixedSize(74, 44)
+            b.setStyleSheet("font-size:12px;font-weight:900;")
             b.clicked.connect(lambda _=False, f=face: self.send_shield_face(f))
-            g.addWidget(b, r, c)
+            b.show()
             self.shieldFaceBtns[face] = b
         reset = Btn("RESET", "warn", cut=5.0)
-        reset.setMinimumHeight(48)
-        reset.setStyleSheet("font-size:16px;font-weight:900;")
+        reset.setParent(host)
+        reset.setFixedSize(72, 44)
+        reset.setStyleSheet("font-size:14px;font-weight:900;")
         reset.setToolTip("Recycle shields: balance every face")
         reset.clicked.connect(lambda: self.send_shield_face("RESET"))
-        g.addWidget(reset, 5, 0, 1, 3)
+        reset.show()
         self.shieldResetBtn = reset
         self.shieldPadStatus = lab("", "dim")
+        self.shieldPadStatus.setParent(host)
         self.shieldPadStatus.setAlignment(Qt.AlignCenter)
         self.shieldPadStatus.setWordWrap(True)
-        g.addWidget(self.shieldPadStatus, 6, 0, 1, 3)
+        self.shieldPadStatus.hide()
         self._shield_faces_mod = shield_faces
-        return box
+        host.installEventFilter(self)
+        self._place_shield_buttons()
+        self.refresh_shield_pad()
+
+    def _place_shield_buttons(self):
+        host = getattr(self, "shieldLeg", None)
+        btns = getattr(self, "shieldFaceBtns", None)
+        if host is None or not btns:
+            return
+        w, h = host.width(), host.height()
+        bw, bh = 74, 44
+        def put(btn, x, y, ww=bw, hh=bh):
+            x = max(2, min(int(x), max(2, w - ww - 2)))
+            y = max(2, min(int(y), max(2, h - hh - 2)))
+            btn.setGeometry(x, y, ww, hh)
+            btn.raise_()
+        ring = getattr(host, "_shield_ring", None)
+        if ring:
+            cx, cy, R = ring
+        else:
+            cx, cy, R = w / 2.0, h / 2.0, min(w, h) * 0.32
+        def on_ring(btn, ang_deg, ww=bw, hh=bh):
+            a = math.radians(ang_deg)
+            put(btn, cx + R * math.cos(a) - ww / 2.0, cy - R * math.sin(a) - hh / 2.0, ww, hh)
+        on_ring(btns["FRONT"], 90)
+        on_ring(btns["BACK"], 270)
+        on_ring(btns["LEFT"], 180)
+        on_ring(btns["RIGHT"], 0)
+        on_ring(btns["TOP"], 45)
+        on_ring(btns["BOTTOM"], 315)
+        rw, rh = 72, 44
+        # RESET sits under the ring, below the BACK button, so the center HULL readout stays clear.
+        reset_y = cy + R + bh / 2.0 + 6.0
+        put(self.shieldResetBtn, cx - rw / 2.0, reset_y, rw, rh)
+        msg = getattr(self, "shieldPadStatus", None)
+        if msg is not None:
+            msg.setGeometry(6, 2, 110, 18)
+            msg.raise_()
 
     def send_shield_face(self, face: str):
         import shield_faces
@@ -9132,11 +9171,18 @@ QSlider::handle:horizontal{{width:{P(4)}px;height:{P(4)}px;margin:-{P(1.2)}px 0;
             return
         import shield_faces
         levels = shield_faces.face_levels(self.m.S)
+        shown = set(shield_faces.visible_faces(self.m.S))
+        self.shieldLeg._shield_button_faces = shown
         for face, b in btns.items():
+            b.setVisible(face in shown)
             if face in levels:
                 b.setText(f"{face}\n{round(levels[face] * 100)}%")
             else:
                 b.setText(face)
+        self._place_shield_buttons()
+        self.shieldLeg.update()
+        if getattr(self, "shieldResetBtn", None) is not None:
+            self.shieldResetBtn.show()
 
     def action(self, action_name: str, hold_ms: int | None = None, fallback_bind: str | None = None):
         msg = {"type": "action", "action_name": action_name}

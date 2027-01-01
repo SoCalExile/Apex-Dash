@@ -124,6 +124,33 @@ def face_levels(state: dict) -> dict[str, float]:
     return dict(zip(names, faces))
 
 
+
+def reported_face_count(state: dict) -> int | None:
+    """How many shield faces telemetry reports, or None when none are reported."""
+    n = 0
+    for i in range(6):
+        if state.get(f"vehicle.state.shields.faces.{i}") is None:
+            break
+        n += 1
+    return n or None
+
+
+def visible_faces(state: dict) -> tuple[str, ...]:
+    """Face buttons to show for the current ship.
+
+    2 faces: FRONT, BACK. 4 faces: also LEFT, RIGHT. 6 faces: also TOP, BOTTOM.
+    1 face is a bubble shield: no face buttons. Unknown or no telemetry: FRONT, BACK.
+    RESET is always shown and is not included here.
+    """
+    n = reported_face_count(state)
+    if n == 1:
+        return ()
+    if n == 4:
+        return ("FRONT", "BACK", "LEFT", "RIGHT")
+    if n == 6:
+        return ("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM")
+    return ("FRONT", "BACK")
+
 def not_sent(text: str) -> str:
     t = str(text or "shield command failed")
     if "not sent" in t.lower():

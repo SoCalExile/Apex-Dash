@@ -77,3 +77,34 @@ def test_native_and_web_have_shield_pad():
     bridge = (ROOT / "bridge.py").read_text(encoding="utf-8")
     assert "install_shield_binds" in bridge
     assert "not_sent" in bridge
+
+
+def test_face_buttons_surround_the_dial():
+    native = (ROOT / "nativedash.py").read_text(encoding="utf-8")
+    web = (ROOT / "web" / "apex.html").read_text(encoding="utf-8")
+    assert "shieldLay.addWidget(self._build_shield_pad()" not in native
+    assert "def _place_shield_buttons" in native
+    assert 'id="shieldPad"' in web
+    assert "position:absolute" in web.split("#shieldPad{", 1)[1][:80]
+    assert "shpGrid" not in web
+    assert "send_shield_face" in native
+    assert "shield_front" in web
+
+
+def test_visible_faces_follow_reported_count():
+    def st(n):
+        return {f"vehicle.state.shields.faces.{i}": 0.5 for i in range(n)}
+    assert shield_faces.visible_faces({}) == ("FRONT", "BACK")
+    assert shield_faces.visible_faces(st(1)) == ()
+    assert shield_faces.visible_faces(st(2)) == ("FRONT", "BACK")
+    assert shield_faces.visible_faces(st(4)) == ("FRONT", "BACK", "LEFT", "RIGHT")
+    assert shield_faces.visible_faces(st(6)) == ("FRONT", "BACK", "LEFT", "RIGHT", "TOP", "BOTTOM")
+
+
+def test_clients_hide_unmatched_face_buttons():
+    native = (ROOT / "nativedash.py").read_text(encoding="utf-8")
+    web = (ROOT / "web" / "apex.html").read_text(encoding="utf-8")
+    assert "visible_faces" in native
+    assert "setVisible(face in shown)" in native
+    assert "visibleShieldFaces" in web
+    assert 'b.style.display = shown.indexOf(f)>=0 ? "" : "none"' in web
