@@ -154,6 +154,40 @@ def parse_coords(text) -> dict | None:
     return parse_showlocation(text) or parse_latlon(text) or parse_scar(text)
 
 
+# ------------------------------------------------------------------ bare x, y, z triples (NB-98)
+# StarMap (https://starmap.space/api/docs.php, "Coordinates") lists every surface location as
+# XCoord / YCoord / ZCoord in KILOMETRES relative to the centre of its planet/moon, in the body's own
+# rotating frame (lon = atan2(y, x)), e.g. "-842.841, -350.728, 408.189" on Nyx I (radius 1000 km).
+# /showlocation x/y/z are METRES. A bare triple is told apart by its distance from the centre:
+# near the body's radius in km -> km; near it in metres -> metres; billions of metres -> system frame.
+_TRIPLE_NUM = r"[-+−]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+_TRIPLE_RX = re.compile(
+    r"^\s*[\(\[]?\s*(?:x\s*[:=]?\s*)?(" + _TRIPLE_NUM + r")\s*(?:km|m)?\s*[,;/]?\s+"
+    r"(?:y\s*[:=]?\s*)?(" + _TRIPLE_NUM + r")\s*(?:km|m)?\s*[,;/]?\s+"
+    r"(?:z\s*[:=]?\s*)?(" + _TRIPLE_NUM + r")\s*(?:km|m)?\s*[\)\]]?\s*$", re.I)
+_TRIPLE_RX_COMMA = re.compile(
+    r"^\s*[\(\[]?\s*(?:x\s*[:=]?\s*)?(" + _TRIPLE_NUM + r")\s*(?:km|m)?\s*[,;/]\s*"
+    r"(?:y\s*[:=]?\s*)?(" + _TRIPLE_NUM + r")\s*(?:km|m)?\s*[,;/]\s*"
+    r"(?:z\s*[:=]?\s*)?(" + _TRIPLE_NUM + r")\s*(?:km|m)?\s*[\)\]]?\s*$", re.I)
+LOCAL_MIN_RATIO = 0.5        # entered radius / body radius: below this the point is deep inside the body
+LOCAL_MAX_RATIO = 2.5          # same as DEEP_SPACE_FACTOR: farther out = left the body
+
+
+def parse_xyz_triple(text) -> tuple | None:
+    """Bare 'x, y, z' (also spaces / semicolons, brackets, 'x: .. y: .. z: ..' without a Coordinates line)
+    -> (x, y, z) as typed, or None. Two-number lat/lon text is never a triple."""
+    if not isinstance(text, str):
+        return None
+    t = text.strip()
+    if not t or len(t) > 200:
+        return None
+    m = _TRIPLE_RX_COMMA.match(t) or _TRIPLE_RX.match(t)
+    if not m:
+        return None
+    vals = tuple(_num(g.replace("\u2212", "-")) for g in m.groups())
+    return None if any(v is None for v in vals) else vals
+
+
 # ------------------------------------------------------------------ SCAR (Star Citizen Area Reference)
 # SCAR was created by Murphy of the Murphy Exploration Group; formula published by
 # VerseGuide at https://verseguide.com/tools/scar (verseguide-scar.mjs). Latitude north
@@ -1356,6 +1390,55 @@ class VerseGuide:
             return f"POI {n} ({pos['lat']:.2f}, {pos['lon']:.2f})"
         return f"POI {n}"
 
+    def place_xyz_triple(self, xyz, body_hint=None) -> tuple[dict | None, str | None]:
+        """Bare x, y, z -> POI fields {lat, lon, x, y, z (metres, body frame), body, zone, alt_m, units}.
+        Returns (fields, None) or (None, error text)."""
+        x, y, z = xyz
+        r = math.sqrt(x * x + y * y + z * z)
+        typed = f"{x:g}, {y:g}, {z:g}"
+        if r <= 0:
+            return None, "Those x, y, z are all zero (the centre of the planet) - nothing saved"
+        bk = body_key(body_hint) if body_hint else None
+        bk = bk or self.current_body_key()
+        # star-system coordinates (metres, billions): convert onto the body they sit on
+        if r > DEEP_SPACE_MIN_M * 4:
+            conv = system_to_body(x, y, z, t=self.wall_clock(), prefer=bk)
+            if conv:
+                k = conv["body_key"]
+                return {"lat": conv["lat"], "lon": conv["lon"], "x": conv["x"], "y": conv["y"], "z": conv["z"],
+                        "body": body_display(k), "zone": body_display(k), "alt_m": conv["alt_m"],
+                        "units": "system m"}, None
+            return None, (f"{typed} look like star-system coordinates, but not near a planet or moon Dash knows - "
+                          "nothing saved")
+        if not bk or bk not in _BODY_TABLE:
+            # no known body: guess only when the distance from the centre fits exactly one body
+            fits = []
+            for k, (_d, R, _a) in _BODY_TABLE.items():
+                for mult in (1000.0, 1.0):
+                    if LOCAL_MIN_RATIO <= r * mult / R <= 1.12:
+                        fits.append(k)
+            fits = sorted(set(fits))
+            if len(fits) == 1:
+                bk = fits[0]
+            else:
+                where = f" (fits {', '.join(body_display(k) for k in fits)})" if fits else ""
+                return None, (f"Can't tell which planet or moon {typed} is on{where} - PING LOC on that body first, "
+                              "then add the pin again. Nothing saved")
+        R = float(_BODY_TABLE[bk][1])
+        disp = body_display(bk)
+        if LOCAL_MIN_RATIO <= r * 1000.0 / R <= LOCAL_MAX_RATIO:
+            mult, units = 1000.0, "km"
+        elif LOCAL_MIN_RATIO <= r / R <= LOCAL_MAX_RATIO:
+            mult, units = 1.0, "m"
+        else:
+            return None, (f"{typed} is {r:,.1f} from the centre, which doesn't fit {disp} "
+                          f"(radius {R / 1000:,.0f} km) - nothing saved. Use x, y, z in km (StarMap) or "
+                          f"/showlocation x/y/z, or lat, lon")
+        xm, ym, zm = x * mult, y * mult, z * mult
+        ll = xyz_to_ll(xm, ym, zm)
+        return {"lat": ll["lat"], "lon": ll["lon"], "x": xm, "y": ym, "z": zm, "body": disp, "zone": disp,
+                "alt_m": ll["radius_m"] - R, "units": units}, None
+
     def add_poi(self, body: dict) -> tuple[bool, str, dict | None]:
         body = body if isinstance(body, dict) else {}
         name = str(body.get("name") or "").strip()[:48]
@@ -1377,10 +1460,22 @@ class VerseGuide:
             self.save_pois()
             self._touch()
             return True, f"Saved {poi['name']}", poi
-        if coords is not None and str(coords).strip():
+        placed_note = None
+        tri = parse_xyz_triple(str(coords)) if coords is not None and str(coords).strip() else None
+        if tri is not None:
+            f, err = self.place_xyz_triple(tri, poi_body)
+            if f is None:
+                return False, err, None
+            p = {"lat": f["lat"], "lon": f["lon"], "x": f["x"], "y": f["y"], "z": f["z"], "zone": f["zone"]}
+            poi_body = f["body"]
+            placed_note = (f"{f['body']} lat {f['lat']:.4f}, lon {f['lon']:.4f}, alt {f['alt_m']:,.0f} m"
+                           f" (x, y, z in {f['units']})")
+        elif coords is not None and str(coords).strip():
             c = parse_coords(str(coords))
             if c is None:
-                return False, "Couldn't read those coordinates (use lat, lon, /showlocation x/y/z or a SCAR code like 12T-NF47 / G)", None
+                return False, ("Couldn't read those coordinates - nothing saved. Use lat, lon (e.g. -10.3, 93.0), "
+                               "x, y, z (e.g. -842.841, -350.728, 408.189), /showlocation x/y/z or a SCAR code "
+                               "like 12T-NF47 / G"), None
             p = {"lat": c["lat"], "lon": c["lon"]}
             if c["kind"] == "xyz":
                 p.update({"x": c["x"], "y": c["y"], "z": c["z"]})
@@ -1413,7 +1508,7 @@ class VerseGuide:
             self.active_poi_id = poi["id"]
         self.save_pois()
         self._touch()
-        return True, f"Saved {poi['name']}", poi
+        return True, f"Saved {poi['name']}" + (f" on {placed_note}" if placed_note else ""), poi
 
     def set_target(self, pid) -> tuple[bool, str]:
         if pid in (None, "", "null"):

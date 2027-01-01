@@ -11749,7 +11749,7 @@ class NavPanel(QWidget):
         cr = QHBoxLayout()
         cr.setSpacing(4)
         self.coordEdit = QLineEdit()
-        self.coordEdit.setPlaceholderText(L("lat, lon  /  /showlocation x y z  /  SCAR 12T-NF47 / G"))
+        self.coordEdit.setPlaceholderText(L("lat, lon  /  x, y, z  /  /showlocation x y z  /  SCAR 12T-NF47 / G"))
         self.coordEdit.setStyleSheet(edit_css)
         self.coordEdit.setMinimumHeight(34)
         self.coordEdit.returnPressed.connect(self.add_pasted)
@@ -11932,9 +11932,17 @@ class NavPanel(QWidget):
             self.dash.toast(L("Paste lat, lon, /showlocation or SCAR text first"))
             return
         body = {"name": self.nameEdit.text().strip(), "coords": coords}
-        self.coordEdit.clear()
-        self.nameEdit.clear()
-        self.dash.extras_call("/api/nav/poi", body, self._after)
+
+        def done(res, _coords=coords):
+            self._after(res)
+            if isinstance(res, dict) and res.get("ok"):
+                if self.coordEdit.text().strip() == _coords:
+                    self.coordEdit.clear()
+                    self.nameEdit.clear()
+            elif self.coordEdit.text().strip() == "":
+                self.coordEdit.setText(_coords)     # rejected: keep the text so it can be fixed
+
+        self.dash.extras_call("/api/nav/poi", body, done)
 
     def clear_target(self):
         self.dash.extras_call("/api/nav/target", {"id": None}, self._after)
